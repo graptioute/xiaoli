@@ -1,0 +1,5 @@
+# xiaoli 用户的两条受控 sudo 规则
+# 与 docs/design.md §5.3 一致：只允许这两个脚本
+
+xiaoli ALL=(%xiaoli-workers) NOPASSWD: /opt/xiaoli/bin/run-worker *
+xiaoli ALL=(root)          NOPASSWD: /opt/xiaoli/bin/provision

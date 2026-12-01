@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# run-worker：以某个 xiaoli-u-* 账号启动一个会话进程
+#
+# 约束（对应 docs/design.md §5.3）：
+#   - 只接受 "session <ID>" 或 "setup <任务ID>" 两种参数
+#   - 拒绝以 root 或非 xiaoli-u-* 身份运行
+#   - 清空环境变量，重设 HOME/USER/PATH/TMPDIR
+#   - umask 0007
+#   - exec 到固定路径的 Node 和固定入口
+#
+# 本地开发版：入口路径可用环境变量覆盖，生产版不要这样。
+
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: run-worker session|setup <id>" >&2
+  exit 64
+fi
+
+mode="$1"
+id="$2"
+
+case "$mode" in
+  session|setup) ;;
+  *) echo "invalid mode: $mode" >&2; exit 64 ;;
+esac
+
+if [[ ! "$id" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+  echo "invalid id: $id" >&2
+  exit 64
+fi
+
+caller="$(id -un)"
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "refusing to run as root" >&2
+  exit 77
+fi
+if [[ ! "$caller" =~ ^xiaoli-u-[a-z0-9]+$ ]]; then
+  echo "refusing to run as $caller" >&2
+  exit 77
+fi
+
+umask 0007
+
+home="/srv/xiaoli/users/${caller#xiaoli-u-}"
+
+# 清空环境，只保留固定值
+exec env -i \
+  HOME="$home" \
+  USER="$caller" \
+  LOGNAME="$caller" \
+  PATH="/usr/local/bin:/usr/bin:/bin" \
+  TMPDIR="/srv/xiaoli/run" \
+  PI_CODING_AGENT_DIR="$home/agent" \
+  NODE_ENV=development \
+  "${XIAOLI_NODE_BIN:-/usr/local/bin/node}" \
+  "${XIAOLI_SESSION_ENTRY:-/opt/xiaoli/app/dist/session-proc.js}" \
+  --mode "$mode" --target "$id"

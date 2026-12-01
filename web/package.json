@@ -1,0 +1,15 @@
+{
+  "name": "xiaoli-web",
+  "private": true,
+  "description": "小荔前端：Vue 3 + TypeScript + Vite",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit -p tsconfig.web.json && vite build",
+    "preview": "vite preview",
+    "check": "vue-tsc --noEmit -p tsconfig.web.json"
+  }
+}

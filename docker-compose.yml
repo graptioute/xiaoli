@@ -1,0 +1,66 @@
+# 本地开发环境：MySQL + worker 服务器容器
+#
+# 用途：在宿主机跑控制面（npm run dev），用容器模拟 MySQL 和 worker 服务器。
+# 用法见 docs/local-dev.md。
+#
+# 注意：worker 容器需要 privileged，因为要在容器内创建 xiaoli-u-* 系统账号
+# 并用 sudo 切换用户。这仅供本地开发，绝不要用于生产。
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: xiaoli-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: xiaoli
+      MYSQL_USER: xiaoli_app
+      MYSQL_PASSWORD: devpassword
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --transaction-isolation=READ-COMMITTED
+    ports:
+      - 127.0.0.1:3306:3306
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/dev/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, -uroot, -proot]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/dev/worker/Dockerfile
+    image: xiaoli-worker-dev
+    container_name: xiaoli-worker
+    restart: unless-stopped
+    privileged: true
+    hostname: xiaoli-worker
+    environment:
+      TZ: UTC
+    env_file:
+      - ./deploy/dev/worker/secrets/agent.env
+    ports:
+      - 127.0.0.1:7000:7000
+    volumes:
+      # worker 侧代码（只读）；node_modules 用命名卷占位，entrypoint 会换成镜像内的依赖
+      - ./agent:/opt/xiaoli/app-src:ro
+      - agent-node-modules:/opt/xiaoli/app-src/node_modules
+      - worker-data:/srv/xiaoli
+      - ./deploy/dev/worker/secrets:/etc/xiaoli:ro
+    healthcheck:
+      test: [CMD, /opt/xiaoli/bin/healthcheck]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  mysql-data:
+  worker-data:
+  agent-node-modules:

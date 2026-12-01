@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# worker 容器健康检查：Agent 端口可连即为健康
+set -euo pipefail
+node -e 'const s=require("net").connect(7000,"127.0.0.1");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1));setTimeout(()=>process.exit(1),2000)'

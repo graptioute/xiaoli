@@ -1,0 +1,21 @@
+{
+  "name": "xiaoli",
+  "private": true,
+  "description": "小荔（Xiaoli）——公司内部多用户 agent 平台",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "build:server": "npm --prefix server run build",
+    "build:agent": "npm --prefix agent run build",
+    "build:web": "npm --prefix web run build",
+    "check:server": "npm --prefix server run check",
+    "check:agent": "npm --prefix agent run check",
+    "check:web": "npm --prefix web run check",
+    "check": "npm --prefix server run check && npm --prefix agent run check && npm --prefix web run check",
+    "docker": "docker compose up -d",
+    "docker:down": "docker compose down"
+  }
+}

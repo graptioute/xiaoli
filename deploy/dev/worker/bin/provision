@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# provision：以 root 执行有限的基础设施操作
+#
+# 从 stdin 读 JSON：{ op, user_id, workspace_id, ... }
+# 只接受 create-user / ensure-workspace / chown-tree / remove-user
+# 校验用户名模式、UID 范围、路径必须落在 /srv/xiaoli/users/ 下
+#
+# 对应 docs/design.md §5.3。本地开发版是占位实现。
+
+set -euo pipefail
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "provision must run as root" >&2
+  exit 77
+fi
+
+payload="$(cat)"
+op="$(printf "%s" "$payload" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).op')"
+
+case "$op" in
+  create-user|ensure-workspace|chown-tree|remove-user)
+    echo "provision: op=$op (placeholder, not implemented yet)" >&2
+    exit 70
+    ;;
+  *)
+    echo "unsupported op: $op" >&2
+    exit 64
+    ;;
+esac

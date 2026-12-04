@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
-import { encodeFrame, MAX_FRAME_BYTES, readFrames } from "../src/frames.ts";
+import { encodeFrame, MAX_FRAME_BYTES, readFrames } from "../src/protocol/frames.ts";
 
 describe("encodeFrame", () => {
   it("输出单行 JSON 并以换行结尾", () => {

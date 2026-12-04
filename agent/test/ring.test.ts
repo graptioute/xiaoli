@@ -1,8 +1,8 @@
 // EventRing 的容量、补发与淘汰行为
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { EventRing } from "../src/ring.ts";
-import type { Upstream } from "../src/protocol.ts";
+import { EventRing } from "../src/protocol/ring.ts";
+import type { Upstream } from "../src/protocol/protocol.ts";
 
 function frame(seq: number): Extract<Upstream, { type: "event" }> {
   return { type: "event", session_id: "s-1", seq, kind: "assistant_delta", payload: { text: String(seq) } };

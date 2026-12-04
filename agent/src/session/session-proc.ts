@@ -19,8 +19,8 @@ import {
   type AgentSession,
   type AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
-import { encodeFrame, readFrames } from "./frames.ts";
-import type { DownFrame, UpFrame } from "./frames.ts";
+import { encodeFrame, readFrames } from "../protocol/frames.ts";
+import type { DownFrame, UpFrame } from "../protocol/frames.ts";
 
 /** init 帧里携带的配置，字段对应 docs/design.md §8.3.2 */
 type InitConfig = {

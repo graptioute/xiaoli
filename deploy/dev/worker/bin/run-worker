@@ -54,5 +54,5 @@ exec env -i \
   PI_CODING_AGENT_DIR="$home/agent" \
   NODE_ENV=development \
   "${XIAOLI_NODE_BIN:-/usr/local/bin/node}" \
-  "${XIAOLI_SESSION_ENTRY:-/opt/xiaoli/app/dist/session-proc.js}" \
+  "${XIAOLI_SESSION_ENTRY:-/opt/xiaoli/app/dist/session/session-proc.js}" \
   --mode "$mode" --target "$id"

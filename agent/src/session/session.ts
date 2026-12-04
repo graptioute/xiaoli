@@ -2,12 +2,12 @@
 // 对应 docs/design.md §8.2 与 §8.3.2
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { encodeFrame, readFrames, type DownFrame, type UpFrame } from "./frames.ts";
-import type { Seq, SessionState, SessionSummary, Upstream } from "./protocol.ts";
-import { EventRing } from "./ring.ts";
+import { encodeFrame, readFrames, type DownFrame, type UpFrame } from "../protocol/frames.ts";
+import type { Seq, SessionState, SessionSummary, Upstream } from "../protocol/protocol.ts";
+import { EventRing } from "../protocol/ring.ts";
 
 /** 会话进程入口：Agent exec run-worker 后由 run-worker 转交给它 */
-const SESSION_ENTRY = process.env.XIAOLI_SESSION_ENTRY ?? "/opt/xiaoli/app/dist/session-proc.js";
+const SESSION_ENTRY = process.env.XIAOLI_SESSION_ENTRY ?? "/opt/xiaoli/app/dist/session/session-proc.js";
 
 /** 启动一个会话进程所需的全部参数，来自控制面的 ensure_session 指令 */
 export type LaunchSpec = {

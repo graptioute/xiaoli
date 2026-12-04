@@ -143,7 +143,7 @@ docker compose exec -u root worker chown -R xiaoli-u-uabc1234:xiaoli /srv/xiaoli
 
 ## session-proc 的当前能力
 
-`agent/src/session-proc.ts` 已接上 pi SDK，但**只处理文本**：
+`agent/src/session/session-proc.ts` 已接上 pi SDK，但**只处理文本**：
 
 | 支持 | 不支持（后续版本） |
 |---|---|

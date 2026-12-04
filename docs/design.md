@@ -1172,14 +1172,26 @@ xiaoli/
     package.json               依赖 @earendil-works/pi-coding-agent
     tsconfig.json
     src/
-      daemon.ts                Worker Agent 入口：WSS、进程管理、provision 转发、文件流
-      session-proc.ts          会话进程入口：AgentSession 创建/恢复、事件归一化
-      session.ts
-      events.ts                pi 事件归一化
-      mcp.ts                   MCP 配置合并与密钥处理
-      skills.ts                skill 过滤
-      protocol.ts              Agent ↔ 会话进程的帧类型（与控制面协议字段对齐）
-      ring.ts                  每会话事件环形缓冲（断线补发用）
+      daemon.ts                Worker Agent 入口：加载配置、启动服务、处理退出信号
+      config.ts                环境变量与固定路径
+      manager.ts               会话进程调度：启动/复用/回收，事件与日志向上冒泡
+      session/
+        session.ts             单个会话进程的生命周期：启动、转发指令、收集事件
+        session-proc.ts        会话进程入口：AgentSession 创建/恢复、事件归一化
+      protocol/
+        protocol.ts            会话摘要、REST 请求体、上行帧类型（与控制面协议字段对齐）
+        frames.ts              Agent ↔ 会话进程的帧类型与编解码
+        ring.ts                每会话事件环形缓冲（断线补发用）
+      http/
+        server.ts              Fastify 实例、鉴权 hook、错误处理、路由注册、心跳与回收
+        routes/
+          types.ts             路由层共用的请求体与依赖类型
+          system.ts            healthz、provision、只读文件
+          sessions.ts          会话指令：ensure、shutdown、prompt/abort/compact、model
+          events.ts            WS 事件流：订阅、补发、广播
+      provision.ts             root 操作的转发（sudo + provision 脚本）
+      files.ts                 只读文件访问：列目录、预览、下载
+      paths.ts                 路径解析与穿越校验、系统账号命名
     test/
   web/                         包三：前端（只通过 HTTP/SSE 通信）
     package.json
@@ -1200,7 +1212,7 @@ xiaoli/
 约定：
 
 - 三个包各自 `npm install`，各有自己的 `tsconfig.json`；根 `package.json` 只做脚本转发，不启用 npm workspaces。
-- 控制面和 worker 的代码**不共享模块**。它们之间唯一的契约是 WSS 帧协议（`server/src/worker/protocol.ts` 与 `agent/src/protocol.ts` 的字段定义），两边各自实现，靠集成测试（§19.2b）保证一致。
+- 控制面和 worker 的代码**不共享模块**。它们之间唯一的契约是 WSS 帧协议（`server/src/worker/protocol.ts` 与 `agent/src/protocol/protocol.ts` 的字段定义），两边各自实现，靠集成测试（§19.2b）保证一致。
 - 部署位置决定代码位置：`server/` 进 K3s 镜像，`agent/` 进 worker 服务器，`web/` 构建产物随控制面镜像分发。一个文件如果两边都需要，说明设计有问题，应该改成经协议传递。
 - 开发时用 Vite dev server 代理 `/api` 和 SSE；生产 `vite build` 到 `web/dist`，由控制面静态服务，不额外跑前端 Node 进程。
 - `agent/` 的编码风格与仓库根 AGENTS.md 一致：只能用可擦除的 TypeScript 语法，构建走 `tsc`，不做打包。

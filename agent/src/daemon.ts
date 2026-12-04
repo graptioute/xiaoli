@@ -1,7 +1,7 @@
 // Worker Agent 入口：启动 Fastify 服务，处理退出信号
 // 对应 docs/design.md §8.6
 import { loadConfig } from "./config.ts";
-import { createAgentService } from "./server.ts";
+import { createAgentService } from "./http/server.ts";
 
 const config = loadConfig();
 const service = await createAgentService(config);

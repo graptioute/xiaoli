@@ -3,8 +3,8 @@
 import { EventEmitter } from "node:events";
 import { loadavg } from "node:os";
 import { osUser } from "./paths.ts";
-import { Session, type LaunchSpec } from "./session.ts";
-import type { LoadSummary, SessionSummary, Upstream } from "./protocol.ts";
+import { Session, type LaunchSpec } from "./session/session.ts";
+import type { LoadSummary, SessionSummary, Upstream } from "./protocol/protocol.ts";
 
 /** 会话启动超时：sudo + Node 启动 + 加载 pi 与 MCP，给足余量 */
 const READY_TIMEOUT_MS = 30_000;

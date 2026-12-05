@@ -9,6 +9,7 @@ import  type {
 
 import type {TypeBoxTypeProvider} from "@fastify/type-provider-typebox";
 import type {ServerConfig} from "../config.ts";
+import type {AppDb} from '../store/db.ts'
 
 
 export type AppInstance = FastifyInstance<
@@ -21,5 +22,6 @@ export type AppInstance = FastifyInstance<
 
 export type RouteContext = {
   config: ServerConfig,
-  log: FastifyBaseLogger
+  log: FastifyBaseLogger,
+  db?: AppDb
 }

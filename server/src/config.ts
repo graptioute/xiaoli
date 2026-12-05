@@ -6,6 +6,10 @@ export type ServerConfig = {
 
   databaseUrl: string,
 
+  databaseMigrateUrl: string,
+
+  dbPoolLimit: number,
+
   agentUrl: string,
 
   agentJoinToken: string | null,
@@ -54,9 +58,11 @@ export function loadConfig(): ServerConfig {
     host: process.env.XIAOLI_HOST ?? '127.0.0.1',
     port: parseNumber(process.env.XIAOLI_PORT, 3000, 'XIAOLI_PORT'),
     logLevel: process.env.XIAOLI_LOG_LEVEL ?? (env === 'test' ? 'silent' : 'info'),
-    databaseUrl: process.env.DATABASE_URL ?? "mysql://xiaoli_app:devpassword@127.0.0.1:3306/xiaoli",
+    databaseUrl: process.env.DATABASE_URL ?? "mysql://xiaoli_app:devpassword@127.0.0.1:3306/xiaoli?allowPublicKeyRetrieval=true",
     agentUrl: process.env.XIAOLI_AGENT_URL ?? "http://127.0.0.1:7000",
     agentJoinToken: process.env.XIAOLI_JOIN_TOKEN ?? null,
+    databaseMigrateUrl: process.env.DATABASE_MIGRATE_URL ?? 'mysql://xiaoli_migrate:devpassword@127.0.0.1:3306/xiaoli?allowPublicKeyRetrieval=true',
+    dbPoolLimit: parseNumber(process.env.XIAOLI_DB_POOL_LIMIT, 10, 'XIAOLI_DB_POOL_LIMIT'),
     auth: {
       jwtSecret,
       accessTtlSec: parseNumber(process.env.XIAOLI_JWT_ACCESS_TTL_SEC, 15 * 60, "XIAOLI_JWT_ACCESS_TTL_SEC"),

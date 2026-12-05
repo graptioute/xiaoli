@@ -1,0 +1,25 @@
+import  type {
+  FastifyBaseLogger,
+  FastifyInstance,
+  RawReplyDefaultExpression,
+  RawRequestDefaultExpression,
+  RawServerDefault
+} from "fastify";
+
+
+import type {TypeBoxTypeProvider} from "@fastify/type-provider-typebox";
+import type {ServerConfig} from "../config.ts";
+
+
+export type AppInstance = FastifyInstance<
+  RawServerDefault,
+  RawRequestDefaultExpression,
+  RawReplyDefaultExpression,
+  FastifyBaseLogger,
+  TypeBoxTypeProvider
+>
+
+export type RouteContext = {
+  config: ServerConfig,
+  log: FastifyBaseLogger
+}

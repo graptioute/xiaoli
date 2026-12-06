@@ -1,49 +1,40 @@
-import type {UserRole, UserRow} from '../store/schema.ts'
-import {type AppDb, type DbExecutor, withTransaction} from '../store/db.ts'
-import type {ServerConfig} from '../config.ts'
-import {LoginGuard} from '../auth/login-guard.ts'
+import type { UserRole, UserRow } from "../store/schema.ts";
+import type { AppDb } from "../store/db.ts";
+import type { ServerConfig } from "../config.ts";
+import type { LoginGuard } from "../auth/guard/LoginGuard.ts";
 import {
   findUserById,
   findUserByUsername,
   updateLastLogin,
-  updatePasswordAndBumpVersion
-} from '../store/repositories/users.repo.ts'
-import {hashPassword, validatePasswordPolicy, verifyPassword} from '../auth/password.ts'
-import {Errors} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
-import {randomToken, sha256} from '../lib/crypto.ts'
-import {
-  findRefreshTokenByHash,
-  insertRefreshToken, markRefreshTokenReplaced, revokeAllUserRefreshTokens,
-  revokeRefreshTokenFamily
-} from '../store/repositories/refresh-tokens.repo.ts'
-import {signAccessToken, verifyAccessToken} from '../auth/jwt.ts'
+  updatePasswordAndBumpVersion,
+} from "../store/repositories/users.repo.ts";
+import { hashPassword, validatePasswordPolicy, verifyPassword } from "../auth/password.ts";
+import { Errors } from "../lib/errors.ts";
+import { uuidv7 } from "../lib/id.ts";
+import { randomToken, sha256Hex } from "../lib/crypto.ts";
+import { signAccessToken, verifyAccessToken } from "../auth/jwt.ts";
+import type { RedisAuthTokenStore } from "../store/repositories/auth-token.redis.ts";
 
 export type AuthUser = {
-  userId: string,
-  role: UserRole,
-  familyId: string,
-  jti: string,
-  exp: number
-}
+  userId: string;
+  role: UserRole;
+  familyId: string;
+  jti: string;
+  exp: number;
+};
 
 export type PublicUser = {
-  id: string,
-  username: string,
-  displayName: string,
-  role: UserRole,
-  mustChangePassword: boolean
-}
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  mustChangePassword: boolean;
+};
 
 export type TokenPair = {
-  accessToken: string,
-  refreshToken: string
-}
-
-type CachedAuthState = {
-  disabled: boolean,
-  tokenVersion: number
-}
+  accessToken: string;
+  refreshToken: string;
+};
 
 function toPublicUser(row: UserRow): PublicUser {
   return {
@@ -51,188 +42,214 @@ function toPublicUser(row: UserRow): PublicUser {
     username: row.username,
     displayName: row.display_name,
     role: row.role,
-    mustChangePassword: row.must_change_password === 1
-  }
+    mustChangePassword: row.must_change_password === 1,
+  };
 }
 
 export class AuthService {
-  private readonly db: AppDb
-  private readonly config: ServerConfig['auth']
-  private readonly guard = new LoginGuard()
-  private readonly userCache = new Map<string, CachedAuthState>()
-  private readonly revokedJti = new Map<string, number>()
+  private readonly guard: LoginGuard;
+  private readonly db: AppDb;
+  private readonly config: ServerConfig["auth"];
+  private readonly tokenStore: RedisAuthTokenStore;
 
-  constructor(db: AppDb, authConfig: ServerConfig['auth']) {
-    this.db = db
-    this.config = authConfig
+  constructor(
+    db: AppDb,
+    tokenStore: RedisAuthTokenStore,
+    guard: LoginGuard,
+    authConfig: ServerConfig["auth"],
+  ) {
+    this.db = db;
+    this.tokenStore = tokenStore;
+    this.guard = guard;
+    this.config = authConfig;
   }
 
-  invalidateUserCache(userId: string): void {
-    this.userCache.delete(userId)
+  async invalidateUserCache(userId: string): Promise<void> {
+    await this.tokenStore.invalidateUserAuthState(userId);
   }
 
   async login(input: {
-    username: string,
-    password: string,
-    ip: string,
-    userAgent: string | null
-  }): Promise<{ user: PublicUser, tokens: TokenPair }> {
-    const username = input.username.trim().toLowerCase()
-    this.guard.assertAllowed(input.ip, username)
+    username: string;
+    password: string;
+    ip: string;
+    userAgent: string | null;
+  }): Promise<{ user: PublicUser; tokens: TokenPair }> {
+    const username = input.username.trim().toLowerCase();
+    await this.guard.assertAllowed(input.ip, username);
 
-    const user = await findUserByUsername(this.db, username)
+    const user = await findUserByUsername(this.db, username);
     if (!user || !(await verifyPassword(input.password, user.password_hash))) {
-      this.guard.recordFailure(input.ip, username)
-      throw Errors.unauthorized("Invalid username or password")
+      await this.guard.recordFailure(input.ip, username);
+      throw Errors.unauthorized("Invalid username or password");
     }
 
     if (user.disabled === 1) {
-      throw Errors.forbidden("Account is disabled")
+      throw Errors.forbidden("Account is disabled");
     }
 
-    this.guard.reset(input.ip, username)
-    const now = new Date()
-    const familyId = uuidv7()
-    const tokens = await withTransaction(this.db, async (trx) => {
-      await updateLastLogin(trx, user.id, now)
-      return this.issuePair(trx, user, familyId,  input.ip, input.userAgent, now)
-    })
+    await this.guard.reset(input.ip, username);
+    const now = new Date();
+    const familyId = uuidv7();
+    await updateLastLogin(this.db, user.id, now);
+    const tokens = await this.issuePair(user, familyId, input.ip, input.userAgent);
 
-    this.userCache.set(user.id, { disabled: false, tokenVersion: user.token_version })
-    return { user: toPublicUser(user), tokens }
+    await this.tokenStore.setUserAuthState(user.id, {
+      disabled: false,
+      tokenVersion: user.token_version,
+    });
+    return { user: toPublicUser(user), tokens };
   }
 
   async refresh(input: {
-    rawRefreshToken: string | undefined,
-    ip: string,
-    userAgent: string | null
-  }) {
+    rawRefreshToken: string | undefined;
+    ip: string;
+    userAgent: string | null;
+  }): Promise<{ user: PublicUser; tokens: TokenPair }> {
     if (!input.rawRefreshToken) {
-      throw Errors.unauthorized("Missing refresh token")
+      throw Errors.unauthorized("Missing refresh token");
     }
 
-    const tokenHash = sha256(input.rawRefreshToken)
-    const record = await findRefreshTokenByHash(this.db, tokenHash)
+    const oldHashHex = sha256Hex(input.rawRefreshToken);
+    const record = await this.tokenStore.getRefreshToken(oldHashHex);
     if (!record) {
-      throw Errors.unauthorized("Invalid refresh token")
+      throw Errors.unauthorized("Invalid refresh token");
     }
 
-    const now = new Date()
-
-    if (record.replaced_by_id !== null) {
-      await revokeRefreshTokenFamily(this.db, record.family_id, now)
-      throw Errors.unauthorized('Refresh token reuse detected')
-    }
-    if (record.revoked_at !== null || record.expires_at.getTime() <= now.getTime()) {
-      throw Errors.unauthorized('Refresh token expired or revoked')
-    }
-
-    const user = await findUserById(this.db, record.user_id)
+    const user = await findUserById(this.db, record.userId);
     if (!user || user.disabled === 1) {
-      await revokeRefreshTokenFamily(this.db, record.family_id, now)
-      throw Errors.unauthorized('Account unavailable')
+      await this.tokenStore.revokeFamily(record.familyId, this.config.refreshTtlSec);
+      throw Errors.unauthorized("Account unavailable");
     }
 
-    const tokens = await withTransaction(this.db, async (trx) => {
-      const nextId = uuidv7()
-      const pair = await this.issuePair(trx, user, record.family_id, input.ip, input.userAgent, now, nextId)
-      await markRefreshTokenReplaced(trx, record.id, nextId, now)
-      return pair
-    })
+    const newRefreshToken = randomToken(32);
+    const newHashHex = sha256Hex(newRefreshToken);
+    const result = await this.tokenStore.rotateRefreshToken({
+      oldHashHex,
+      newHashHex,
+      familyId: record.familyId,
+      expectedTokenVersion: user.token_version,
+      ttlSec: this.config.refreshTtlSec,
+      newRecord: {
+        id: uuidv7(),
+        userId: user.id,
+        familyId: record.familyId,
+        tokenVersion: user.token_version,
+        status: "active",
+        ip: input.ip,
+        userAgent: input.userAgent ? input.userAgent.slice(0, 512) : null,
+        createdAt: Date.now(),
+      },
+    });
 
-    this.userCache.set(user.id, { disabled: false, tokenVersion: user.token_version })
-    return { user: toPublicUser(user), tokens }
+    if (result !== "OK") {
+      throw Errors.unauthorized(
+        result === "REUSE_DETECTED"
+          ? "Refresh token reuse detected"
+          : "Refresh token expired or revoked",
+      );
+    }
+
+    const accessToken = await signAccessToken(
+      {
+        userId: user.id,
+        role: user.role,
+        tokenVersion: user.token_version,
+        familyId: record.familyId,
+        jti: uuidv7(),
+        ttlSec: this.config.accessTtlSec,
+      },
+      this.config.jwtSecret,
+    );
+
+    await this.tokenStore.setUserAuthState(user.id, {
+      disabled: false,
+      tokenVersion: user.token_version,
+    });
+    return {
+      user: toPublicUser(user),
+      tokens: { accessToken, refreshToken: newRefreshToken },
+    };
   }
 
-  async  logout(input: { rawRefreshToken: string | undefined; auth: AuthUser | null }): Promise<void> {
-    const now = new Date()
+  async logout(input: { rawRefreshToken: string | undefined; auth: AuthUser | null }): Promise<void> {
     if (input.auth) {
-      this.revokedJti.set(input.auth.jti, input.auth.exp * 1000)
-      await revokeRefreshTokenFamily(this.db, input.auth.familyId, now)
-      return
+      await this.tokenStore.revokeAccessJti(input.auth.jti, input.auth.exp);
+      await this.tokenStore.revokeFamily(input.auth.familyId, this.config.refreshTtlSec);
+      return;
     }
 
     if (input.rawRefreshToken) {
-      const record = await findRefreshTokenByHash(this.db, sha256(input.rawRefreshToken))
+      const record = await this.tokenStore.getRefreshToken(sha256Hex(input.rawRefreshToken));
       if (record) {
-        await revokeRefreshTokenFamily(this.db, record.family_id, now)
+        await this.tokenStore.revokeFamily(record.familyId, this.config.refreshTtlSec);
       }
     }
   }
 
   async getMe(userId: string): Promise<PublicUser> {
-    const user = await findUserById(this.db, userId)
+    const user = await findUserById(this.db, userId);
     if (!user || user.disabled === 1) {
-      throw Errors.unauthorized("Account unavailable")
+      throw Errors.unauthorized("Account unavailable");
     }
 
-    return toPublicUser(user)
+    return toPublicUser(user);
   }
 
   async changePassword(input: {
-    userId: string,
-    currentPassword: string,
-    newPassword: string,
-    ip: string,
-    userAgent: string | null
+    userId: string;
+    currentPassword: string;
+    newPassword: string;
+    ip: string;
+    userAgent: string | null;
   }): Promise<{ user: PublicUser; tokens: TokenPair }> {
-    validatePasswordPolicy(input.newPassword)
-    const user = await findUserById(this.db, input.userId)
+    validatePasswordPolicy(input.newPassword);
+    const user = await findUserById(this.db, input.userId);
 
     if (!user || user.disabled === 1) {
-      throw Errors.unauthorized("Account unavailable")
+      throw Errors.unauthorized("Account unavailable");
     }
 
-    if (!await verifyPassword(input.currentPassword, user.password_hash)) {
-      throw Errors.unauthorized('Current password is incorrect')
+    if (!(await verifyPassword(input.currentPassword, user.password_hash))) {
+      throw Errors.unauthorized("Current password is incorrect");
     }
 
-    const newHash = await hashPassword(input.newPassword)
-    const now = new Date()
-    const familyId = uuidv7()
+    const newHash = await hashPassword(input.newPassword);
+    const nextVersion = await updatePasswordAndBumpVersion(this.db, user.id, newHash);
+    const updatedUser: UserRow = { ...user, token_version: nextVersion, must_change_password: 0 };
+    const tokens = await this.issuePair(updatedUser, uuidv7(), input.ip, input.userAgent);
 
-    const { nextVersion, tokens } = await withTransaction(this.db, async (trx) => {
-      const version = await updatePasswordAndBumpVersion(trx, user.id, newHash)
-      await revokeAllUserRefreshTokens(trx, user.id, now)
-      const updateUser: UserRow  = { ...user, token_version: version, must_change_password: 0 }
-
-      const pair = await this.issuePair(trx, updateUser,familyId, input.ip, input.userAgent, now)
-      return { nextVersion: version, tokens: pair }
-    })
-
-
-    this.userCache.set(user.id, { disabled: false, tokenVersion: nextVersion })
+    await this.tokenStore.setUserAuthState(user.id, {
+      disabled: false,
+      tokenVersion: nextVersion,
+    });
     return {
-      user: toPublicUser({ ...user, token_version: nextVersion, must_change_password: 0 }),
-      tokens
-    }
+      user: toPublicUser(updatedUser),
+      tokens,
+    };
   }
 
   async authenticateAccessToken(rawToken: string): Promise<AuthUser | null> {
-    const claims = await verifyAccessToken(rawToken, this.config.jwtSecret)
+    const claims = await verifyAccessToken(rawToken, this.config.jwtSecret);
     if (!claims) {
-      return null
+      return null;
     }
 
-    this.pruneRevokedJti()
-    if (this.revokedJti.has(claims.jti)) {
-      return null
+    if (await this.tokenStore.isAccessJtiRevoked(claims.jti)) {
+      return null;
     }
 
-    let state = this.userCache.get(claims.sub)
-
+    let state = await this.tokenStore.getUserAuthState(claims.sub);
     if (!state) {
-      const row = await findUserById(this.db, claims.sub)
+      const row = await findUserById(this.db, claims.sub);
       if (!row) {
-        return null
+        return null;
       }
-
-      state = { disabled: row.disabled === 1, tokenVersion: row.token_version }
-      this.userCache.set(claims.sub, state)
+      state = { disabled: row.disabled === 1, tokenVersion: row.token_version };
+      await this.tokenStore.setUserAuthState(claims.sub, state);
     }
 
     if (state.disabled || state.tokenVersion !== claims.ver) {
-      return null
+      return null;
     }
 
     return {
@@ -240,39 +257,31 @@ export class AuthService {
       role: claims.role,
       familyId: claims.sid,
       jti: claims.jti,
-      exp: claims.exp
-    }
+      exp: claims.exp,
+    };
   }
 
-
-
   private async issuePair(
-    db: DbExecutor,
     user: UserRow,
     familyId: string,
     ip: string,
     userAgent: string | null,
-    now: Date,
-    refreshId = uuidv7()
   ): Promise<TokenPair> {
-    const refreshToken = randomToken(32)
-    const expireAt = new Date(now.getTime() + this.config.refreshTtlSec * 1000)
-
-    await insertRefreshToken(
-      db,
+    const refreshToken = randomToken(32);
+    await this.tokenStore.saveRefreshToken(
+      sha256Hex(refreshToken),
       {
-        id: refreshId,
-        user_id: user.id,
-        family_id: familyId,
-        token_hash: sha256(refreshToken),
-        replaced_by_id: null,
-        expires_at: expireAt,
-        revoked_at: null,
+        id: uuidv7(),
+        userId: user.id,
+        familyId,
+        tokenVersion: user.token_version,
+        status: "active",
         ip,
-        user_agent: userAgent ? userAgent.slice(0, 512) : null,
-        created_at: now
-      }
-    )
+        userAgent: userAgent ? userAgent.slice(0, 512) : null,
+        createdAt: Date.now(),
+      },
+      this.config.refreshTtlSec,
+    );
 
     const accessToken = await signAccessToken(
       {
@@ -281,23 +290,11 @@ export class AuthService {
         tokenVersion: user.token_version,
         familyId,
         jti: uuidv7(),
-        ttlSec: this.config.accessTtlSec
+        ttlSec: this.config.accessTtlSec,
       },
-      this.config.jwtSecret
-    )
+      this.config.jwtSecret,
+    );
 
-    return { accessToken, refreshToken }
+    return { accessToken, refreshToken };
   }
-
-  private pruneRevokedJti(): void {
-    const now = Date.now()
-    for (const [jti, expMs] of this.revokedJti) {
-      if (expMs <= now) {
-        this.revokedJti.delete(jti)
-      }
-    }
-  }
-
 }
-
-

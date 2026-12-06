@@ -1,4 +1,5 @@
-import {Errors} from '../lib/errors.ts'
+import type {LoginGuard} from './LoginGuard.ts'
+import {Errors} from '../../lib/errors.ts'
 
 type Bucket = {
   attempts: number[],
@@ -9,7 +10,7 @@ const WINDOW_MS = 60_000
 const MAX_PER_MIN = 5
 const LOCK_MS = 15 * 60_000
 
-export class LoginGuard {
+export class MemoryLoginGuard implements LoginGuard {
 
   private readonly buckets = new Map<string, Bucket>()
 
@@ -42,23 +43,22 @@ export class LoginGuard {
     this.buckets.set(key, bucket)
   }
 
-
-  assertAllowed(ip: string, username: string) {
+  async assertAllowed(ip: string, username: string) {
     const now = Date.now()
     this.checkKey(`ip:${ip}`, now)
     this.checkKey(`user:${username}`, now)
   }
 
-
-  recordFailure(ip: string, username: string) {
+ async recordFailure(ip: string, username: string) {
     const now = Date.now()
     this.recordKey(`ip:${ip}`, now)
     this.recordKey(`user:${username}`, now)
   }
 
-  reset(ip: string, username: string) {
+  async reset(ip: string, username: string) {
     this.buckets.delete(`ip:${ip}`)
     this.buckets.delete(`user:${username}`)
   }
+
 
 }

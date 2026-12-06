@@ -14,6 +14,8 @@ export type ServerConfig = {
 
   agentJoinToken: string | null,
 
+  redisUrl: string,
+
 
   auth: {
     jwtSecret: string,
@@ -63,6 +65,7 @@ export function loadConfig(): ServerConfig {
     agentJoinToken: process.env.XIAOLI_JOIN_TOKEN ?? null,
     databaseMigrateUrl: process.env.DATABASE_MIGRATE_URL ?? 'mysql://xiaoli_migrate:devpassword@127.0.0.1:3306/xiaoli?allowPublicKeyRetrieval=true',
     dbPoolLimit: parseNumber(process.env.XIAOLI_DB_POOL_LIMIT, 10, 'XIAOLI_DB_POOL_LIMIT'),
+    redisUrl: process.env.REDIS_URL ?? process.env.XIAOLI_REDIS_URL ?? 'redis://127.0.0.1:6379',
     auth: {
       jwtSecret,
       accessTtlSec: parseNumber(process.env.XIAOLI_JWT_ACCESS_TTL_SEC, 15 * 60, "XIAOLI_JWT_ACCESS_TTL_SEC"),

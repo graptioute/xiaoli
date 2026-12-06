@@ -17,5 +17,8 @@
     "check": "npm --prefix server run check && npm --prefix agent run check && npm --prefix web run check",
     "docker": "docker compose up -d",
     "docker:down": "docker compose down"
+  },
+  "dependencies": {
+    "ioredis": "^6.1.1"
   }
 }

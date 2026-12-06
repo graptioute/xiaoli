@@ -2,6 +2,8 @@ import type {AppInstance, RouteContext} from "./context.ts";
 import type {ServerConfig} from "../config.ts";
 import type {AppDb} from "../store/db.ts";
 import {AuthService} from "../domain/auth.service.ts";
+import {RedisLoginGuard} from "../auth/guard/RedisLoginGuard.ts";
+import {RedisAuthTokenStore} from "../store/repositories/auth-token.redis.ts";
 import cookie from "@fastify/cookie";
 import Fastify from "fastify";
 import type {TypeBoxTypeProvider} from "@fastify/type-provider-typebox"
@@ -10,6 +12,7 @@ import {registerAuthHook} from "./hooks/auth.ts";
 import {registerOriginCheck} from "./hooks/origin.ts";
 import {registerAuthRoutes} from "./routes/auth.routes.ts";
 import {registerHealthRoutes} from "./routes/health.routes.ts";
+import type {AppRedis} from '../store/redis.ts'
 
 export type ControlPlaneService = {
   app: AppInstance,
@@ -17,7 +20,8 @@ export type ControlPlaneService = {
 }
 
 export type ServerDeps = {
-  db?: AppDb
+  db?: AppDb,
+  redis?: AppRedis
 }
 
 export async function createServer(config: ServerConfig, deps: ServerDeps = {}): Promise<ControlPlaneService> {
@@ -28,8 +32,13 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 
   await app.register(cookie)
 
-  const authService = deps.db ? new AuthService(deps.db, config.auth) : undefined
-  const context: RouteContext = {config, log: app.log, db: deps.db, authService}
+  let authService: AuthService | undefined
+  if (deps.db && deps.redis) {
+    const tokenStore = new RedisAuthTokenStore(deps.redis)
+    const guard = new RedisLoginGuard(deps.redis)
+    authService = new AuthService(deps.db, tokenStore, guard, config.auth)
+  }
+  const context: RouteContext = {config, log: app.log, db: deps.db, redis: deps.redis, authService}
 
   registerOriginCheck(app, context)
   registerAuthHook(app, context)

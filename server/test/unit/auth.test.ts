@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { signAccessToken, verifyAccessToken } from "../../src/auth/jwt.ts";
-import { LoginGuard } from "../../src/auth/login-guard.ts";
 import { isAllowedOrigin } from "../../src/auth/origin.ts";
 import { hashPassword, validatePasswordPolicy, verifyPassword } from "../../src/auth/password.ts";
 import { AppError } from "../../src/lib/errors.ts";
+import {MemoryLoginGuard} from '../../src/auth/guard/MemoryLoginGuard.ts'
 
 const SECRET = "test-jwt-secret-at-least-32-characters-long!";
 
@@ -89,15 +89,15 @@ describe("origin check", () => {
 });
 
 describe("login guard", () => {
-  it("locks after 5 failures and clears on reset", () => {
-    const guard = new LoginGuard();
+  it("locks after 5 failures and clears on reset", async () => {
+    const guard = new MemoryLoginGuard();
     for (let i = 0; i < 5; i++) {
-      guard.assertAllowed("127.0.0.1", "alice");
-      guard.recordFailure("127.0.0.1", "alice");
+      await guard.assertAllowed("127.0.0.1", "alice");
+      await guard.recordFailure("127.0.0.1", "alice");
     }
-    expect(() => guard.assertAllowed("127.0.0.1", "alice")).toThrow(AppError);
+    await expect(guard.assertAllowed("127.0.0.1", "alice")).rejects.toThrow(AppError);
 
-    guard.reset("127.0.0.1", "alice");
-    expect(() => guard.assertAllowed("127.0.0.1", "alice")).not.toThrow();
+    await guard.reset("127.0.0.1", "alice");
+    await expect(guard.assertAllowed("127.0.0.1", "alice")).resolves.toBeUndefined();
   });
 });

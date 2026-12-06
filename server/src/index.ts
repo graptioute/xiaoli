@@ -1,18 +1,22 @@
 import {loadConfig} from "./config.ts";
 import {createServer} from "./http/server.ts";
 import {createDb, pingDb} from "./store/db.ts";
+import {createRedis, pingRedis} from './store/redis.ts'
 
 const config = loadConfig()
 const db = createDb(config.databaseUrl, config.dbPoolLimit)
-await pingDb(db)
+const redis = createRedis(config.redisUrl)
 
-const service = await createServer(config, {db})
+await Promise.all([pingDb(db), pingRedis(redis)])
+
+const service = await createServer(config, {db, redis})
 
 await service.app.listen({host: config.host, port: config.port})
 
 async function shutdown(signal: string): Promise<void> {
   service.app.log.info({signal}, 'shutting down control plane')
   await service.close()
+  await redis.quit()
   await db.destroy()
   process.exit(0)
 }

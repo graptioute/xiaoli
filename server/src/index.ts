@@ -1,16 +1,19 @@
-// 控制面入口占位：真正实现见 docs/design.md §18
 import {loadConfig} from "./config.ts";
 import {createServer} from "./http/server.ts";
-
+import {createDb, pingDb} from "./store/db.ts";
 
 const config = loadConfig()
-const service = await createServer(config)
+const db = createDb(config.databaseUrl, config.dbPoolLimit)
+await pingDb(db)
+
+const service = await createServer(config, {db})
 
 await service.app.listen({host: config.host, port: config.port})
 
 async function shutdown(signal: string): Promise<void> {
   service.app.log.info({signal}, 'shutting down control plane')
   await service.close()
+  await db.destroy()
   process.exit(0)
 }
 

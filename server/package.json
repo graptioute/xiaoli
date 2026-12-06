@@ -12,7 +12,9 @@
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "migrate": "node src/scripts/migrate.ts",
+    "create-admin": "node src/scripts/create-admin.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

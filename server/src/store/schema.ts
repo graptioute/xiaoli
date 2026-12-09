@@ -1,6 +1,8 @@
 import type {Generated, Insertable, Selectable, Updateable} from 'kysely'
 
 export type UserRole = 'admin' | 'member'
+export type WorkspaceStatus = 'active' | 'archived' | 'deleted'
+export type SessionStatus = 'idle' | 'starting' | 'running' | 'failed' | 'interrupted'
 
 export interface UsersTable {
   id: string,
@@ -44,6 +46,10 @@ export interface Database {
   users: UsersTable,
   user_identities: UserIdentitiesTable,
   refresh_tokens: RefreshTokensTable,
+  workspaces: WorkspacesTable,
+  sessions: SessionsTable,
+  message_receipts: MessageReceiptsTable,
+  worker_sessions: WorkerSessionTable
 }
 
 export type UserRow = Selectable<UsersTable>
@@ -54,3 +60,57 @@ export type RefreshTokenRow = Selectable<RefreshTokensTable>
 export type NewRefreshTokenRow = Insertable<RefreshTokensTable>
 
 
+export interface WorkspacesTable {
+  id: string,
+  user_id: string,
+  name: string,
+  slug: string,
+  path: string,
+  description: string | null,
+  default_model: string | null,
+  default_thinking: string | null,
+  settings_json: unknown,
+  status: Generated<WorkspaceStatus>,
+  created_at: Date,
+  updated_at: Date,
+  archived_at: Date | null,
+  deleted_at: Date | null
+}
+
+export interface SessionsTable {
+  id: string,
+  user_id: string,
+  workspace_id: string,
+  title: string,
+  pi_session_id: string | null,
+  session_file: string | null,
+  status: Generated<SessionStatus>,
+  model: string | null,
+  thinking: string | null,
+  last_run_at: Date | null,
+  last_error: string | null,
+  created_at: Date,
+  updated_at: Date,
+  archived_at: Date | null,
+}
+
+export interface MessageReceiptsTable {
+  id: string,
+  session_id: string,
+  client_message_id: string,
+  created_at: Date
+}
+
+export interface WorkerSessionTable {
+  session_id: string,
+  pid: number,
+  state: string,
+  started_at: Date,
+  last_seen_at: Date,
+  lease_expires_at: Date,
+}
+
+export type WorkspaceRow = Selectable<WorkspacesTable>
+export type NewWorkSpace = Insertable<WorkspacesTable>
+export type SessionRow = Selectable<SessionsTable>
+export type NewSession = Insertable<SessionsTable>

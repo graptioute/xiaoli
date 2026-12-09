@@ -1,0 +1,79 @@
+@baseUrl = http://127.0.0.1:3000
+@username = admin
+@password = abc123456789
+
+###
+
+
+GET {{baseUrl}}/healthz
+
+###
+
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{username}}",
+  "password": "{{password}}"
+}
+
+
+> {%
+  if (response.status === 200) {
+    client.global.set("userId", response.body.user.id);
+    client.log("USER_ID = " + response.body.user.id);
+  }
+%}
+
+
+### 2. 查看当前用户（验证 Cookie 鉴权生效）
+
+GET {{baseUrl}}/api/me
+
+
+###
+
+POST {{baseUrl}}/api/workspaces
+Content-Type: application/json
+
+{
+  "name": "demo",
+  "description": "webStorm Http client test"
+}
+
+> {%
+  if (response.status === 201) {
+    client.global.set("workspaceId", response.body.workspace.id);
+    client.log("WORKSPACE_ID = " + response.body.workspace.id);
+  }
+%}
+
+
+###
+
+POST {{baseUrl}}/api/workspaces/{{workspaceId}}/sessions
+Content-Type: application/json
+
+{
+  "title": "Deepseek 第一次对话2"
+}
+
+> {%
+  if (response.status === 201) {
+    client.global.set("sessionId", response.body.session.id);
+    client.log("SESSION_ID = " + response.body.session.id);
+  }
+%}
+
+### 5. 订阅 SSE 事件流（先点这个挂起，WebStorm 会实时流式打印事件）
+GET {{baseUrl}}/api/sessions/{{sessionId}}/events
+Accept: text/event-stream
+
+### 6. 发送消息（$uuid 每次自动生成新的幂等 ID，点完切回第 5 步看流式回复）
+POST {{baseUrl}}/api/sessions/{{sessionId}}/messages
+Content-Type: application/json
+
+{
+  "text": "帮我生成一个 2000 字的求职信",
+  "clientMessageId": "{{$uuid}}"
+}

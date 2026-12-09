@@ -1,0 +1,61 @@
+import type {DbExecutor} from '../db.ts'
+import type {NewSession, SessionRow, SessionStatus} from '../schema.ts'
+
+export async function listSessionByWorkspace(db:DbExecutor, workspaceId: string) : Promise<SessionRow[]> {
+  return db.selectFrom('sessions')
+    .selectAll()
+    .where('workspace_id', '=', workspaceId)
+    .where('archived_at', 'is', null)
+    .orderBy('updated_at', 'desc')
+    .execute()
+}
+
+export async function findSessionById(db:DbExecutor, id: string) : Promise<SessionRow | undefined> {
+  return db.selectFrom('sessions').selectAll().where('id', '=', id).executeTakeFirst()
+}
+
+export async function createSession(db:DbExecutor, row: NewSession) : Promise<void> {
+  await db.insertInto('sessions').values(row).execute()
+}
+
+export async function updateSessionStatus(db:DbExecutor, id: string, status: SessionStatus, extra?: { lastError?: string | null, lastRunAt?: Date }) : Promise<void> {
+  await db.updateTable('sessions')
+    .set({
+      status,
+      ...(extra?.lastError !== undefined ? { last_error: extra.lastError } : {}),
+      ...(extra?.lastRunAt !== undefined ? { last_run_at: extra.lastRunAt } : {}),
+      updated_at: new Date()
+    })
+    .where('id', '=', id)
+    .execute()
+}
+
+export async function updateSessionTitle(db:DbExecutor, id: string, title: string) : Promise<void> {
+  await db.updateTable('sessions')
+    .set({ title, updated_at: new Date() })
+    .where('id', '=', id)
+    .execute()
+}
+
+export async function tryInsertMessageReceipt(db: DbExecutor, input: {
+  id: string,
+  sessionId: string,
+  clientMessageId: string,
+  createAt: Date
+}) : Promise<boolean> {
+  try {
+    await db.insertInto('message_receipts')
+      .values({
+        id: input.id,
+        session_id: input.sessionId,
+        client_message_id: input.clientMessageId,
+        created_at: input.createAt,
+      }).execute()
+    return true
+  } catch(err) {
+    const code = (err as { code?: string, errno?: number }).code
+    const errno = (err as { code?: string, errno?: number }).errno
+    if (code === 'ER_DUP_ENTRY' || errno === 1062) return false
+    throw err
+  }
+}

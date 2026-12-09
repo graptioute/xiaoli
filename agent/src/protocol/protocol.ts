@@ -55,6 +55,12 @@ export type EnsureSessionBody = {
   session_id: string;
   user_id: string;
   workspace_id: string;
+  provider?: string;
+  model?: string;
+  api?: string;
+  base_url?: string;
+  api_key?: string;
+  thinking_level?: "minimal" | "low" | "medium" | "high" | "max";
 };
 
 /** POST /sessions/:id/messages 的请求体，等价于旧协议的 prompt 帧 */

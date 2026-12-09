@@ -42,7 +42,10 @@ fi
 
 umask 0007
 
-home="/srv/xiaoli/users/${caller#xiaoli-u-}"
+home="$(getent passwd "$caller" | cut -d: -f6 || true)"
+if [[ -z "$home" ]]; then
+  home="/srv/xiaoli/users/${caller#xiaoli-u-}"
+fi
 
 # 清空环境，只保留固定值
 exec env -i \

@@ -22,6 +22,14 @@ export type AgentConfig = {
   sharedRoot: string;
   /** Worker 服务器对外广播的地址，写进 snapshot 供控制面显示 */
   advertise: string;
+  /** 默认模型配置（支持 DeepSeek 等 OpenAI / Anthropic 兼容提供商） */
+  defaultModel: {
+    provider: string;
+    model: string;
+    api: string | null;
+    baseUrl: string | null;
+    apiKey: string | null;
+  };
 };
 
 /**
@@ -42,6 +50,13 @@ export function loadConfig(): AgentConfig {
     usersRoot: process.env.XIAOLI_USERS_ROOT ?? "/srv/xiaoli/users",
     sharedRoot: process.env.XIAOLI_SHARED_ROOT ?? "/srv/xiaoli/shared",
     advertise: process.env.XIAOLI_AGENT_ADVERTISE ?? "127.0.0.1:7000",
+    defaultModel: {
+      provider: process.env.XIAOLI_MODEL_PROVIDER ?? "deepseek",
+      model: process.env.XIAOLI_MODEL_ID ?? "deepseek-flash",
+      api: process.env.XIAOLI_MODEL_API ?? "anthropic-messages",
+      baseUrl: process.env.XIAOLI_MODEL_BASE_URL ?? "https://api.deepseek.com/anthropic",
+      apiKey: process.env.XIAOLI_MODEL_API_KEY ?? process.env.DEEPSEEK_API_KEY ?? null,
+    },
   };
 }
 

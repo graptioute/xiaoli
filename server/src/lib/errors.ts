@@ -27,9 +27,9 @@ export class AppError extends Error {
 export const Errors = {
   badRequest: (message: string, details?: unknown) => new AppError(400, 'bad_request', message, details),
   unauthorized: (message = 'Authentication required') => new AppError(401, 'unauthorized', message),
-  forbidden: (message = 'Forbidden') => new AppError(403, 'bad_request', message),
-  notFound: (message: 'Not found') => new AppError(404, 'bad_request', message),
-  conflict: (message: string) => new AppError(409, 'bad_request', message),
-  unprocessable: (message: string, details?: unknown) => new AppError(422, 'bad_request', message, details),
-  tooManyRequests: (message = 'Too many requests') => new AppError(429, 'bad_request', message),
+  forbidden: (message = 'Forbidden') => new AppError(403, 'forbidden', message),
+  notFound: (message = 'Not found') => new AppError(404, 'not_found', message),
+  conflict: (message: string) => new AppError(409, 'conflict', message),
+  unprocessable: (message: string, details?: unknown) => new AppError(422, 'unprocessable', message, details),
+  tooManyRequests: (message = 'Too many requests') => new AppError(429, 'too_many_requests', message),
 }

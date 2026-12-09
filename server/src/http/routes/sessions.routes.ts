@@ -1,0 +1,127 @@
+import { Type } from "@fastify/type-provider-typebox";
+import { formatSse } from "../../worker/sse-hub.ts";
+import type { AppInstance, RouteContext } from "../context.ts";
+import { getAuth, requireAuth } from "../hooks/guards.ts";
+
+const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) });
+
+const CreateSessionBody = Type.Object({
+  title: Type.Optional(Type.String({ maxLength: 255 })),
+});
+
+const SendMessageBody = Type.Object({
+  text: Type.String({ minLength: 1, maxLength: 64 * 1024 }),
+  behavior: Type.Optional(
+    Type.Union([Type.Literal("new"), Type.Literal("steer"), Type.Literal("follow_up")]),
+  ),
+  clientMessageId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+});
+
+export async function registerSessionRoutes(
+  app: AppInstance,
+  { sessionsService, workerManager }: RouteContext,
+): Promise<void> {
+  if (!sessionsService || !workerManager) {
+    return;
+  }
+
+  app.get(
+    "/api/workspaces/:id/sessions",
+    { preHandler: [requireAuth], schema: { params: IdParams } },
+    async (request) => {
+      const sessions = await sessionsService.list(getAuth(request).userId, request.params.id);
+      return { sessions };
+    },
+  );
+
+  app.post(
+    "/api/workspaces/:id/sessions",
+    { preHandler: [requireAuth], schema: { params: IdParams, body: CreateSessionBody } },
+    async (request, reply) => {
+      const session = await sessionsService.create(
+        getAuth(request).userId,
+        request.params.id,
+        request.body.title,
+      );
+      return reply.code(201).send({ session });
+    },
+  );
+
+  app.get(
+    "/api/sessions/:id",
+    { preHandler: [requireAuth], schema: { params: IdParams } },
+    async (request) => {
+      const session = await sessionsService.getDetail(getAuth(request).userId, request.params.id);
+      return { session };
+    },
+  );
+
+  app.post(
+    "/api/sessions/:id/messages",
+    { preHandler: [requireAuth], schema: { params: IdParams, body: SendMessageBody } },
+    async (request, reply) => {
+      const result = await sessionsService.sendMessage(
+        getAuth(request).userId,
+        request.params.id,
+        request.body,
+      );
+      return reply.code(202).send(result);
+    },
+  );
+
+  app.post(
+    "/api/sessions/:id/abort",
+    { preHandler: [requireAuth], schema: { params: IdParams } },
+    async (request, reply) => {
+      await sessionsService.abort(getAuth(request).userId, request.params.id);
+      return reply.code(202).send({ ok: true });
+    },
+  );
+
+  app.get(
+    "/api/sessions/:id/events",
+    { preHandler: [requireAuth], schema: { params: IdParams } },
+    async (request, reply) => {
+      const session = await sessionsService.getOwned(getAuth(request).userId, request.params.id);
+
+      reply.hijack();
+      const raw = reply.raw;
+      raw.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+
+      // 先登记订阅，再做补发/快照，避免窗口期漏事件
+      const unsubscribe = workerManager.sse.subscribe(session.id, raw);
+      request.raw.on("close", unsubscribe);
+
+      const lastEventIdHeader = request.headers["last-event-id"];
+      const lastSeq = typeof lastEventIdHeader === "string" ? Number(lastEventIdHeader) : NaN;
+      const ring = workerManager.getRing(session.id);
+
+      if (Number.isInteger(lastSeq) && lastSeq >= 0 && ring.has(lastSeq + 1)) {
+        for (const frame of ring.since(lastSeq + 1)) {
+          raw.write(
+            formatSse(
+              frame.kind,
+              { sessionId: frame.session_id, seq: frame.seq, kind: frame.kind, payload: frame.payload },
+              frame.seq,
+            ),
+          );
+        }
+      } else {
+        raw.write(
+          formatSse("snapshot", {
+            sessionId: session.id,
+            status: session.status,
+            model: session.model,
+            thinking: session.thinking,
+            latestSeq: ring.latestSeq,
+          }),
+        );
+      }
+    },
+  );
+}

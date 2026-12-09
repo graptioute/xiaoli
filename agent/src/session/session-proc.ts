@@ -32,6 +32,10 @@ type InitConfig = {
   provider?: string;
   /** 模型 id；缺省时用 settings 里的默认模型 */
   model?: string;
+  /** 协议类型，如 anthropic-messages / openai-completions */
+  api?: string;
+  /** 可选自定义 API 地址 */
+  base_url?: string;
   /** 思考级别 */
   thinking_level?: "minimal" | "low" | "medium" | "high" | "max";
   /** 模型密钥；只在内存里，不落盘 */
@@ -120,6 +124,53 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     modelsPath: join(config.agent_dir, "models.json"),
   });
 
+  let selectedModel =
+    config.provider && config.model
+      ? modelRuntime.getModel(config.provider, config.model)
+      : undefined;
+
+  if (config.provider && config.model && (!selectedModel || config.base_url || (config.api && selectedModel.api !== config.api))) {
+    const effectiveApi = config.api ?? selectedModel?.api ?? "openai-completions";
+    const effectiveBaseUrl =
+      config.base_url ??
+      selectedModel?.baseUrl ??
+      (config.provider === "deepseek" ? "https://api.deepseek.com" : undefined);
+
+    if (!selectedModel || (config.api && selectedModel.api !== config.api)) {
+      const isReasoning =
+        selectedModel?.reasoning ?? (config.model.includes("reasoner") || config.model.includes("r1"));
+      modelRuntime.registerProvider(config.provider, {
+        baseUrl: effectiveBaseUrl,
+        api: effectiveApi,
+        models: [
+          {
+            id: config.model,
+            name: selectedModel?.name ?? config.model,
+            api: effectiveApi,
+            reasoning: isReasoning,
+            input: [...(selectedModel?.input ?? ["text"])],
+            cost: selectedModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: selectedModel?.contextWindow ?? 128_000,
+            maxTokens: selectedModel?.maxTokens ?? 8192,
+            ...(effectiveApi === "openai-completions"
+              ? {
+                  compat: {
+                    supportsStore: false,
+                    maxTokensField: "max_tokens",
+                    thinkingFormat: "deepseek",
+                    requiresReasoningContentOnAssistantMessages: isReasoning,
+                  },
+                }
+              : {}),
+          },
+        ],
+      });
+    } else if (config.base_url) {
+      modelRuntime.registerProvider(config.provider, { baseUrl: effectiveBaseUrl });
+    }
+    selectedModel = modelRuntime.getModel(config.provider, config.model);
+  }
+
   // 运行时密钥优先于磁盘上的 auth.json，且只存在内存
   if (config.api_key && config.provider) {
     await modelRuntime.setRuntimeApiKey(config.provider, config.api_key);
@@ -133,6 +184,7 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     cwd: config.cwd,
     agentDir: config.agent_dir,
     modelRuntime,
+    model: selectedModel,
     sessionManager,
     settingsManager,
     thinkingLevel: config.thinking_level,

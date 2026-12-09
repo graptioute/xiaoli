@@ -2,6 +2,8 @@ import type {AppInstance, RouteContext} from "./context.ts";
 import type {ServerConfig} from "../config.ts";
 import type {AppDb} from "../store/db.ts";
 import {AuthService} from "../domain/auth.service.ts";
+import {SessionService} from "../domain/sessions.service.ts";
+import {WorkspaceService} from "../domain/workspace.service.ts";
 import {RedisLoginGuard} from "../auth/guard/RedisLoginGuard.ts";
 import {RedisAuthTokenStore} from "../store/repositories/auth-token.redis.ts";
 import cookie from "@fastify/cookie";
@@ -12,7 +14,10 @@ import {registerAuthHook} from "./hooks/auth.ts";
 import {registerOriginCheck} from "./hooks/origin.ts";
 import {registerAuthRoutes} from "./routes/auth.routes.ts";
 import {registerHealthRoutes} from "./routes/health.routes.ts";
+import {registerSessionRoutes} from "./routes/sessions.routes.ts";
+import {registerWorkspaceRoutes} from "./routes/workspaces.routes.ts";
 import type {AppRedis} from '../store/redis.ts'
+import {WorkerManager} from "../worker/manager.ts";
 
 export type ControlPlaneService = {
   app: AppInstance,
@@ -21,7 +26,8 @@ export type ControlPlaneService = {
 
 export type ServerDeps = {
   db?: AppDb,
-  redis?: AppRedis
+  redis?: AppRedis,
+  connectAgent?: boolean
 }
 
 export async function createServer(config: ServerConfig, deps: ServerDeps = {}): Promise<ControlPlaneService> {
@@ -38,7 +44,34 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
     const guard = new RedisLoginGuard(deps.redis)
     authService = new AuthService(deps.db, tokenStore, guard, config.auth)
   }
-  const context: RouteContext = {config, log: app.log, db: deps.db, redis: deps.redis, authService}
+
+  let workerManager: WorkerManager | undefined
+  let workspacesService: WorkspaceService | undefined
+  let sessionsService: SessionService | undefined
+  if (deps.db) {
+    workerManager = new WorkerManager({
+      agentUrl: config.agentUrl,
+      joinToken: config.agentJoinToken,
+      db: deps.db,
+      log: app.log,
+    })
+    if (deps.connectAgent ?? true) {
+      workerManager.start()
+    }
+    workspacesService = new WorkspaceService(deps.db)
+    sessionsService = new SessionService(deps.db, workspacesService, workerManager)
+  }
+
+  const context: RouteContext = {
+    config,
+    log: app.log,
+    db: deps.db,
+    redis: deps.redis,
+    authService,
+    workspacesService,
+    sessionsService,
+    workerManager,
+  }
 
   registerOriginCheck(app, context)
   registerAuthHook(app, context)
@@ -46,10 +79,13 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 
   await registerHealthRoutes(app, context)
   await registerAuthRoutes(app, context)
+  await registerWorkspaceRoutes(app, context)
+  await registerSessionRoutes(app, context)
 
   return {
     app,
     close: async () => {
+      workerManager?.close()
       await app.close()
     }
   }

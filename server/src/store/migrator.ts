@@ -2,9 +2,11 @@ import { Migrator } from "kysely/migration";
 import type { Migration, MigrationProvider, MigrationResult } from "kysely/migration";
 import type { AppDb } from "./db.ts";
 import * as m0001 from "./migrations/0001_users_auth.ts";
+import * as m0002 from "./migrations/0002_workspaces_sessions.ts";
 
 const migrations: Record<string, Migration> = {
   "0001_users_auth": m0001,
+  "0002_workspaces_sessions": m0002,
 };
 
 const staticProvider: MigrationProvider = {

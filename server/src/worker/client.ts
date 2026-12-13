@@ -1,5 +1,5 @@
 import {AppError, Errors} from '../lib/errors.ts'
-import type {EnsureSessionBody, EnsureSessionResponse, PromptBody} from '../protocol/protocol.ts'
+import type {AgentStatusResponse, EnsureSessionBody, EnsureSessionResponse} from '../protocol/protocol.ts'
 
 
 export class AgentClient {
@@ -51,15 +51,8 @@ export class AgentClient {
     return this.request<EnsureSessionResponse>("POST", '/sessions', body)
   }
 
-  sendPrompt(sessionId: string, body: PromptBody): Promise<{req_id: string, ok: true }> {
-    return this.request('POST', `/sessions/${encodeURIComponent(sessionId)}/messages`, body)
-  }
-
-
-  abortSession(sessionId: string, reqId: string): Promise<{req_id: string, ok: true }> {
-    return this.request('POST', `/sessions/${encodeURIComponent(sessionId)}/abort`, {
-      req_id: reqId
-    })
+  getStatus(): Promise<AgentStatusResponse> {
+    return this.request<AgentStatusResponse>('GET', '/agent/status')
   }
 
   shutdownSession(sessionId: string): Promise<{ ok: boolean }> {

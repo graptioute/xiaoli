@@ -1158,7 +1158,7 @@ xiaoli/
       auth/                    password.ts、sessions.ts、csrf.ts
       domain/                  users、workspaces、sessions、quotas、audit、usage
       worker/
-        manager.ts             WSS 客户端、会话调度、心跳与重连
+        sessionManager.ts             WSS 客户端、会话调度、心跳与重连
         protocol.ts            控制面 ↔ Agent 的帧类型和编解码
         ring.ts                每会话事件环形缓冲（SSE 用）
       scripts/
@@ -1174,7 +1174,7 @@ xiaoli/
     src/
       daemon.ts                Worker Agent 入口：加载配置、启动服务、处理退出信号
       config.ts                环境变量与固定路径
-      manager.ts               会话进程调度：启动/复用/回收，事件与日志向上冒泡
+      sessionManager.ts               会话进程调度：启动/复用/回收，事件与日志向上冒泡
       session/
         session.ts             单个会话进程的生命周期：启动、转发指令、收集事件
         session-proc.ts        会话进程入口：AgentSession 创建/恢复、事件归一化

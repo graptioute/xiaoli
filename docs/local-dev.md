@@ -114,17 +114,14 @@ docker compose exec -u root worker su -s /bin/bash xiaoli -c '<命令>'
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/healthz` | 探活，不需要鉴权 |
-| POST | `/sessions` | 启动会话进程（幂等） |
+| GET | `/agent/status` | 节点负载与活跃会话摘要（控制面 10s 轮询对账与失联判定） |
+| POST | `/sessions` | 启动或复用会话进程（幂等，返回 `pid` 与 `epoch`） |
 | DELETE | `/sessions/:id` | 关闭会话进程 |
-| POST | `/sessions/:id/messages` | 发消息 |
-| POST | `/sessions/:id/abort` | 停止当前运行 |
-| POST | `/sessions/:id/compact` | 压缩上下文 |
-| PATCH | `/sessions/:id/model` | 切换模型 |
+| WS | `/sessions/:id` | 单会话全双工通道（下行 `prompt`/`abort`/`compact`/`set_model`/`shutdown`，上行 `ack`/`event`/`result`/`session_snapshot`/`worker_exited`） |
 | POST | `/provision` | root 操作，转调 provision 脚本 |
 | GET | `/files?user_id=&path=` | 列目录 |
 | GET | `/files/content?user_id=&path=` | 文本预览 |
 | GET | `/files/download?user_id=&path=` | 下载 |
-| WS | `/agent/events` | 事件流：event / snapshot / heartbeat / worker_exited |
 
 验证：
 

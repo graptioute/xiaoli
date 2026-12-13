@@ -1,9 +1,10 @@
 // 单个会话进程的生命周期：启动、转发指令、收集事件
 // 对应 docs/design.md §8.2 与 §8.3.2
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { encodeFrame, readFrames, type DownFrame, type UpFrame } from "../protocol/frames.ts";
-import type { Seq, SessionState, SessionSummary, Upstream } from "../protocol/protocol.ts";
+import type { Seq, SessionEventFrame, SessionState, SessionSummary } from "../protocol/protocol.ts";
 import { EventRing } from "../protocol/ring.ts";
 
 /** 会话进程入口：Agent exec run-worker 后由 run-worker 转交给它 */
@@ -24,6 +25,7 @@ export type LaunchSpec = {
 /** 一个会话进程的句柄：持有子进程、事件缓冲和当前状态 */
 export class Session extends EventEmitter {
   readonly spec: LaunchSpec;
+  readonly epoch: string = randomUUID();
   readonly ring: EventRing;
   private child: ChildProcessWithoutNullStreams | null = null;
   private state: SessionState = "idle";
@@ -59,7 +61,13 @@ export class Session extends EventEmitter {
     child.on("exit", (code, signal) => {
       this.state = "failed";
       this.child = null;
-      this.emit("exit", { sessionId: this.spec.sessionId, pid: child.pid ?? -1, code, signal });
+      this.emit("exit", {
+        sessionId: this.spec.sessionId,
+        epoch: this.epoch,
+        pid: child.pid ?? -1,
+        code,
+        signal,
+      });
     });
 
     void this.pump(child);
@@ -137,7 +145,7 @@ export class Session extends EventEmitter {
   }
 
   /** 按序号补发事件；缓冲不够时调用方改发 snapshot */
-  replay(fromSeq: Seq): Upstream[] {
+  replay(fromSeq: Seq): SessionEventFrame[] {
     return this.ring.since(fromSeq);
   }
 
@@ -145,6 +153,7 @@ export class Session extends EventEmitter {
     return {
       session_id: this.spec.sessionId,
       user_id: this.spec.userId,
+      epoch: this.epoch,
       pid: this.child?.pid ?? -1,
       state: this.state,
       started_at: this.startedAt.toISOString(),
@@ -186,11 +195,12 @@ export class Session extends EventEmitter {
         this.state = "idle";
       }
       const seq = this.nextSeq++;
-      const upstream: Upstream = {
+      const upstream: SessionEventFrame = {
         type: "event",
         session_id: this.spec.sessionId,
+        epoch: this.epoch,
         seq,
-        kind: frame.kind as Extract<Upstream, { type: "event" }>["kind"],
+        kind: frame.kind as SessionEventFrame["kind"],
         payload: frame.payload,
       };
       this.ring.push(upstream);

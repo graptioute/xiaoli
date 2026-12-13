@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { EventRing } from "../src/protocol/ring.ts";
-import type { Upstream } from "../src/protocol/protocol.ts";
+import type { SessionEventFrame } from "../src/protocol/protocol.ts";
 
-function frame(seq: number): Extract<Upstream, { type: "event" }> {
-  return { type: "event", session_id: "s-1", seq, kind: "assistant_delta", payload: { text: String(seq) } };
+function frame(seq: number): SessionEventFrame {
+  return { type: "event", session_id: "s-1", epoch: "e-1", seq, kind: "assistant_delta", payload: { text: String(seq) } };
 }
 
 describe("EventRing", () => {

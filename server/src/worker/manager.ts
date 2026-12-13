@@ -1,42 +1,62 @@
 import {SseHub} from './sse-hub.ts'
 import {AgentClient} from './client.ts'
-import type {UpStream, UpstreamEvent} from '../protocol/protocol.ts'
-import {AgentEventStream} from './events-stream.ts'
+import type {SessionServerFrame, UpstreamEvent} from '../protocol/protocol.ts'
+import {SessionStreamPool} from './events-stream.ts'
 import type {AppDb} from '../store/db.ts'
 import type {FastifyBaseLogger} from 'fastify'
 import {SessionEventRing} from './ring.ts'
 import {uuidv7} from '../lib/id.ts'
 import {updateSessionStatus} from '../store/repositories/sessions.repo.ts'
 
+const DEFAULT_STATUS_POLL_MS = 10_000
+const DEFAULT_OFFLINE_THRESHOLD_MS = 30_000
+
 export class WorkerManager {
   readonly sse = new SseHub()
-  private readonly client : AgentClient
-  private readonly stream : AgentEventStream
-  private db: AppDb
-  private log: FastifyBaseLogger
+  private readonly client: AgentClient
+  private readonly streams: SessionStreamPool
+  private readonly db: AppDb
+  private readonly log: FastifyBaseLogger
   private readonly rings = new Map<string, SessionEventRing>()
+  private readonly statusPollMs: number
+  private readonly offlineThresholdMs: number
+
+  private pollTimer: NodeJS.Timeout | null = null
+  private lastHealthyAt = 0
+  private agentOffline = false
 
   constructor(params: {
     agentUrl: string,
     joinToken: string | null,
     db: AppDb,
-    log: FastifyBaseLogger
+    log: FastifyBaseLogger,
+    statusPollMs?: number,
+    offlineThresholdMs?: number,
   }) {
     this.db = params.db
     this.log = params.log
+    this.statusPollMs = params.statusPollMs ?? DEFAULT_STATUS_POLL_MS
+    this.offlineThresholdMs = params.offlineThresholdMs ?? DEFAULT_OFFLINE_THRESHOLD_MS
     this.client = new AgentClient(params.agentUrl, params.joinToken)
-    this.stream = new AgentEventStream(params.agentUrl, params.joinToken, params.log, (frame) => {
-      this.handleUpStream(frame)
+    this.streams = new SessionStreamPool(params.agentUrl, params.joinToken, params.log, (frame) => {
+      this.handleSessionFrame(frame)
     })
   }
 
-
   start(): void {
-    this.stream.start()
+    void this.pollAgentStatus()
+    this.pollTimer = setInterval(() => {
+      void this.pollAgentStatus()
+    }, this.statusPollMs)
+    this.pollTimer.unref()
   }
 
   close(): void {
-    this.stream.close()
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+    this.streams.closeAll()
     this.sse.close()
   }
 
@@ -58,15 +78,19 @@ export class WorkerManager {
     behaviour?: 'new' | 'steer' | 'follow_up',
     clientMessageId?: string
   }): Promise<{ reqId: string }> {
-    await this.client.ensureSession({
-      req_id:uuidv7(),
+    const ensured = await this.client.ensureSession({
+      req_id: uuidv7(),
       session_id: input.sessionId,
       user_id: input.userId,
       workspace_id: input.workspaceId
     })
 
+    this.getRing(input.sessionId).syncEpoch(ensured.epoch)
+    await this.streams.ensureConnected(input.sessionId, ensured.epoch)
+
     const reqId = uuidv7()
-    await this.client.sendPrompt(input.sessionId, {
+    await this.streams.sendCommand(input.sessionId, {
+      type: 'prompt',
       req_id: reqId,
       text: input.text,
       behavior: input.behaviour,
@@ -77,17 +101,67 @@ export class WorkerManager {
   }
 
   async abort(sessionId: string): Promise<void> {
-    await this.client.abortSession(sessionId, uuidv7())
+    await this.streams.sendCommand(sessionId, {
+      type: 'abort',
+      req_id: uuidv7()
+    })
   }
 
   async shutdown(sessionId: string) {
     await this.client.shutdownSession(sessionId).catch(() => undefined)
+    this.streams.closeSession(sessionId)
     this.rings.delete(sessionId)
   }
 
-  private handleUpStream(frame: UpStream): void {
+  private async pollAgentStatus(): Promise<void> {
+    try {
+      const status = await this.client.getStatus()
+      this.lastHealthyAt = Date.now()
+      this.agentOffline = false
+
+      for (const s of status.sessions) {
+        if (s.state !== 'failed') {
+          this.streams.attachIfNeeded(s.session_id, s.epoch)
+        }
+      }
+    } catch (err) {
+      this.log.warn({ err: (err as Error).message }, 'worker agent status poll failed')
+      if (
+        this.lastHealthyAt > 0 &&
+        !this.agentOffline &&
+        Date.now() - this.lastHealthyAt >= this.offlineThresholdMs
+      ) {
+        this.agentOffline = true
+        for (const sid of this.streams.activeSessionIds()) {
+          void updateSessionStatus(this.db, sid, 'interrupted', {
+            lastError: 'worker agent unreachable'
+          }).catch((dbErr) => {
+            this.log.error({ err: dbErr, sessionId: sid }, 'failed to mark session interrupted on agent offline')
+          })
+          this.sse.publishRaw(sid, 'status', {
+            sessionId: sid,
+            state: 'interrupted',
+          })
+        }
+      }
+    }
+  }
+
+  private handleSessionFrame(frame: SessionServerFrame): void {
     if (frame.type === 'event') {
       this.onSessionEvent(frame)
+      return
+    }
+
+    if (frame.type === 'session_snapshot') {
+      this.getRing(frame.session_id).syncEpoch(frame.epoch, frame.latest_seq)
+      return
+    }
+
+    if (frame.type === 'result') {
+      if (!frame.ok) {
+        this.log.warn({ sessionId: frame.session_id, reqId: frame.req_id, error: frame.error }, 'worker command result failed')
+      }
       return
     }
 
@@ -129,5 +203,4 @@ export class WorkerManager {
         })
     }
   }
-
 }

@@ -21,14 +21,66 @@ export type EventKind =
   | "error"
   | "done";
 
-/** 上行事件流的两类帧：会话事件与连接级控制信息 */
-export type Upstream =
-  | { type: "event"; session_id: string; seq: Seq; kind: EventKind; payload: unknown }
-  | { type: "worker_exited"; session_id: string; pid: number; exit_code: number | null; signal: string | null }
-  | { type: "heartbeat"; at: string; sessions: number; load: LoadSummary }
-  | { type: "snapshot"; at: string; sessions: SessionSummary[] };
+/** 上行事件帧：包含会话运行期间的单条事件 */
+export type SessionEventFrame = {
+  type: "event";
+  session_id: string;
+  epoch: string;
+  seq: Seq;
+  kind: EventKind;
+  payload: unknown;
+};
 
-/** 心跳与 snapshot 里携带的本机负载，用于控制面调度和告警 */
+/** 单会话全双工 WS 的下行帧（控制面 → Agent） */
+export type SessionClientFrame =
+  | {
+      type: "prompt";
+      req_id: string;
+      text: string;
+      behavior?: "new" | "steer" | "follow_up";
+      client_message_id?: string;
+    }
+  | { type: "abort"; req_id: string }
+  | { type: "compact"; req_id: string }
+  | { type: "set_model"; req_id: string; model: string; thinking?: string }
+  | { type: "shutdown"; req_id: string };
+
+/** 单会话全双工 WS 的上行帧（Agent → 控制面） */
+export type SessionServerFrame =
+  | SessionEventFrame
+  | {
+      type: "session_snapshot";
+      session_id: string;
+      epoch: string;
+      summary: SessionSummary;
+      latest_seq: Seq;
+    }
+  | {
+      type: "ack";
+      session_id: string;
+      epoch: string;
+      req_id: string;
+      ok: boolean;
+      error?: string;
+    }
+  | {
+      type: "result";
+      session_id: string;
+      epoch: string;
+      req_id: string;
+      ok: boolean;
+      error?: string;
+    }
+  | {
+      type: "worker_exited";
+      session_id: string;
+      epoch: string;
+      pid: number;
+      exit_code: number | null;
+      signal: string | null;
+    };
+
+/** 心跳与 status 里携带的本机负载，用于控制面调度和告警 */
 export type LoadSummary = {
   sessions: number;
   max_sessions: number;
@@ -40,13 +92,21 @@ export type LoadSummary = {
 export type SessionSummary = {
   session_id: string;
   user_id: string;
+  epoch: string;
   pid: number;
   state: SessionState;
   started_at: string;
   last_seen_at: string;
 };
 
-/** 下行 REST 指令的响应，req_id 由控制面生成，用于对应请求 */
+/** GET /agent/status 的响应体 */
+export type AgentStatusResponse = {
+  at: string;
+  load: LoadSummary;
+  sessions: SessionSummary[];
+};
+
+/** 下行指令的响应，req_id 由控制面生成，用于对应请求 */
 export type Result = { ok: true; req_id: string } | { ok: false; req_id: string; error: string };
 
 /** POST /sessions 的请求体，等价于旧协议的 ensure_session 帧 */
@@ -63,10 +123,11 @@ export type EnsureSessionBody = {
   thinking_level?: "minimal" | "low" | "medium" | "high" | "max";
 };
 
-/** POST /sessions/:id/messages 的请求体，等价于旧协议的 prompt 帧 */
-export type PromptBody = {
+/** POST /sessions 的响应体 */
+export type EnsureSessionResponse = {
   req_id: string;
-  text: string;
-  behavior?: "new" | "steer" | "follow_up";
-  client_message_id?: string;
+  ok: true;
+  pid: number;
+  epoch: string;
+  reused: boolean;
 };

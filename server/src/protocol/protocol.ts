@@ -14,24 +14,74 @@ export type LoadSummary = {
 export type SessionSummary = {
   session_id: string,
   user_id: string,
+  epoch: string,
   pid: number,
   state: AgentSessionState,
   started_at: string,
   last_seen_at: string
 }
 
+export type AgentStatusResponse = {
+  at: string,
+  load: LoadSummary,
+  sessions: SessionSummary[]
+}
+
 export type UpstreamEvent = {
   type: 'event',
   session_id: string,
+  epoch: string,
   seq: Seq,
   kind: EventKind,
   payload: unknown
 }
 
-export type UpStream = UpstreamEvent |
-  { type: 'worker_exited', session_id: string, pid: number, exit_code: number | null, signal: string | null }
-| { type: 'heartbeat', at: string, sessions: number, load: LoadSummary }
-| { type: 'snapshot', at: string, sessions: SessionSummary[] }
+export type SessionClientFrame =
+  | {
+      type: 'prompt',
+      req_id: string,
+      text: string,
+      behavior?: 'new' | 'steer' | 'follow_up',
+      client_message_id?: string
+    }
+  | { type: 'abort', req_id: string }
+  | { type: 'compact', req_id: string }
+  | { type: 'set_model', req_id: string, model: string, thinking?: string }
+  | { type: 'shutdown', req_id: string }
+
+export type SessionServerFrame =
+  | UpstreamEvent
+  | {
+      type: 'session_snapshot',
+      session_id: string,
+      epoch: string,
+      summary: SessionSummary,
+      latest_seq: Seq
+    }
+  | {
+      type: 'ack',
+      session_id: string,
+      epoch: string,
+      req_id: string,
+      ok: boolean,
+      error?: string
+    }
+  | {
+      type: 'result',
+      session_id: string,
+      epoch: string,
+      req_id: string,
+      ok: boolean,
+      error?: string
+    }
+  | {
+      type: 'worker_exited',
+      session_id: string,
+      epoch: string,
+      pid: number,
+      exit_code: number | null,
+      signal: string | null
+    }
 
 
 export type EnsureSessionBody = {
@@ -45,14 +95,8 @@ export type EnsureSessionResponse = {
   req_id: string,
   ok: true,
   pid: number,
+  epoch: string,
   reused: boolean
-}
-
-export type PromptBody = {
-  req_id: string,
-  text: string,
-  behavior?: 'new' | 'steer' | 'follow_up',
-  client_message_id?: string
 }
 
 

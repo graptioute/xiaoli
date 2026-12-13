@@ -84,7 +84,7 @@ export async function registerSessionRoutes(
     async (request, reply) => {
       const session = await sessionsService.getOwned(getAuth(request).userId, request.params.id);
 
-      reply.hijack();
+      await reply.hijack();
       const raw = reply.raw;
       raw.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",

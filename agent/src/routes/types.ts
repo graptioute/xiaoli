@@ -21,3 +21,12 @@ export type ListFilesQuery = { user_id: string; path?: string; hidden?: string }
 
 /** GET /files/content 与 GET /files/download 的查询串 */
 export type FilePathQuery = { user_id: string; path: string };
+
+/** GET /sessions/:id/messages 的查询串 */
+export type SessionMessagesQuery = {
+  user_id?: string;
+  workspace_id?: string;
+  session_file?: string;
+  limit?: string;
+  before?: string;
+};

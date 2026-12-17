@@ -2,11 +2,14 @@ import type {SessionRow} from '../store/schema.ts'
 import type {AppDb} from '../store/db.ts'
 import type {WorkspaceService} from './workspace.service.ts'
 import type {WorkerManager} from '../worker/manager.ts'
+import type {SessionMessageView} from '../protocol/protocol.ts'
 import {
   createSession,
   findSessionById,
   listSessionByWorkspace,
-  tryInsertMessageReceipt, updateSessionStatus
+  tryInsertMessageReceipt,
+  updateSessionBinding,
+  updateSessionStatus
 } from '../store/repositories/sessions.repo.ts'
 import {Errors} from '../lib/errors.ts'
 import {uuidv7} from '../lib/id.ts'
@@ -23,6 +26,10 @@ export type SessionView = {
   updatedAt: string
 }
 
+
+function defaultSessionFile(workspaceId: string, sessionId: string): string {
+  return `sessions/${workspaceId}/${sessionId}.jsonl`
+}
 
 function toView(row: SessionRow): SessionView {
   return {
@@ -80,7 +87,7 @@ export class SessionService {
       workspace_id: workspaceId,
       title: title?.trim() || '新会话',
       pi_session_id: null,
-      session_file: null,
+      session_file: defaultSessionFile(workspaceId, id),
       status: 'idle',
       model: ws.default_model,
       thinking: ws.default_thinking,
@@ -98,6 +105,28 @@ export class SessionService {
 
   async getDetail(actorUserId: string, sessionId: string): Promise<SessionView> {
     return toView(await this.getOwned(actorUserId, sessionId))
+  }
+
+  async getMessages(
+    actorUserId: string,
+    sessionId: string,
+    query: { limit?: number, before?: string }
+  ): Promise<{ messages: SessionMessageView[], hasMore: boolean, nextBefore: string | null }> {
+    const session = await this.getOwned(actorUserId, sessionId)
+    const sessionFile = session.session_file ?? defaultSessionFile(session.workspace_id, session.id)
+    const res = await this.workers.getSessionMessages({
+      sessionId: session.id,
+      userId: session.user_id,
+      workspaceId: session.workspace_id,
+      sessionFile,
+      limit: query.limit,
+      before: query.before,
+    })
+    return {
+      messages: res.messages,
+      hasMore: res.has_more,
+      nextBefore: res.next_before,
+    }
   }
 
   async sendMessage(
@@ -122,14 +151,27 @@ export class SessionService {
 
     await updateSessionStatus(this.db, session.id, 'starting')
 
-    const {  reqId } = await this.workers.sendMessage({
+    const expectedSessionFile = session.session_file ?? defaultSessionFile(session.workspace_id, session.id)
+    const { reqId, sessionFile, piSessionId } = await this.workers.sendMessage({
       sessionId: session.id,
       userId: session.user_id,
       workspaceId: session.workspace_id,
+      sessionFile: expectedSessionFile,
       text: input.text,
       behaviour: input.behavior,
       clientMessageId: input.clientMessageId
     })
+
+    const nextFile = sessionFile || expectedSessionFile
+    if (
+      session.session_file !== nextFile ||
+      (piSessionId && session.pi_session_id !== piSessionId)
+    ) {
+      await updateSessionBinding(this.db, session.id, {
+        sessionFile: nextFile,
+        piSessionId: piSessionId || session.pi_session_id,
+      })
+    }
 
     return { accepted: true, duplicated: false, reqId }
   }

@@ -336,7 +336,7 @@ async function handleLogout(): Promise<void> {
 
       <div class="flex-1 min-h-0">
         <MessageScrollerProvider
-          :key="store.activeSessionId.value ?? 'no-session'"
+          :key="`${store.activeSessionId.value ?? 'no-session'}:${store.isActiveSessionLoaded.value ? 'ready' : 'loading'}`"
           auto-scroll
           default-scroll-position="end"
         >
@@ -394,7 +394,23 @@ async function handleLogout(): Promise<void> {
                 </div>
 
                 <div
-                  v-else-if="store.activeSession.value && store.activeMessages.value.length === 0"
+                  v-else-if="
+                    store.activeSession.value &&
+                    store.loadingMessages.value &&
+                    !store.isActiveSessionLoaded.value
+                  "
+                  class="max-w-xl mx-auto mt-16 flex items-center justify-center gap-2 text-sm text-muted-foreground"
+                >
+                  <Loader2Icon class="size-4 animate-spin text-primary" />
+                  <span>正在加载历史对话…</span>
+                </div>
+
+                <div
+                  v-else-if="
+                    store.activeSession.value &&
+                    store.isActiveSessionLoaded.value &&
+                    store.activeMessages.value.length === 0
+                  "
                   class="max-w-xl mx-auto mt-12 w-full"
                 >
                   <Card>
@@ -421,6 +437,19 @@ async function handleLogout(): Promise<void> {
                 </div>
 
                 <template v-else>
+                  <div v-if="store.activeHasMore.value" class="flex justify-center">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      :disabled="store.loadingOlderMessages.value"
+                      @click="store.loadOlderMessages()"
+                    >
+                      <Loader2Icon v-if="store.loadingOlderMessages.value" class="animate-spin" />
+                      <span>{{ store.loadingOlderMessages.value ? '加载中…' : '加载更早消息' }}</span>
+                    </Button>
+                  </div>
+
                   <MessageScrollerItem
                     v-for="msg in store.activeMessages.value"
                     :key="msg.id"

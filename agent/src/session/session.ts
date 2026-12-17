@@ -19,6 +19,7 @@ export type LaunchSpec = {
   agentDir: string;
   sessionDir: string;
   sessionFile: string | null;
+  relativeSessionFile: string;
   initConfig: Record<string, unknown>;
 };
 
@@ -33,11 +34,14 @@ export class Session extends EventEmitter {
   private lastSeenAt = new Date();
   private nextSeq: Seq = 1;
   private ready = false;
+  private _piSessionId = "";
+  private _sessionFile: string;
 
   constructor(spec: LaunchSpec) {
     super();
     this.spec = spec;
     this.ring = new EventRing(spec.sessionId);
+    this._sessionFile = spec.sessionFile ?? "";
   }
 
   /** 以用户身份启动会话进程并下发 init；成功时返回 pid */
@@ -165,6 +169,18 @@ export class Session extends EventEmitter {
     return this.child !== null;
   }
 
+  get piSessionId(): string {
+    return this._piSessionId;
+  }
+
+  get relativeSessionFile(): string {
+    return this.spec.relativeSessionFile;
+  }
+
+  get sessionFile(): string {
+    return this._sessionFile;
+  }
+
   private async pump(child: ChildProcessWithoutNullStreams): Promise<void> {
     try {
       for await (const frame of readFrames<UpFrame>(child.stdout)) {
@@ -185,6 +201,10 @@ export class Session extends EventEmitter {
     if (frame.type === "ready") {
       this.ready = true;
       this.state = "idle";
+      this._piSessionId = frame.pi_session_id ?? "";
+      if (frame.session_file) {
+        this._sessionFile = frame.session_file;
+      }
       this.emit("ready", frame);
       return;
     }

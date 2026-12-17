@@ -16,7 +16,7 @@ export type DownFrame =
 
 /** 上行帧：会话进程发给 Agent */
 export type UpFrame =
-  | { type: "ready"; pid: number; pi_version: string; session_file: string }
+  | { type: "ready"; pid: number; pi_version: string; session_file: string; pi_session_id: string }
   | { type: "event"; kind: string; seq: number; payload: unknown }
   | { type: "result"; req_id: string; ok: boolean; error?: string }
   | { type: "log"; level: "info" | "warn" | "error"; message: string };

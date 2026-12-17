@@ -37,6 +37,21 @@ export async function updateSessionTitle(db:DbExecutor, id: string, title: strin
     .execute()
 }
 
+export async function updateSessionBinding(
+  db: DbExecutor,
+  id: string,
+  binding: { sessionFile: string, piSessionId: string | null }
+): Promise<void> {
+  await db.updateTable('sessions')
+    .set({
+      session_file: binding.sessionFile,
+      ...(binding.piSessionId ? { pi_session_id: binding.piSessionId } : {}),
+      updated_at: new Date(),
+    })
+    .where('id', '=', id)
+    .execute()
+}
+
 export async function tryInsertMessageReceipt(db: DbExecutor, input: {
   id: string,
   sessionId: string,

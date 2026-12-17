@@ -41,3 +41,40 @@ export function assertUserId(userId: string): void {
     throw new PathError(`invalid user id: ${userId}`);
   }
 }
+
+/** 校验 workspace_id / session_id 等路径段只包含安全字符 */
+export function assertSafeSegment(value: string, label: string): void {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(value)) {
+    throw new PathError(`invalid ${label}: ${value}`);
+  }
+}
+
+/**
+ * 解析并校验会话 JSONL 路径，严格限制在 `<usersRoot>/<userId>/sessions/` 内。
+ * 缺省时使用规范路径 `sessions/<workspaceId>/<sessionId>.jsonl`。
+ */
+export function resolveSessionFilePath(
+  usersRoot: string,
+  userId: string,
+  workspaceId: string,
+  sessionId: string,
+  sessionFile?: string | null,
+): { relative: string; absolute: string } {
+  assertUserId(userId);
+  assertSafeSegment(workspaceId, "workspace id");
+  assertSafeSegment(sessionId, "session id");
+
+  const trimmed = sessionFile?.trim();
+  const relative = trimmed && trimmed.length > 0 ? trimmed : `sessions/${workspaceId}/${sessionId}.jsonl`;
+  if (!relative.endsWith(".jsonl")) {
+    throw new PathError("session file must end with .jsonl");
+  }
+
+  const absolute = userPath(usersRoot, userId, relative);
+  const sessionsRoot = resolve(usersRoot, userId, "sessions");
+  if (!absolute.startsWith(sessionsRoot + sep)) {
+    throw new PathError("session file escapes the sessions directory");
+  }
+
+  return { relative, absolute };
+}

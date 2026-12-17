@@ -9,6 +9,11 @@ const CreateSessionBody = Type.Object({
   title: Type.Optional(Type.String({ maxLength: 255 })),
 });
 
+const ListMessagesQuery = Type.Object({
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  before: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+});
+
 const SendMessageBody = Type.Object({
   text: Type.String({ minLength: 1, maxLength: 64 * 1024 }),
   behavior: Type.Optional(
@@ -53,6 +58,14 @@ export async function registerSessionRoutes(
     async (request) => {
       const session = await sessionsService.getDetail(getAuth(request).userId, request.params.id);
       return { session };
+    },
+  );
+
+  app.get(
+    "/api/sessions/:id/messages",
+    { preHandler: [requireAuth], schema: { params: IdParams, querystring: ListMessagesQuery } },
+    async (request) => {
+      return sessionsService.getMessages(getAuth(request).userId, request.params.id, request.query);
     },
   );
 

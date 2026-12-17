@@ -114,7 +114,7 @@ function summarize(value: unknown, limit = 2048): unknown {
 }
 
 /** 初始化 pi 会话 */
-async function createSession(config: InitConfig): Promise<AgentSession> {
+async function createSession(config: InitConfig): Promise<{ session: AgentSession; sessionManager: SessionManager }> {
   mkdirSync(config.cwd, { recursive: true });
   mkdirSync(config.session_dir, { recursive: true });
 
@@ -176,9 +176,10 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     await modelRuntime.setRuntimeApiKey(config.provider, config.api_key);
   }
 
-  const sessionManager = config.session_file
-    ? SessionManager.open(config.session_file, config.session_dir, config.cwd)
-    : SessionManager.create(config.cwd, config.session_dir);
+  const sessionManager =
+    config.session_file && config.session_file.trim().length > 0
+      ? SessionManager.open(config.session_file, config.session_dir, config.cwd)
+      : SessionManager.create(config.cwd, config.session_dir);
 
   const { session } = await createAgentSession({
     cwd: config.cwd,
@@ -192,7 +193,7 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     tools: ["read", "bash", "edit", "write"],
   });
 
-  return session;
+  return { session, sessionManager };
 }
 
 let session: AgentSession | null = null;
@@ -205,7 +206,8 @@ for await (const frame of readFrames<DownFrame>(process.stdin)) {
   if (frame.type === "init") {
     const config = frame.config as unknown as InitConfig;
     try {
-      session = await createSession(config);
+      const created = await createSession(config);
+      session = created.session;
       session.subscribe((event) => {
         const mapped = mapEvent(event);
         if (!mapped) {
@@ -218,7 +220,8 @@ for await (const frame of readFrames<DownFrame>(process.stdin)) {
         type: "ready",
         pid: process.pid,
         pi_version: process.env.npm_package_version ?? "unknown",
-        session_file: config.session_file ?? "",
+        session_file: created.sessionManager.getSessionFile() ?? config.session_file ?? "",
+        pi_session_id: created.sessionManager.getSessionId(),
       });
 
       // init 自身也要回一个 result，控制面的 ensure_session 靠它判断成功

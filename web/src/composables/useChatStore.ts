@@ -12,8 +12,7 @@ import type {
   WorkspaceView,
 } from '../api/types.ts'
 
-const MAX_STORED_MESSAGES_PER_SESSION = 50
-const STORAGE_KEY_PREFIX = 'xiaoli_chat_messages_v1:'
+const DEFAULT_HISTORY_LIMIT = 50
 
 const workspaces = ref<WorkspaceView[]>([])
 const activeWorkspaceId = ref<string | null>(null)
@@ -22,51 +21,19 @@ const activeSessionId = ref<string | null>(null)
 const messagesBySession = ref<Record<string, ChatMessage[]>>({})
 const lastSeqBySession = ref<Record<string, number>>({})
 const queueStateBySession = ref<Record<string, QueueState>>({})
+const hasMoreBySession = ref<Record<string, boolean>>({})
+const nextBeforeBySession = ref<Record<string, string | null>>({})
+const loadedSessions = ref<Record<string, boolean>>({})
 
 const loadingWorkspaces = ref(false)
 const loadingSessions = ref(false)
+const loadingMessages = ref(false)
+const loadingOlderMessages = ref(false)
 const sendingMessage = ref(false)
 const chatError = ref<string | null>(null)
 
 let currentUserId: string | null = null
-
-function storageKey(userId: string): string {
-  return `${STORAGE_KEY_PREFIX}${userId}`
-}
-
-function loadPersistedMessages(userId: string): void {
-  try {
-    const raw = sessionStorage.getItem(storageKey(userId))
-    if (!raw) return
-    const parsed = JSON.parse(raw) as Record<string, ChatMessage[]>
-    if (parsed && typeof parsed === 'object') {
-      // 重载后不再保留未完成的流式状态，避免卡在“输出中”光标
-      const sanitized: Record<string, ChatMessage[]> = {}
-      for (const [sid, list] of Object.entries(parsed)) {
-        if (!Array.isArray(list)) continue
-        sanitized[sid] = list.map((m) => (m.streaming ? { ...m, streaming: false } : m))
-      }
-      messagesBySession.value = sanitized
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function persistMessages(): void {
-  if (!currentUserId) return
-  try {
-    const trimmed: Record<string, ChatMessage[]> = {}
-    for (const [sid, list] of Object.entries(messagesBySession.value)) {
-      if (list.length > 0) {
-        trimmed[sid] = list.slice(-MAX_STORED_MESSAGES_PER_SESSION)
-      }
-    }
-    sessionStorage.setItem(storageKey(currentUserId), JSON.stringify(trimmed))
-  } catch {
-    // ignore quota errors
-  }
-}
+const loadTokenBySession = new Map<string, number>()
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -147,21 +114,22 @@ export function useChatStore() {
     return queueStateBySession.value[activeSessionId.value] ?? { steering: [], followUp: [] }
   })
 
+  const activeHasMore = computed(() =>
+    activeSessionId.value ? Boolean(hasMoreBySession.value[activeSessionId.value]) : false,
+  )
+
+  const isActiveSessionLoaded = computed(() =>
+    activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false,
+  )
+
   function setUserContext(userId: string): void {
     if (currentUserId === userId) return
     currentUserId = userId
-    loadPersistedMessages(userId)
   }
 
   function resetAll(): void {
-    if (currentUserId) {
-      try {
-        sessionStorage.removeItem(storageKey(currentUserId))
-      } catch {
-        // ignore
-      }
-    }
     currentUserId = null
+    loadTokenBySession.clear()
     workspaces.value = []
     activeWorkspaceId.value = null
     sessionsByWorkspace.value = {}
@@ -169,7 +137,92 @@ export function useChatStore() {
     messagesBySession.value = {}
     lastSeqBySession.value = {}
     queueStateBySession.value = {}
+    hasMoreBySession.value = {}
+    nextBeforeBySession.value = {}
+    loadedSessions.value = {}
+    loadingMessages.value = false
+    loadingOlderMessages.value = false
     chatError.value = null
+  }
+
+  async function loadSessionMessages(
+    sessionId: string,
+    options?: { force?: boolean },
+  ): Promise<void> {
+    if (!options?.force && loadedSessions.value[sessionId]) {
+      return
+    }
+
+    const token = (loadTokenBySession.get(sessionId) ?? 0) + 1
+    loadTokenBySession.set(sessionId, token)
+
+    const showLoading = activeSessionId.value === sessionId && !loadedSessions.value[sessionId]
+    if (showLoading) {
+      loadingMessages.value = true
+    }
+
+    try {
+      const page = await sessionsApi.getSessionMessages(sessionId, {
+        limit: DEFAULT_HISTORY_LIMIT,
+      })
+      if (loadTokenBySession.get(sessionId) !== token) {
+        return
+      }
+
+      const existing = messagesBySession.value[sessionId] ?? []
+      const tail = existing[existing.length - 1]
+      if (tail && tail.role === 'assistant' && tail.streaming) {
+        // 保留当前正在流式接收的半成品消息，避免刷新或补拉历史时打断输出
+        const seenIds = new Set(page.messages.map((m) => m.id))
+        const nextList = seenIds.has(tail.id) ? [...page.messages] : [...page.messages, tail]
+        messagesBySession.value[sessionId] = nextList
+      } else {
+        messagesBySession.value[sessionId] = page.messages
+      }
+
+      hasMoreBySession.value[sessionId] = page.hasMore
+      nextBeforeBySession.value[sessionId] = page.nextBefore
+      loadedSessions.value[sessionId] = true
+    } catch (err) {
+      if (loadTokenBySession.get(sessionId) === token && activeSessionId.value === sessionId) {
+        chatError.value = err instanceof Error ? err.message : '加载历史消息失败'
+      }
+    } finally {
+      if (loadTokenBySession.get(sessionId) === token && activeSessionId.value === sessionId) {
+        loadingMessages.value = false
+      }
+    }
+  }
+
+  async function loadOlderMessages(sessionId?: string): Promise<void> {
+    const sid = sessionId ?? activeSessionId.value
+    if (!sid || loadingOlderMessages.value || !hasMoreBySession.value[sid]) {
+      return
+    }
+    const before = nextBeforeBySession.value[sid]
+    if (!before) {
+      return
+    }
+
+    loadingOlderMessages.value = true
+    try {
+      const page = await sessionsApi.getSessionMessages(sid, {
+        limit: DEFAULT_HISTORY_LIMIT,
+        before,
+      })
+      const existing = messagesBySession.value[sid] ?? []
+      const existingIds = new Set(existing.map((m) => m.id))
+      const older = page.messages.filter((m) => !existingIds.has(m.id))
+      messagesBySession.value[sid] = [...older, ...existing]
+      hasMoreBySession.value[sid] = page.hasMore
+      nextBeforeBySession.value[sid] = page.nextBefore
+    } catch (err) {
+      if (activeSessionId.value === sid) {
+        chatError.value = err instanceof Error ? err.message : '加载更早消息失败'
+      }
+    } finally {
+      loadingOlderMessages.value = false
+    }
   }
 
   async function loadWorkspaces(): Promise<void> {
@@ -205,6 +258,9 @@ export function useChatStore() {
       if (!stillInWs) {
         activeSessionId.value = sessions[0]?.id ?? null
       }
+      if (activeSessionId.value) {
+        void loadSessionMessages(activeSessionId.value)
+      }
     } catch (err) {
       chatError.value = err instanceof Error ? err.message : '加载会话列表失败'
     } finally {
@@ -222,6 +278,8 @@ export function useChatStore() {
   function selectSession(sessionId: string): void {
     activeSessionId.value = sessionId
     chatError.value = null
+    loadingMessages.value = !loadedSessions.value[sessionId]
+    void loadSessionMessages(sessionId)
   }
 
   async function createSession(title?: string): Promise<SessionView | null> {
@@ -230,7 +288,12 @@ export function useChatStore() {
     const session = await sessionsApi.createSession(wsId, title)
     const prev = sessionsByWorkspace.value[wsId] ?? []
     sessionsByWorkspace.value[wsId] = [session, ...prev]
+    messagesBySession.value[session.id] = []
+    hasMoreBySession.value[session.id] = false
+    nextBeforeBySession.value[session.id] = null
+    loadedSessions.value[session.id] = true
     activeSessionId.value = session.id
+    loadingMessages.value = false
     chatError.value = null
     return session
   }
@@ -255,7 +318,6 @@ export function useChatStore() {
       text: trimmed,
       behavior,
     })
-    persistMessages()
 
     updateSessionInList(session.id, (s) => ({
       ...s,
@@ -280,7 +342,6 @@ export function useChatStore() {
         status: 'failed',
         lastError: msg,
       }))
-      persistMessages()
       throw err
     } finally {
       sendingMessage.value = false
@@ -307,6 +368,17 @@ export function useChatStore() {
       model: data.model,
       thinking: data.thinking,
     }))
+    const prevSeq = lastSeqBySession.value[data.sessionId] ?? 0
+    if (data.latestSeq < prevSeq) {
+      lastSeqBySession.value[data.sessionId] = data.latestSeq
+    }
+    if (
+      loadedSessions.value[data.sessionId] &&
+      data.latestSeq > prevSeq &&
+      data.status !== 'running'
+    ) {
+      void loadSessionMessages(data.sessionId, { force: true })
+    }
   }
 
   function handleStatus(data: { sessionId: string; seq?: number; state: string }): void {
@@ -322,7 +394,6 @@ export function useChatStore() {
       const last = list?.[list.length - 1]
       if (last && last.role === 'assistant' && last.streaming) {
         last.streaming = false
-        persistMessages()
       }
     }
   }
@@ -337,7 +408,6 @@ export function useChatStore() {
     } else {
       parts.push({ type: 'text', text })
     }
-    persistMessages()
   }
 
   function handleThinkingDelta(sessionId: string, seq: number, text: string): void {
@@ -350,7 +420,6 @@ export function useChatStore() {
     } else {
       parts.push({ type: 'thinking', text })
     }
-    persistMessages()
   }
 
   function handleToolStart(
@@ -370,7 +439,6 @@ export function useChatStore() {
       durationMs: null,
       result: null,
     })
-    persistMessages()
   }
 
   function handleToolUpdate(
@@ -417,7 +485,6 @@ export function useChatStore() {
         result: payload.result,
       })
     }
-    persistMessages()
   }
 
   function handleQueue(
@@ -453,7 +520,6 @@ export function useChatStore() {
       status: 'failed',
       lastError: payload.message,
     }))
-    persistMessages()
   }
 
   function handleDone(sessionId: string, seq: number, payload: { aborted?: boolean }): void {
@@ -471,7 +537,6 @@ export function useChatStore() {
       ...s,
       status: 'idle',
     }))
-    persistMessages()
   }
 
   return {
@@ -484,8 +549,12 @@ export function useChatStore() {
     activeSession,
     activeMessages,
     activeQueue,
+    activeHasMore,
+    isActiveSessionLoaded,
     loadingWorkspaces,
     loadingSessions,
+    loadingMessages,
+    loadingOlderMessages,
     sendingMessage,
     chatError,
     setUserContext,
@@ -495,6 +564,8 @@ export function useChatStore() {
     createWorkspace,
     selectSession,
     createSession,
+    loadSessionMessages,
+    loadOlderMessages,
     sendMessage,
     abortActiveSession,
     handleSnapshot,

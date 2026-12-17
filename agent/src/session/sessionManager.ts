@@ -2,7 +2,7 @@
 // 对应 docs/design.md §8.1 与 §8.2
 import { EventEmitter } from "node:events";
 import { loadavg } from "node:os";
-import { osUser } from "../paths.ts";
+import { osUser, resolveSessionFilePath } from "../paths.ts";
 import { Session, type LaunchSpec } from "./session.ts";
 import type { LoadSummary, SessionEventFrame, SessionSummary } from "../protocol/protocol.ts";
 import type { EventRing } from "../protocol/ring.ts";
@@ -54,16 +54,32 @@ export class SessionManager extends EventEmitter {
   }
 
   /** 启动或复用会话进程；复用时不重新下发 init */
-  async ensure(request: StartRequest): Promise<{ pid: number; epoch: string; reused: boolean }> {
+  async ensure(
+    request: StartRequest,
+  ): Promise<{ pid: number; epoch: string; reused: boolean; sessionFile: string; piSessionId: string }> {
     const existing = this.sessions.get(request.sessionId);
     if (existing && existing.alive) {
-      return { pid: existing.summary().pid, epoch: existing.epoch, reused: true };
+      return {
+        pid: existing.summary().pid,
+        epoch: existing.epoch,
+        reused: true,
+        sessionFile: existing.relativeSessionFile,
+        piSessionId: existing.piSessionId,
+      };
     }
 
     const live = [...this.sessions.values()].filter((session) => session.alive).length;
     if (live >= this.maxSessions) {
       throw new Error(`worker session limit reached: ${this.maxSessions}`);
     }
+
+    const resolvedFile = resolveSessionFilePath(
+      this.usersRoot,
+      request.userId,
+      request.workspaceId,
+      request.sessionId,
+      request.sessionFile,
+    );
 
     this.exited.delete(request.sessionId);
 
@@ -74,7 +90,8 @@ export class SessionManager extends EventEmitter {
       cwd: `${this.usersRoot}/${request.userId}/workspaces/${request.workspaceId}`,
       agentDir: `${this.usersRoot}/${request.userId}/agent`,
       sessionDir: `${this.usersRoot}/${request.userId}/sessions/${request.workspaceId}`,
-      sessionFile: request.sessionFile,
+      sessionFile: resolvedFile.absolute,
+      relativeSessionFile: resolvedFile.relative,
       initConfig: request.initConfig,
     };
 
@@ -107,7 +124,13 @@ export class SessionManager extends EventEmitter {
     this.sessions.set(spec.sessionId, session);
     const pid = await session.start();
     await session.waitReady(READY_TIMEOUT_MS);
-    return { pid, epoch: session.epoch, reused: false };
+    return {
+      pid,
+      epoch: session.epoch,
+      reused: false,
+      sessionFile: resolvedFile.relative,
+      piSessionId: session.piSessionId,
+    };
   }
 
   /** 取会话句柄；不存在时返回 undefined，供指令转发使用 */

@@ -88,7 +88,8 @@ export type EnsureSessionBody = {
   req_id: string,
   session_id: string,
   user_id: string,
-  workspace_id: string
+  workspace_id: string,
+  session_file?: string | null
 }
 
 export type EnsureSessionResponse = {
@@ -96,7 +97,40 @@ export type EnsureSessionResponse = {
   ok: true,
   pid: number,
   epoch: string,
-  reused: boolean
+  reused: boolean,
+  session_file: string,
+  pi_session_id: string
+}
+
+export type SessionToolCallPart = {
+  type: 'tool',
+  callId: string,
+  name: string,
+  args: unknown,
+  status: 'running' | 'done' | 'error',
+  durationMs: number | null,
+  result: unknown
+}
+
+export type SessionAssistantPart =
+  | { type: 'thinking', text: string }
+  | { type: 'text', text: string }
+  | SessionToolCallPart
+  | { type: 'error', message: string }
+
+export type SessionMessageView = {
+  id: string,
+  role: 'user' | 'assistant',
+  createdAt: string,
+  text?: string,
+  parts?: SessionAssistantPart[],
+  aborted?: boolean
+}
+
+export type AgentSessionMessagesResponse = {
+  messages: SessionMessageView[],
+  has_more: boolean,
+  next_before: string | null
 }
 
 

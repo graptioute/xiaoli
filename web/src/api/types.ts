@@ -105,3 +105,9 @@ export type QueueState = {
   steering: string[]
   followUp: string[]
 }
+
+export type SessionMessagesPage = {
+  messages: ChatMessage[]
+  hasMore: boolean
+  nextBefore: string | null
+}

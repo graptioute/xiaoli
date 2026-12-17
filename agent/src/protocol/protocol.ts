@@ -115,6 +115,7 @@ export type EnsureSessionBody = {
   session_id: string;
   user_id: string;
   workspace_id: string;
+  session_file?: string | null;
   provider?: string;
   model?: string;
   api?: string;
@@ -130,4 +131,41 @@ export type EnsureSessionResponse = {
   pid: number;
   epoch: string;
   reused: boolean;
+  session_file: string;
+  pi_session_id: string;
+};
+
+/** 历史消息中的工具调用块 */
+export type HistoryToolCallPart = {
+  type: "tool";
+  callId: string;
+  name: string;
+  args: unknown;
+  status: "running" | "done" | "error";
+  durationMs: number | null;
+  result: unknown;
+};
+
+/** 历史消息中的助手内容片段 */
+export type HistoryAssistantPart =
+  | { type: "thinking"; text: string }
+  | { type: "text"; text: string }
+  | HistoryToolCallPart
+  | { type: "error"; message: string };
+
+/** 单条归并后的历史消息，字段与前端 ChatMessage 对齐 */
+export type HistoryMessage = {
+  id: string;
+  role: "user" | "assistant";
+  createdAt: string;
+  text?: string;
+  parts?: HistoryAssistantPart[];
+  aborted?: boolean;
+};
+
+/** GET /sessions/:id/messages 的响应体 */
+export type SessionMessagesResponse = {
+  messages: HistoryMessage[];
+  has_more: boolean;
+  next_before: string | null;
 };

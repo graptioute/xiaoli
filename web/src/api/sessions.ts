@@ -1,5 +1,10 @@
 import { apiRequest } from './http.ts'
-import type { SendMessageInput, SendMessageResult, SessionView } from './types.ts'
+import type {
+  SendMessageInput,
+  SendMessageResult,
+  SessionMessagesPage,
+  SessionView,
+} from './types.ts'
 
 export async function listSessions(workspaceId: string): Promise<SessionView[]> {
   const res = await apiRequest<{ sessions: SessionView[] }>(
@@ -24,6 +29,23 @@ export async function getSession(sessionId: string): Promise<SessionView> {
     `/api/sessions/${encodeURIComponent(sessionId)}`,
   )
   return res.session
+}
+
+export async function getSessionMessages(
+  sessionId: string,
+  params?: { limit?: number; before?: string },
+): Promise<SessionMessagesPage> {
+  const qs = new URLSearchParams()
+  if (params?.limit !== undefined) {
+    qs.set('limit', String(params.limit))
+  }
+  if (params?.before) {
+    qs.set('before', params.before)
+  }
+  const query = qs.toString()
+  return apiRequest<SessionMessagesPage>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/messages${query ? `?${query}` : ''}`,
+  )
 }
 
 export async function sendMessage(

@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { encodeFrame, readFrames } from "../protocol/frames.ts";
 import type { DownFrame, UpFrame } from "../protocol/frames.ts";
+import { summarizeValue } from "./utils.ts";
 
 /** init 帧里携带的配置，字段对应 docs/design.md §8.3.2 */
 type InitConfig = {
@@ -70,7 +71,7 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
     case "tool_execution_start":
       return {
         kind: "tool_start",
-        payload: { call_id: event.toolCallId, name: event.toolName, args: summarize(event.args) },
+        payload: { call_id: event.toolCallId, name: event.toolName, args: summarizeValue(event.args) },
       };
 
     case "tool_execution_update":
@@ -87,7 +88,7 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
           name: event.toolName,
           is_error: event.isError,
           duration_ms: event.durationMs ?? null,
-          result: summarize(event.result),
+          result: summarizeValue(event.result),
         },
       };
 
@@ -97,20 +98,6 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
     default:
       return null;
   }
-}
-
-/** 把工具参数或结果截断成可传输的摘要，避免把大输出塞进事件流 */
-function summarize(value: unknown, limit = 2048): unknown {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  let text: string;
-  try {
-    text = typeof value === "string" ? value : JSON.stringify(value);
-  } catch {
-    return "[unserializable]";
-  }
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
 }
 
 /** 初始化 pi 会话 */

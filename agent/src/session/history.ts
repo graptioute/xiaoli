@@ -1,12 +1,8 @@
 // 读取并解析 pi 会话 JSONL 历史消息，支持活跃分支还原与游标分页
 // 对应 docs/design.md §6.2 与 §13.3
 import { readFile, realpath, stat } from "node:fs/promises";
-import { resolve, sep } from "node:path";
-import {
-  migrateSessionEntries,
-  parseSessionEntries,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import { sep } from "node:path";
+import { migrateSessionEntries, parseSessionEntries, type SessionEntry, } from "@earendil-works/pi-coding-agent";
 import { PathError, resolveSessionFilePath } from "../paths.ts";
 import type {
   HistoryAssistantPart,
@@ -14,12 +10,12 @@ import type {
   HistoryToolCallPart,
   SessionMessagesResponse,
 } from "../protocol/protocol.ts";
+import { summarizeValue } from "./utils.ts";
 
 /** 历史文件最大读取限制，防止异常超大文件撑爆 Agent 内存 */
 const MAX_HISTORY_FILE_BYTES = 50 * 1024 * 1024;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-const SUMMARIZE_LIMIT = 2048;
 
 export type ReadSessionMessagesParams = {
   usersRoot: string;
@@ -38,20 +34,6 @@ export type ParseHistoryOptions = {
   isLiveRunning?: boolean;
 };
 
-/** 与 session-proc.ts 一致的值截断逻辑，避免超长工具参数/结果塞满前端内存 */
-function summarizeValue(value: unknown, limit = SUMMARIZE_LIMIT): unknown {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  let text: string;
-  try {
-    text = typeof value === "string" ? value : JSON.stringify(value);
-  } catch {
-    return "[unserializable]";
-  }
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
-}
-
 /** 从 user 或 toolResult 的 content 中提取纯文本 */
 function extractTextContent(content: unknown): string {
   if (typeof content === "string") {
@@ -60,13 +42,16 @@ function extractTextContent(content: unknown): string {
   if (!Array.isArray(content)) {
     return "";
   }
-  const chunks: string[] = [];
+  const chunks: string[] = []
+
+  type TextContent = { type?: unknown, text?: unknown }
+
   for (const block of content) {
     if (
       typeof block === "object" &&
       block !== null &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string"
+      (block as TextContent).type === "text" &&
+      typeof (block as TextContent).text === "string"
     ) {
       chunks.push((block as { text: string }).text);
     }
@@ -131,7 +116,7 @@ export function parseHistoryMessages(
   opts?: ParseHistoryOptions,
 ): SessionMessagesResponse {
   if (!content.trim()) {
-    return { messages: [], has_more: false, next_before: null };
+    return {messages: [], has_more: false, next_before: null};
   }
 
   const fileEntries = parseSessionEntries(content);
@@ -191,7 +176,7 @@ export function parseHistoryMessages(
         id: entry.id,
         role: "user",
         createdAt: entry.timestamp,
-        text: extractTextContent(rawMsg.content),
+        text: extractTextContent(rawMsg.content)
       });
       continue;
     }
@@ -211,7 +196,7 @@ export function parseHistoryMessages(
           if (tail && tail.type === "thinking") {
             tail.text += b.thinking;
           } else {
-            parts.push({ type: "thinking", text: b.thinking });
+            parts.push({type: "thinking", text: b.thinking});
           }
           continue;
         }
@@ -221,7 +206,7 @@ export function parseHistoryMessages(
           if (tail && tail.type === "text") {
             tail.text += b.text;
           } else {
-            parts.push({ type: "text", text: b.text });
+            parts.push({type: "text", text: b.text});
           }
           continue;
         }
@@ -265,8 +250,9 @@ export function parseHistoryMessages(
       const summarized = rawText.length > 0 ? summarizeValue(rawText) : null;
 
       const existing = toolCallId ? toolByCallId.get(toolCallId) : undefined;
+      const status = isError ? 'error': 'done'
       if (existing) {
-        existing.status = isError ? "error" : "done";
+        existing.status = status;
         existing.result = summarized;
       } else {
         parts.push({
@@ -274,7 +260,7 @@ export function parseHistoryMessages(
           callId: toolCallId || entry.id,
           name: toolName,
           args: null,
-          status: isError ? "error" : "done",
+          status: status,
           durationMs: null,
           result: summarized,
         });
@@ -311,7 +297,7 @@ export function parseHistoryMessages(
 export async function readSessionMessages(
   params: ReadSessionMessagesParams,
 ): Promise<SessionMessagesResponse> {
-  const { absolute } = resolveSessionFilePath(
+  const {absolute, sessionsRoot} = resolveSessionFilePath(
     params.usersRoot,
     params.userId,
     params.workspaceId,
@@ -324,12 +310,11 @@ export async function readSessionMessages(
     resolved = await realpath(absolute);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { messages: [], has_more: false, next_before: null };
+      return {messages: [], has_more: false, next_before: null};
     }
     throw error;
   }
 
-  const sessionsRoot = resolve(params.usersRoot, params.userId, "sessions");
   let sessionsRootReal: string;
   try {
     sessionsRootReal = await realpath(sessionsRoot);

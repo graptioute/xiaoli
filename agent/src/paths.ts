@@ -59,7 +59,7 @@ export function resolveSessionFilePath(
   workspaceId: string,
   sessionId: string,
   sessionFile?: string | null,
-): { relative: string; absolute: string } {
+): { relative: string; absolute: string, sessionsRoot: string } {
   assertUserId(userId);
   assertSafeSegment(workspaceId, "workspace id");
   assertSafeSegment(sessionId, "session id");
@@ -76,5 +76,5 @@ export function resolveSessionFilePath(
     throw new PathError("session file escapes the sessions directory");
   }
 
-  return { relative, absolute };
+  return { relative, absolute, sessionsRoot };
 }

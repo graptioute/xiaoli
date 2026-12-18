@@ -79,12 +79,12 @@ function userInitial(u: PublicUser | null): string {
   <DefineSidebarBody>
     <div class="flex h-full flex-col bg-card text-card-foreground">
       <div class="flex items-center gap-2.5 px-4 py-3.5 border-b">
-        <span
-          class="size-7 rounded-md bg-primary text-primary-foreground inline-flex items-center justify-center text-sm font-bold shrink-0"
-        >
-          荔
-        </span>
-        <span class="text-sm font-bold tracking-tight">小荔 Xiaoli</span>
+<!--        <span-->
+<!--          class="size-7 rounded-md bg-primary text-primary-foreground inline-flex items-center justify-center text-sm font-bold shrink-0"-->
+<!--        >-->
+<!--          荔-->
+<!--        </span>-->
+<!--        <span class="text-sm font-bold tracking-tight">小荔 Xiaoli</span>-->
       </div>
 
       <div class="px-3.5 py-3 border-b space-y-2">

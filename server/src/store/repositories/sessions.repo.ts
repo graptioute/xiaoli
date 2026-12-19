@@ -1,11 +1,29 @@
+import {sql} from 'kysely'
 import type {DbExecutor} from '../db.ts'
 import type {NewSession, SessionRow, SessionStatus} from '../schema.ts'
 
-export async function listSessionByWorkspace(db:DbExecutor, workspaceId: string) : Promise<SessionRow[]> {
-  return db.selectFrom('sessions')
+export type SessionArchiveFilter = 'exclude' | 'include' | 'only'
+
+export async function listSessionByWorkspace(
+  db: DbExecutor,
+  workspaceId: string,
+  options?: { archived?: SessionArchiveFilter },
+) : Promise<SessionRow[]> {
+  const archivedFilter = options?.archived ?? 'exclude'
+  let query = db.selectFrom('sessions')
     .selectAll()
     .where('workspace_id', '=', workspaceId)
-    .where('archived_at', 'is', null)
+
+  if (archivedFilter === 'exclude') {
+    query = query.where('archived_at', 'is', null)
+  } else if (archivedFilter === 'only') {
+    query = query.where('archived_at', 'is not', null)
+  }
+
+  return query
+    .orderBy(sql`archived_at IS NOT NULL`, 'asc')
+    .orderBy(sql`pinned_at IS NULL`, 'asc')
+    .orderBy('pinned_at', 'desc')
     .orderBy('updated_at', 'desc')
     .execute()
 }
@@ -33,6 +51,23 @@ export async function updateSessionStatus(db:DbExecutor, id: string, status: Ses
 export async function updateSessionTitle(db:DbExecutor, id: string, title: string) : Promise<void> {
   await db.updateTable('sessions')
     .set({ title, updated_at: new Date() })
+    .where('id', '=', id)
+    .execute()
+}
+
+export async function updateSessionPin(db: DbExecutor, id: string, pinnedAt: Date | null): Promise<void> {
+  await db.updateTable('sessions')
+    .set({ pinned_at: pinnedAt })
+    .where('id', '=', id)
+    .execute()
+}
+
+export async function updateSessionArchive(db: DbExecutor, id: string, archivedAt: Date | null): Promise<void> {
+  await db.updateTable('sessions')
+    .set({
+      archived_at: archivedAt,
+      ...(archivedAt !== null ? { pinned_at: null } : {}),
+    })
     .where('id', '=', id)
     .execute()
 }

@@ -67,8 +67,6 @@ export interface WorkspacesTable {
   slug: string,
   path: string,
   description: string | null,
-  default_model: string | null,
-  default_thinking: string | null,
   settings_json: unknown,
   status: Generated<WorkspaceStatus>,
   created_at: Date,
@@ -91,6 +89,7 @@ export interface SessionsTable {
   last_error: string | null,
   created_at: Date,
   updated_at: Date,
+  pinned_at: Date | null,
   archived_at: Date | null,
 }
 

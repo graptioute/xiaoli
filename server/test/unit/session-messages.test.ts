@@ -28,6 +28,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
     last_error: null,
     created_at: now,
     updated_at: now,
+    pinned_at: null,
     archived_at: null,
     ...overrides,
   };

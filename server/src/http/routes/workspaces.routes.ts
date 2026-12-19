@@ -5,8 +5,6 @@ import { getAuth, requireAuth } from "../hooks/guards.ts";
 const CreateWorkspaceBody = Type.Object({
   name: Type.String({ minLength: 1, maxLength: 128 }),
   description: Type.Optional(Type.String({ maxLength: 512 })),
-  defaultModel: Type.Optional(Type.String({ maxLength: 128 })),
-  defaultThinking: Type.Optional(Type.String({ maxLength: 32 })),
 });
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) });

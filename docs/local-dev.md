@@ -131,11 +131,14 @@ curl -s http://127.0.0.1:7000/healthz
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7000/files?user_id=u-abc12345&path="
 ```
 
-**本地要注意**：`ensure_session` 需要在容器里存在对应的 `xiaoli-u-*` 系统账号。开发时先手工建一个：
+**本地要注意**：`ensure_session` 需要在容器里存在对应的 `xiaoli-u-*` 系统账号，且 `agent` / `sessions` / `workspaces` 需要设置 `setgid`（`2770`）以保证 Worker Agent（`xiaoli` 组）能读写用户进程创建的目录和 `.jsonl` 文件。开发时先手工建一个：
 
 ```bash
 docker compose exec -u root worker useradd -m -d /srv/xiaoli/users/u-abc12345 xiaoli-u-uabc1234
+docker compose exec -u root worker mkdir -p /srv/xiaoli/users/u-abc12345/agent /srv/xiaoli/users/u-abc12345/sessions /srv/xiaoli/users/u-abc12345/workspaces
 docker compose exec -u root worker chown -R xiaoli-u-uabc1234:xiaoli /srv/xiaoli/users/u-abc12345
+docker compose exec -u root worker chmod 0750 /srv/xiaoli/users/u-abc12345
+docker compose exec -u root worker chmod 2770 /srv/xiaoli/users/u-abc12345/agent /srv/xiaoli/users/u-abc12345/sessions /srv/xiaoli/users/u-abc12345/workspaces
 ```
 
 ## session-proc 的当前能力

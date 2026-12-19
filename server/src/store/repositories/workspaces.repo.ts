@@ -30,9 +30,7 @@ export async function updateWorkspace(
   id: string,
   patch: {
     name?: string,
-    description?: string | null,
-    default_model?: string |null,
-    default_thinking?: string |null
+    description?: string | null
   }
   ): Promise<void> {
   await db.updateTable('workspaces')

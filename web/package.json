@@ -13,15 +13,15 @@
     "check": "vue-tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {
-    "@lucide/vue": "^1.89.0",
+    "@lucide/vue": "^1.94.0",
     "@tailwindcss/vite": "^4.3.5",
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
     "dompurify": "^3.5.1",
-    "lucide-vue-next": "^1.0.0",
     "marked": "^18.4.1",
+    "pinia": "^4.1.1",
     "reka-ui": "^2.12.0",
     "shiki": "^4.6.1",
     "tailwind-merge": "^3.7.3",

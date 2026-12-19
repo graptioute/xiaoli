@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { encodeFrame, readFrames } from "../protocol/frames.ts";
 import type { DownFrame, UpFrame } from "../protocol/frames.ts";
+import { summarizeValue } from "./utils.ts";
 
 /** init 帧里携带的配置，字段对应 docs/design.md §8.3.2 */
 type InitConfig = {
@@ -70,7 +71,7 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
     case "tool_execution_start":
       return {
         kind: "tool_start",
-        payload: { call_id: event.toolCallId, name: event.toolName, args: summarize(event.args) },
+        payload: { call_id: event.toolCallId, name: event.toolName, args: summarizeValue(event.args) },
       };
 
     case "tool_execution_update":
@@ -87,7 +88,7 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
           name: event.toolName,
           is_error: event.isError,
           duration_ms: event.durationMs ?? null,
-          result: summarize(event.result),
+          result: summarizeValue(event.result),
         },
       };
 
@@ -99,22 +100,8 @@ function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } 
   }
 }
 
-/** 把工具参数或结果截断成可传输的摘要，避免把大输出塞进事件流 */
-function summarize(value: unknown, limit = 2048): unknown {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  let text: string;
-  try {
-    text = typeof value === "string" ? value : JSON.stringify(value);
-  } catch {
-    return "[unserializable]";
-  }
-  return text.length > limit ? text.slice(0, limit) + "…" : text;
-}
-
 /** 初始化 pi 会话 */
-async function createSession(config: InitConfig): Promise<AgentSession> {
+async function createSession(config: InitConfig): Promise<{ session: AgentSession; sessionManager: SessionManager }> {
   mkdirSync(config.cwd, { recursive: true });
   mkdirSync(config.session_dir, { recursive: true });
 
@@ -176,9 +163,10 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     await modelRuntime.setRuntimeApiKey(config.provider, config.api_key);
   }
 
-  const sessionManager = config.session_file
-    ? SessionManager.open(config.session_file, config.session_dir, config.cwd)
-    : SessionManager.create(config.cwd, config.session_dir);
+  const sessionManager =
+    config.session_file && config.session_file.trim().length > 0
+      ? SessionManager.open(config.session_file, config.session_dir, config.cwd)
+      : SessionManager.create(config.cwd, config.session_dir);
 
   const { session } = await createAgentSession({
     cwd: config.cwd,
@@ -192,7 +180,7 @@ async function createSession(config: InitConfig): Promise<AgentSession> {
     tools: ["read", "bash", "edit", "write"],
   });
 
-  return session;
+  return { session, sessionManager };
 }
 
 let session: AgentSession | null = null;
@@ -205,7 +193,8 @@ for await (const frame of readFrames<DownFrame>(process.stdin)) {
   if (frame.type === "init") {
     const config = frame.config as unknown as InitConfig;
     try {
-      session = await createSession(config);
+      const created = await createSession(config);
+      session = created.session;
       session.subscribe((event) => {
         const mapped = mapEvent(event);
         if (!mapped) {
@@ -218,7 +207,8 @@ for await (const frame of readFrames<DownFrame>(process.stdin)) {
         type: "ready",
         pid: process.pid,
         pi_version: process.env.npm_package_version ?? "unknown",
-        session_file: config.session_file ?? "",
+        session_file: created.sessionManager.getSessionFile() ?? config.session_file ?? "",
+        pi_session_id: created.sessionManager.getSessionId(),
       });
 
       // init 自身也要回一个 result，控制面的 ensure_session 靠它判断成功

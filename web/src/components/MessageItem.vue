@@ -6,10 +6,10 @@ import {
   CheckCircle2Icon,
   CheckIcon,
   CopyIcon,
-  Loader2Icon,
   XCircleIcon,
 } from '@lucide/vue'
 import type { ChatMessage } from '@/api/types.ts'
+import MarkdownCodeBlock from '@/components/MarkdownCodeBlock.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -29,6 +29,8 @@ import {
   MessageContent,
   MessageFooter,
 } from '@/components/ui/message'
+import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Trace,
   TraceCollapsible,
@@ -39,7 +41,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
-import { renderMarkdown } from '@/utils/markdown.ts'
+import { parseMarkdownBlocks } from '@/utils/markdown.ts'
 
 const props = defineProps<{
   message: ChatMessage
@@ -103,25 +105,6 @@ function copyAssistantText(): void {
     }, 1500)
   })
 }
-
-function handleMarkdownClick(event: MouseEvent): void {
-  const target = event.target as HTMLElement | null
-  const btn = target?.closest<HTMLButtonElement>('[data-copy-code]')
-  if (!btn) return
-
-  const wrap = btn.closest('.code-block-wrap')
-  const codeEl = wrap?.querySelector('pre code')
-  const codeText = codeEl?.textContent ?? ''
-  if (!codeText) return
-
-  void navigator.clipboard?.writeText(codeText).then(() => {
-    const prev = btn.textContent
-    btn.textContent = '已复制'
-    setTimeout(() => {
-      btn.textContent = prev || '复制'
-    }, 1500)
-  })
-}
 </script>
 
 <template>
@@ -179,7 +162,7 @@ function handleMarkdownClick(event: MouseEvent): void {
                       "
                     >
                       <TraceIcon>
-                        <Loader2Icon v-if="part.status === 'running'" class="animate-spin text-primary" />
+                        <Spinner v-if="part.status === 'running'" class="text-primary" />
                         <XCircleIcon v-else-if="part.status === 'error'" class="text-destructive" />
                         <CheckCircle2Icon v-else class="text-emerald-600" />
                       </TraceIcon>
@@ -222,12 +205,23 @@ function handleMarkdownClick(event: MouseEvent): void {
                 </TraceCollapsible>
               </Trace>
 
-              <div
-                v-else-if="part.type === 'text'"
-                class="md-body"
-                @click="handleMarkdownClick"
-                v-html="renderMarkdown(part.text)"
-              />
+              <div v-else-if="part.type === 'text'" class="space-y-2">
+                <template
+                  v-for="(block, blockIdx) in parseMarkdownBlocks(part.text)"
+                  :key="blockIdx"
+                >
+                  <div
+                    v-if="block.type === 'html'"
+                    class="md-body"
+                    v-html="block.html"
+                  />
+                  <MarkdownCodeBlock
+                    v-else
+                    :code="block.code"
+                    :lang="block.lang"
+                  />
+                </template>
+              </div>
 
               <Alert v-else-if="part.type === 'error'" variant="destructive">
                 <AlertCircleIcon />
@@ -240,7 +234,7 @@ function handleMarkdownClick(event: MouseEvent): void {
                 v-if="!message.parts || message.parts.length === 0"
                 class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
               >
-                <Loader2Icon class="size-3.5 animate-spin text-primary" />
+                <Spinner class="size-3.5 text-primary" />
                 <span>正在思考…</span>
               </span>
               <span v-else class="streaming-cursor" />
@@ -252,19 +246,29 @@ function handleMarkdownClick(event: MouseEvent): void {
           v-if="message.aborted || (!message.streaming && fullAssistantText)"
           class="px-0 gap-2"
         >
-          <Badge v-if="message.aborted" variant="warning">已停止生成</Badge>
-          <Button
-            v-if="!message.streaming && fullAssistantText"
-            variant="ghost"
-            size="icon-xs"
-            type="button"
-            :title="copied ? '已复制' : '复制完整回复'"
-            :aria-label="copied ? '已复制' : '复制回复'"
-            @click="copyAssistantText"
+          <Badge
+            v-if="message.aborted"
+            variant="outline"
+            class="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-400"
           >
-            <CheckIcon v-if="copied" class="text-emerald-600" />
-            <CopyIcon v-else />
-          </Button>
+            已停止生成
+          </Badge>
+
+          <Tooltip v-if="!message.streaming && fullAssistantText">
+            <TooltipTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                type="button"
+                :aria-label="copied ? '已复制' : '复制回复'"
+                @click="copyAssistantText"
+              >
+                <CheckIcon v-if="copied" class="text-emerald-600" />
+                <CopyIcon v-else />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{{ copied ? '已复制' : '复制完整回复' }}</TooltipContent>
+          </Tooltip>
         </MessageFooter>
       </MessageContent>
     </template>

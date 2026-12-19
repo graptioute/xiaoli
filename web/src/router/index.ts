@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuth } from '../composables/useAuth.ts'
+import { useAuthStore } from '@/stores/auth.ts'
 import ChatView from '../views/ChatView.vue'
 import LoginView from '../views/LoginView.vue'
 
@@ -26,14 +26,14 @@ export const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  const auth = useAuth()
-  await auth.init()
+  const authStore = useAuthStore()
+  await authStore.init()
 
-  if (to.meta.requiresAuth && !auth.isAuthenticated.value) {
+  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     return { name: 'login' }
   }
 
-  if (to.meta.guestOnly && auth.isAuthenticated.value) {
+  if (to.meta.guestOnly && authStore.isAuthenticated) {
     return { name: 'chat' }
   }
 

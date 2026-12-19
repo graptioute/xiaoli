@@ -9,6 +9,26 @@ const CreateSessionBody = Type.Object({
   title: Type.Optional(Type.String({ maxLength: 255 })),
 });
 
+const ListSessionsQuery = Type.Object({
+  archived: Type.Optional(
+    Type.Union([Type.Literal("exclude"), Type.Literal("include"), Type.Literal("only")]),
+  ),
+});
+
+const UpdateSessionBody = Type.Object(
+  {
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
+    pinned: Type.Optional(Type.Boolean()),
+    archived: Type.Optional(Type.Boolean()),
+  },
+  { minProperties: 1 },
+);
+
+const ListMessagesQuery = Type.Object({
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  before: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+});
+
 const SendMessageBody = Type.Object({
   text: Type.String({ minLength: 1, maxLength: 64 * 1024 }),
   behavior: Type.Optional(
@@ -27,9 +47,11 @@ export async function registerSessionRoutes(
 
   app.get(
     "/api/workspaces/:id/sessions",
-    { preHandler: [requireAuth], schema: { params: IdParams } },
+    { preHandler: [requireAuth], schema: { params: IdParams, querystring: ListSessionsQuery } },
     async (request) => {
-      const sessions = await sessionsService.list(getAuth(request).userId, request.params.id);
+      const sessions = await sessionsService.list(getAuth(request).userId, request.params.id, {
+        archived: request.query.archived,
+      });
       return { sessions };
     },
   );
@@ -53,6 +75,27 @@ export async function registerSessionRoutes(
     async (request) => {
       const session = await sessionsService.getDetail(getAuth(request).userId, request.params.id);
       return { session };
+    },
+  );
+
+  app.patch(
+    "/api/sessions/:id",
+    { preHandler: [requireAuth], schema: { params: IdParams, body: UpdateSessionBody } },
+    async (request) => {
+      const session = await sessionsService.updateFlags(
+        getAuth(request).userId,
+        request.params.id,
+        request.body,
+      );
+      return { session };
+    },
+  );
+
+  app.get(
+    "/api/sessions/:id/messages",
+    { preHandler: [requireAuth], schema: { params: IdParams, querystring: ListMessagesQuery } },
+    async (request) => {
+      return sessionsService.getMessages(getAuth(request).userId, request.params.id, request.query);
     },
   );
 

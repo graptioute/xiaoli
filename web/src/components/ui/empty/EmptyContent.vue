@@ -9,8 +9,11 @@ const props = defineProps<{
 
 <template>
   <div
-    data-slot="code-block-footer"
-    :class="cn('gap-2 px-3 pb-3 text-muted-foreground group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:pb-2.5 flex min-w-0 shrink-0 items-center', props.class)"
+    data-slot="empty-content"
+    :class="cn(
+      'flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm',
+      props.class,
+    )"
   >
     <slot />
   </div>

@@ -1,5 +1,10 @@
 import {AppError, Errors} from '../lib/errors.ts'
-import type {AgentStatusResponse, EnsureSessionBody, EnsureSessionResponse} from '../protocol/protocol.ts'
+import type {
+  AgentSessionMessagesResponse,
+  AgentStatusResponse,
+  EnsureSessionBody,
+  EnsureSessionResponse
+} from '../protocol/protocol.ts'
 
 
 export class AgentClient {
@@ -57,6 +62,33 @@ export class AgentClient {
 
   shutdownSession(sessionId: string): Promise<{ ok: boolean }> {
     return this.request('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
+  }
+
+  getSessionMessages(params: {
+    sessionId: string,
+    userId: string,
+    workspaceId: string,
+    sessionFile?: string | null,
+    limit?: number,
+    before?: string
+  }): Promise<AgentSessionMessagesResponse> {
+    const qs = new URLSearchParams({
+      user_id: params.userId,
+      workspace_id: params.workspaceId,
+    })
+    if (params.sessionFile) {
+      qs.set('session_file', params.sessionFile)
+    }
+    if (params.limit !== undefined) {
+      qs.set('limit', String(params.limit))
+    }
+    if (params.before) {
+      qs.set('before', params.before)
+    }
+    return this.request<AgentSessionMessagesResponse>(
+      'GET',
+      `/sessions/${encodeURIComponent(params.sessionId)}/messages?${qs.toString()}`
+    )
   }
 
 }

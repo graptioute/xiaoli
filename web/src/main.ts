@@ -1,20 +1,21 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import { setUnauthorizedHandler } from './api/http.ts'
-import { useAuth } from './composables/useAuth.ts'
-import { useChatStore } from './composables/useChatStore.ts'
-import { router } from './router/index.ts'
+import { router } from '@/router'
+import { pinia, resetAllStores, useAuthStore } from '@/stores'
 import './styles/main.css'
 
-const auth = useAuth()
-const chatStore = useChatStore()
+const app = createApp(App)
+app.use(pinia)
+
+const authStore = useAuthStore(pinia)
 
 setUnauthorizedHandler(() => {
-  auth.clearUser()
-  chatStore.resetAll()
+  authStore.clearUser()
+  resetAllStores()
   if (router.currentRoute.value.name !== 'login') {
     void router.push({ name: 'login' })
   }
 })
 
-createApp(App).use(router).mount('#app')
+app.use(router).mount('#app')

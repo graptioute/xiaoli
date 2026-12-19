@@ -1,6 +1,10 @@
 import {SseHub} from './sse-hub.ts'
 import {AgentClient} from './client.ts'
-import type {SessionServerFrame, UpstreamEvent} from '../protocol/protocol.ts'
+import type {
+  AgentSessionMessagesResponse,
+  SessionServerFrame,
+  UpstreamEvent
+} from '../protocol/protocol.ts'
 import {SessionStreamPool} from './events-stream.ts'
 import type {AppDb} from '../store/db.ts'
 import type {FastifyBaseLogger} from 'fastify'
@@ -74,15 +78,17 @@ export class WorkerManager {
     sessionId: string,
     userId: string,
     workspaceId: string,
+    sessionFile?: string | null,
     text: string,
     behaviour?: 'new' | 'steer' | 'follow_up',
     clientMessageId?: string
-  }): Promise<{ reqId: string }> {
+  }): Promise<{ reqId: string, sessionFile: string, piSessionId: string }> {
     const ensured = await this.client.ensureSession({
       req_id: uuidv7(),
       session_id: input.sessionId,
       user_id: input.userId,
-      workspace_id: input.workspaceId
+      workspace_id: input.workspaceId,
+      session_file: input.sessionFile ?? null,
     })
 
     this.getRing(input.sessionId).syncEpoch(ensured.epoch)
@@ -97,7 +103,22 @@ export class WorkerManager {
       client_message_id: input.clientMessageId
     })
 
-    return { reqId }
+    return {
+      reqId,
+      sessionFile: ensured.session_file,
+      piSessionId: ensured.pi_session_id,
+    }
+  }
+
+  getSessionMessages(params: {
+    sessionId: string,
+    userId: string,
+    workspaceId: string,
+    sessionFile?: string | null,
+    limit?: number,
+    before?: string
+  }): Promise<AgentSessionMessagesResponse> {
+    return this.client.getSessionMessages(params)
   }
 
   async abort(sessionId: string): Promise<void> {

@@ -13,8 +13,6 @@ export type WorkspaceView = {
   name: string
   slug: string
   description: string | null
-  defaultModel: string | null
-  defaultThinking: string | null
   status: string
   createdAt: string
   updatedAt: string
@@ -30,6 +28,8 @@ export type SessionView = {
   lastError: string | null
   createdAt: string
   updatedAt: string
+  pinnedAt: string | null
+  archivedAt: string | null
 }
 
 export type MessageBehavior = 'new' | 'steer' | 'follow_up'
@@ -104,4 +104,10 @@ export type ChatMessage = {
 export type QueueState = {
   steering: string[]
   followUp: string[]
+}
+
+export type SessionMessagesPage = {
+  messages: ChatMessage[]
+  hasMore: boolean
+  nextBefore: string | null
 }

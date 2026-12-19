@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
 import { cn } from "cn"
-import { Input } from '@/components/ui/input'
 
 const props = defineProps<{
   class?: HTMLAttributes["class"]
@@ -9,11 +8,13 @@ const props = defineProps<{
 </script>
 
 <template>
-  <Input
-    data-slot="input-group-control"
+  <p
+    data-slot="empty-description"
     :class="cn(
-      'flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent',
+      'text-muted-foreground [&>a:hover]:text-primary text-sm/relaxed [&>a]:underline [&>a]:underline-offset-4',
       props.class,
     )"
-  />
+  >
+    <slot />
+  </p>
 </template>

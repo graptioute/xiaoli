@@ -9,8 +9,6 @@ export type WorkspaceView = {
   name: string,
   slug: string,
   description: string | null,
-  defaultModel: string | null,
-  defaultThinking: string | null,
   status: string,
   createdAt: string,
   updatedAt: string
@@ -23,8 +21,6 @@ function toView(row: WorkspaceRow): WorkspaceView {
     name: row.name,
     slug: row.slug,
     description: row.description,
-    defaultModel: row.default_model,
-    defaultThinking: row.default_thinking,
     status: row.status,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString()
@@ -72,7 +68,7 @@ export class WorkspaceService {
 
   async create(
     actorUserId: string,
-    input: { name: string, description?: string, defaultModel?: string, defaultThinking?: string },
+    input: { name: string, description?: string },
   ): Promise<WorkspaceView> {
     const id = uuidv7()
     const now = new Date()
@@ -84,8 +80,6 @@ export class WorkspaceService {
       slug,
       path: `workspaces/${id}`,
       description: input.description?.trim() || null,
-      default_model: input.defaultModel ?? null,
-      default_thinking: input.defaultThinking ?? null,
       settings_json: null,
       status: 'active',
       created_at: now,

@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.ts'
-import ChatView from '../views/ChatView.vue'
+import ChatView from '../views/chatView/ChatView.vue'
 import LoginView from '../views/LoginView.vue'
 
 export const router = createRouter({

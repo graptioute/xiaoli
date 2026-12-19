@@ -305,12 +305,12 @@ function userInitial(u: PublicUser | null): string {
 
       <Button
         variant="outline"
-        class="h-9 w-full justify-center rounded-lg bg-background font-medium shadow-2xs hover:bg-background/80"
+        class="group/new-session h-9 w-full cursor-pointer justify-center rounded-lg border-border/80 bg-background font-medium shadow-2xs transition-[background-color,border-color,box-shadow,transform] duration-150 hover:border-foreground/20 hover:bg-sidebar-accent/55 hover:shadow-xs active:scale-[0.985] active:bg-sidebar-accent/80 active:shadow-none disabled:cursor-not-allowed"
         type="button"
         :disabled="!workspaceStore.activeWorkspaceId"
         @click="handleCreateSession()"
       >
-        <PlusCircleIcon class="text-muted-foreground" />
+        <PlusCircleIcon class="text-muted-foreground transition-colors duration-150 group-hover/new-session:text-foreground" />
         <span>新建会话</span>
       </Button>
 

@@ -1,22 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import {
-  ArchiveIcon,
-  ArchiveRestoreIcon,
-  PinIcon,
-  RefreshCwIcon,
-  WifiIcon,
-  WifiOffIcon,
-} from '@lucide/vue'
+import { ArchiveIcon, FolderIcon, WifiOffIcon } from '@lucide/vue'
 import type { SseConnectionState } from '@/composables/useSessionEvents.ts'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSessionStore, useWorkspaceStore } from '@/stores'
 
-const props = defineProps<{
+defineProps<{
   connectionState: SseConnectionState
 }>()
 
@@ -26,197 +18,78 @@ const emit = defineEmits<{
 
 const workspaceStore = useWorkspaceStore()
 const sessionStore = useSessionStore()
-
-const connectionLabel = computed(() => {
-  switch (props.connectionState) {
-    case 'open':
-      return '实时连接'
-    case 'connecting':
-      return '连接中'
-    case 'reconnecting':
-      return '重连中'
-    case 'error':
-      return '连接中断'
-    default:
-      return '未连接'
-  }
-})
-
-const connectionVariant = computed(() =>
-  props.connectionState === 'error' ? ('destructive' as const) : ('outline' as const),
-)
-
-const connectionClass = computed(() => {
-  switch (props.connectionState) {
-    case 'open':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-    case 'reconnecting':
-      return 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-400'
-    default:
-      return ''
-  }
-})
-
-const sessionStatusLabel = computed(() => {
-  switch (sessionStore.activeSession?.status) {
-    case 'starting':
-      return '启动中'
-    case 'running':
-      return '运行中'
-    case 'failed':
-      return '异常'
-    case 'interrupted':
-      return '已中断'
-    case 'idle':
-      return '就绪'
-    default:
-      return sessionStore.activeSession?.status ?? ''
-  }
-})
-
-function statusDotClass(status: string | undefined): string {
-  if (status === 'running' || status === 'starting') return 'bg-primary animate-pulse'
-  if (status === 'failed' || status === 'interrupted') return 'bg-destructive'
-  return 'bg-emerald-500'
-}
 </script>
 
 <template>
   <header
-    class="flex items-center justify-between gap-3 px-4 md:px-5 py-3 bg-card border-b shrink-0"
+    class="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background px-4 md:px-5"
   >
-    <div class="flex items-center gap-2.5 min-w-0">
+    <div class="flex min-w-0 items-center gap-2.5">
       <div
-        class="flex items-center gap-2.5 shrink-0 md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden"
+        class="flex shrink-0 items-center gap-2 md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden"
       >
-        <SidebarTrigger class="-ml-1 shrink-0" aria-label="展开侧边栏" />
-        <Separator orientation="vertical" class="h-4 shrink-0" />
+        <SidebarTrigger
+          class="-ml-1 shrink-0 text-muted-foreground hover:text-foreground"
+          aria-label="展开侧边栏"
+        />
+        <Separator orientation="vertical" class="h-3.5 shrink-0" />
       </div>
 
-      <div class="min-w-0">
-        <h1 class="text-sm md:text-base font-semibold truncate">
-          {{ sessionStore.activeSession?.title || '小荔工作台' }}
-        </h1>
-        <div
-          v-if="workspaceStore.activeWorkspace"
-          class="mt-0.5 flex items-center flex-wrap gap-1.5 text-xs text-muted-foreground"
-        >
-          <span>{{ workspaceStore.activeWorkspace.name }}</span>
-          <Badge
-            v-if="sessionStore.activeSession?.model"
-            variant="secondary"
-            class="font-mono text-[11px] py-0"
-          >
-            {{ sessionStore.activeSession.model }}
-          </Badge>
-          <Badge
-            v-if="sessionStore.activeSession?.archivedAt"
-            variant="secondary"
-            class="text-[11px] py-0"
-          >
-            已归档
-          </Badge>
-          <Badge
-            v-if="sessionStore.activeSession?.thinking"
-            variant="outline"
-            class="font-mono text-[11px] py-0"
-          >
-            thinking: {{ sessionStore.activeSession.thinking }}
-          </Badge>
-        </div>
-      </div>
+      <h1 class="truncate text-sm font-semibold text-foreground">
+        {{ sessionStore.activeSession?.title || '小荔工作台' }}
+      </h1>
+
+      <span
+        v-if="workspaceStore.activeWorkspace"
+        class="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground/80 sm:inline-flex"
+      >
+        <FolderIcon class="size-3.5 shrink-0" />
+        <span class="max-w-36 truncate">{{ workspaceStore.activeWorkspace.name }}</span>
+      </span>
+
+      <span
+        v-if="sessionStore.activeSession?.archivedAt"
+        class="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/80"
+      >
+        <ArchiveIcon class="size-3 shrink-0" />
+        <span>已归档</span>
+      </span>
     </div>
 
-    <div v-if="sessionStore.activeSession" class="flex items-center gap-2 shrink-0">
-      <div class="flex items-center gap-1">
-        <template v-if="!sessionStore.activeSession.archivedAt">
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                class="size-7"
-                :class="
-                  sessionStore.activeSession.pinnedAt
-                    ? 'text-primary hover:text-primary'
-                    : 'text-muted-foreground hover:text-foreground'
-                "
-                :aria-label="sessionStore.activeSession.pinnedAt ? '取消置顶' : '置顶会话'"
-                @click="sessionStore.togglePinSession(sessionStore.activeSession.id)"
-              >
-                <PinIcon
-                  class="size-3.5"
-                  :class="sessionStore.activeSession.pinnedAt ? 'fill-current' : ''"
-                />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{ sessionStore.activeSession.pinnedAt ? '取消置顶' : '置顶会话' }}
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                class="size-7 text-muted-foreground hover:text-foreground"
-                :disabled="sessionStore.isActiveSessionBusy"
-                aria-label="归档会话"
-                @click="sessionStore.archiveSession(sessionStore.activeSession.id)"
-              >
-                <ArchiveIcon class="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{ sessionStore.isActiveSessionBusy ? '运行中无法归档' : '归档会话' }}
-            </TooltipContent>
-          </Tooltip>
-        </template>
-
-        <Button
-          v-else
-          variant="outline"
-          size="sm"
-          type="button"
-          class="h-7 gap-1 px-2.5 text-xs"
-          @click="sessionStore.unarchiveSession(sessionStore.activeSession.id)"
-        >
-          <ArchiveRestoreIcon class="size-3.5" />
-          <span>取消归档</span>
-        </Button>
-      </div>
-
-      <Separator orientation="vertical" class="h-4 shrink-0" />
-
-      <Badge variant="outline" class="gap-1.5">
-        <span
-          class="size-2 rounded-full"
-          :class="statusDotClass(sessionStore.activeSession.status)"
-        />
-        <span>{{ sessionStatusLabel }}</span>
-      </Badge>
-
-      <Badge :variant="connectionVariant" :class="['gap-1', connectionClass]">
-        <WifiIcon v-if="connectionState === 'open'" />
-        <RefreshCwIcon
-          v-else-if="connectionState === 'connecting' || connectionState === 'reconnecting'"
-          class="animate-spin"
-        />
-        <WifiOffIcon v-else />
-        <span>{{ connectionLabel }}</span>
-      </Badge>
+    <div
+      v-if="
+        sessionStore.activeSession &&
+        (connectionState === 'connecting' ||
+          connectionState === 'reconnecting' ||
+          connectionState === 'error')
+      "
+      class="flex shrink-0 items-center gap-1"
+    >
+      <Tooltip v-if="connectionState === 'connecting' || connectionState === 'reconnecting'">
+        <TooltipTrigger as-child>
+          <span
+            class="inline-flex size-7 items-center justify-center text-muted-foreground"
+            role="status"
+            :aria-label="connectionState === 'connecting' ? '连接中' : '重连中'"
+          >
+            <Spinner class="size-3.5" />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {{ connectionState === 'connecting' ? '正在连接实时流…' : '连接断开，正在重连…' }}
+        </TooltipContent>
+      </Tooltip>
 
       <Button
-        v-if="connectionState === 'error'"
-        variant="outline"
-        size="sm"
+        v-else-if="connectionState === 'error'"
+        variant="ghost"
+        size="xs"
         type="button"
+        class="h-7 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
         @click="emit('reconnect')"
       >
-        重连
+        <WifiOffIcon class="size-3.5" />
+        <span>重连</span>
       </Button>
     </div>
   </header>

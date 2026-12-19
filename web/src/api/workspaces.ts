@@ -4,8 +4,6 @@ import type { WorkspaceView } from './types.ts'
 export type CreateWorkspaceInput = {
   name: string
   description?: string
-  defaultModel?: string
-  defaultThinking?: string
 }
 
 export async function listWorkspaces(): Promise<WorkspaceView[]> {

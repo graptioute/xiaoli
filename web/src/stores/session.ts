@@ -1,7 +1,6 @@
+import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import * as sessionsApi from '../api/sessions.ts'
-import * as workspacesApi from '../api/workspaces.ts'
-import type { CreateWorkspaceInput } from '../api/workspaces.ts'
+import * as sessionsApi from '@/api/sessions.ts'
 import type {
   AssistantPart,
   ChatMessage,
@@ -9,31 +8,10 @@ import type {
   QueueState,
   SessionView,
   SseSnapshotData,
-  WorkspaceView,
-} from '../api/types.ts'
+} from '@/api/types.ts'
+import { useWorkspaceStore } from './workspace.ts'
 
 const DEFAULT_HISTORY_LIMIT = 50
-
-const workspaces = ref<WorkspaceView[]>([])
-const activeWorkspaceId = ref<string | null>(null)
-const sessionsByWorkspace = ref<Record<string, SessionView[]>>({})
-const activeSessionId = ref<string | null>(null)
-const messagesBySession = ref<Record<string, ChatMessage[]>>({})
-const lastSeqBySession = ref<Record<string, number>>({})
-const queueStateBySession = ref<Record<string, QueueState>>({})
-const hasMoreBySession = ref<Record<string, boolean>>({})
-const nextBeforeBySession = ref<Record<string, string | null>>({})
-const loadedSessions = ref<Record<string, boolean>>({})
-
-const loadingWorkspaces = ref(false)
-const loadingSessions = ref(false)
-const loadingMessages = ref(false)
-const loadingOlderMessages = ref(false)
-const sendingMessage = ref(false)
-const chatError = ref<string | null>(null)
-
-let currentUserId: string | null = null
-const loadTokenBySession = new Map<string, number>()
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -42,60 +20,87 @@ function createId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function findOrCreateStreamingAssistant(sessionId: string): ChatMessage {
-  const list = messagesBySession.value[sessionId] ?? []
-  messagesBySession.value[sessionId] = list
-  const last = list[list.length - 1]
-  if (last && last.role === 'assistant' && last.streaming) {
-    if (!last.parts) {
-      last.parts = []
-    }
-    return last
-  }
+export const useSessionStore = defineStore('session', () => {
+  const workspaceStore = useWorkspaceStore()
 
-  const msg: ChatMessage = {
-    id: createId(),
-    role: 'assistant',
-    createdAt: new Date().toISOString(),
-    parts: [],
-    streaming: true,
-  }
-  list.push(msg)
-  return msg
-}
+  const sessionsByWorkspace = ref<Record<string, SessionView[]>>({})
+  const activeSessionId = ref<string | null>(null)
+  const messagesBySession = ref<Record<string, ChatMessage[]>>({})
+  const lastSeqBySession = ref<Record<string, number>>({})
+  const queueStateBySession = ref<Record<string, QueueState>>({})
+  const hasMoreBySession = ref<Record<string, boolean>>({})
+  const nextBeforeBySession = ref<Record<string, string | null>>({})
+  const loadedSessions = ref<Record<string, boolean>>({})
 
-function updateSessionInList(sessionId: string, updater: (s: SessionView) => SessionView): void {
-  for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
-    const idx = list.findIndex((s) => s.id === sessionId)
-    if (idx !== -1) {
-      const current = list[idx]
-      if (current) {
-        const nextList = [...list]
-        nextList[idx] = updater(current)
-        sessionsByWorkspace.value[wsId] = nextList
+  const loadingSessions = ref(false)
+  const loadingSessionsByWorkspace = ref<Record<string, boolean>>({})
+  const showArchived = ref(false)
+  const loadingMessages = ref(false)
+  const loadingOlderMessages = ref(false)
+  const sendingMessage = ref(false)
+  const error = ref<string | null>(null)
+
+  let currentUserId: string | null = null
+  const loadTokenBySession = new Map<string, number>()
+
+  function findOrCreateStreamingAssistant(sessionId: string): ChatMessage {
+    const list = messagesBySession.value[sessionId] ?? []
+    messagesBySession.value[sessionId] = list
+    const last = list[list.length - 1]
+    if (last && last.role === 'assistant' && last.streaming) {
+      if (!last.parts) {
+        last.parts = []
       }
-      return
+      return last
+    }
+
+    const msg: ChatMessage = {
+      id: createId(),
+      role: 'assistant',
+      createdAt: new Date().toISOString(),
+      parts: [],
+      streaming: true,
+    }
+    list.push(msg)
+    return msg
+  }
+
+  function updateSessionInList(sessionId: string, updater: (s: SessionView) => SessionView): void {
+    for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
+      const idx = list.findIndex((s) => s.id === sessionId)
+      if (idx !== -1) {
+        const current = list[idx]
+        if (current) {
+          const nextList = [...list]
+          nextList[idx] = updater(current)
+          sessionsByWorkspace.value[wsId] = nextList
+        }
+        return
+      }
     }
   }
-}
 
-function acceptSeq(sessionId: string, seq: number): boolean {
-  const prev = lastSeqBySession.value[sessionId] ?? 0
-  if (seq <= prev) {
-    return false
+  function acceptSeq(sessionId: string, seq: number): boolean {
+    const prev = lastSeqBySession.value[sessionId] ?? 0
+    if (seq <= prev) {
+      return false
+    }
+    lastSeqBySession.value[sessionId] = seq
+    return true
   }
-  lastSeqBySession.value[sessionId] = seq
-  return true
-}
 
-export function useChatStore() {
-  const activeWorkspace = computed(
-    () => workspaces.value.find((w) => w.id === activeWorkspaceId.value) ?? null,
-  )
+  function findWorkspaceIdForSession(sessionId: string): string | null {
+    for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
+      if (list.some((s) => s.id === sessionId)) {
+        return wsId
+      }
+    }
+    return null
+  }
 
   const activeSessions = computed(() => {
-    if (!activeWorkspaceId.value) return []
-    return sessionsByWorkspace.value[activeWorkspaceId.value] ?? []
+    if (!workspaceStore.activeWorkspaceId) return []
+    return sessionsByWorkspace.value[workspaceStore.activeWorkspaceId] ?? []
   })
 
   const activeSession = computed(
@@ -122,18 +127,32 @@ export function useChatStore() {
     activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false,
   )
 
+  const isActiveSessionBusy = computed(() => {
+    const status = activeSession.value?.status
+    return status === 'running' || status === 'starting'
+  })
+
+  const hasActiveQueue = computed(
+    () => activeQueue.value.steering.length > 0 || activeQueue.value.followUp.length > 0,
+  )
+
   function setUserContext(userId: string): void {
     if (currentUserId === userId) return
     currentUserId = userId
   }
 
-  function resetAll(): void {
+  function clearError(): void {
+    error.value = null
+  }
+
+  function reset(): void {
     currentUserId = null
     loadTokenBySession.clear()
-    workspaces.value = []
-    activeWorkspaceId.value = null
     sessionsByWorkspace.value = {}
     activeSessionId.value = null
+    loadingSessions.value = false
+    loadingSessionsByWorkspace.value = {}
+    showArchived.value = false
     messagesBySession.value = {}
     lastSeqBySession.value = {}
     queueStateBySession.value = {}
@@ -142,7 +161,8 @@ export function useChatStore() {
     loadedSessions.value = {}
     loadingMessages.value = false
     loadingOlderMessages.value = false
-    chatError.value = null
+    sendingMessage.value = false
+    error.value = null
   }
 
   async function loadSessionMessages(
@@ -172,7 +192,6 @@ export function useChatStore() {
       const existing = messagesBySession.value[sessionId] ?? []
       const tail = existing[existing.length - 1]
       if (tail && tail.role === 'assistant' && tail.streaming) {
-        // 保留当前正在流式接收的半成品消息，避免刷新或补拉历史时打断输出
         const seenIds = new Set(page.messages.map((m) => m.id))
         const nextList = seenIds.has(tail.id) ? [...page.messages] : [...page.messages, tail]
         messagesBySession.value[sessionId] = nextList
@@ -185,7 +204,7 @@ export function useChatStore() {
       loadedSessions.value[sessionId] = true
     } catch (err) {
       if (loadTokenBySession.get(sessionId) === token && activeSessionId.value === sessionId) {
-        chatError.value = err instanceof Error ? err.message : '加载历史消息失败'
+        error.value = err instanceof Error ? err.message : '加载历史消息失败'
       }
     } finally {
       if (loadTokenBySession.get(sessionId) === token && activeSessionId.value === sessionId) {
@@ -218,42 +237,177 @@ export function useChatStore() {
       nextBeforeBySession.value[sid] = page.nextBefore
     } catch (err) {
       if (activeSessionId.value === sid) {
-        chatError.value = err instanceof Error ? err.message : '加载更早消息失败'
+        error.value = err instanceof Error ? err.message : '加载更早消息失败'
       }
     } finally {
       loadingOlderMessages.value = false
     }
   }
 
-  async function loadWorkspaces(): Promise<void> {
-    loadingWorkspaces.value = true
-    chatError.value = null
+  async function loadSessionsForWorkspace(workspaceId: string): Promise<SessionView[]> {
+    loadingSessionsByWorkspace.value = {
+      ...loadingSessionsByWorkspace.value,
+      [workspaceId]: true,
+    }
     try {
-      const list = await workspacesApi.listWorkspaces()
-      workspaces.value = list
+      const sessions = await sessionsApi.listSessions(workspaceId, {
+        archived: showArchived.value ? 'include' : 'exclude',
+      })
+      sessionsByWorkspace.value[workspaceId] = sessions
+      return sessions
+    } finally {
+      loadingSessionsByWorkspace.value = {
+        ...loadingSessionsByWorkspace.value,
+        [workspaceId]: false,
+      }
+    }
+  }
+
+  async function toggleShowArchived(): Promise<void> {
+    showArchived.value = !showArchived.value
+    const list = workspaceStore.workspaces
+    if (list.length === 0) return
+
+    await Promise.allSettled(list.map((w) => loadSessionsForWorkspace(w.id)))
+
+    if (activeSessionId.value && !findWorkspaceIdForSession(activeSessionId.value)) {
+      const wsSessions = workspaceStore.activeWorkspaceId
+        ? (sessionsByWorkspace.value[workspaceStore.activeWorkspaceId] ?? [])
+        : []
+      activeSessionId.value = wsSessions[0]?.id ?? null
+      if (activeSessionId.value) {
+        void loadSessionMessages(activeSessionId.value)
+      }
+    }
+  }
+
+  function findSessionById(sessionId: string): SessionView | null {
+    for (const list of Object.values(sessionsByWorkspace.value)) {
+      const found = list.find((s) => s.id === sessionId)
+      if (found) return found
+    }
+    return null
+  }
+
+  async function renameSession(sessionId: string, title: string): Promise<boolean> {
+    const trimmed = title.trim()
+    if (!trimmed) return false
+
+    const current = findSessionById(sessionId)
+    if (current && current.title === trimmed) {
+      return true
+    }
+
+    error.value = null
+    try {
+      const updated = await sessionsApi.updateSession(sessionId, { title: trimmed })
+      updateSessionInList(sessionId, () => updated)
+      return true
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '重命名会话失败'
+      return false
+    }
+  }
+
+  async function togglePinSession(sessionId: string): Promise<void> {
+    const current = findSessionById(sessionId)
+    if (!current || current.archivedAt) return
+
+    error.value = null
+    try {
+      const updated = await sessionsApi.updateSession(sessionId, {
+        pinned: !current.pinnedAt,
+      })
+      updateSessionInList(sessionId, () => updated)
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '更新置顶状态失败'
+    }
+  }
+
+  async function archiveSession(sessionId: string): Promise<void> {
+    const current = findSessionById(sessionId)
+    if (!current) return
+
+    error.value = null
+    try {
+      const updated = await sessionsApi.updateSession(sessionId, { archived: true })
+      if (showArchived.value) {
+        updateSessionInList(sessionId, () => updated)
+        return
+      }
+
+      const wsId = current.workspaceId
+      const prev = sessionsByWorkspace.value[wsId] ?? []
+      const next = prev.filter((s) => s.id !== sessionId)
+      sessionsByWorkspace.value[wsId] = next
+
+      if (activeSessionId.value === sessionId) {
+        activeSessionId.value = next[0]?.id ?? null
+        if (activeSessionId.value) {
+          void loadSessionMessages(activeSessionId.value)
+        }
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '归档会话失败'
+    }
+  }
+
+  async function unarchiveSession(sessionId: string): Promise<void> {
+    const current = findSessionById(sessionId)
+    error.value = null
+    try {
+      const updated = await sessionsApi.updateSession(sessionId, { archived: false })
+      if (current) {
+        updateSessionInList(sessionId, () => updated)
+      } else {
+        const wsId = updated.workspaceId
+        const prev = sessionsByWorkspace.value[wsId] ?? []
+        sessionsByWorkspace.value[wsId] = [updated, ...prev]
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '取消归档失败'
+    }
+  }
+
+  async function bootstrapWorkspaces(): Promise<void> {
+    error.value = null
+    try {
+      const list = await workspaceStore.loadWorkspaces()
       if (list.length === 0) {
-        activeWorkspaceId.value = null
         activeSessionId.value = null
         return
       }
 
-      const stillExists = list.some((w) => w.id === activeWorkspaceId.value)
-      const targetId = stillExists ? activeWorkspaceId.value! : list[0]!.id
-      await selectWorkspace(targetId)
+      await Promise.allSettled(list.map((w) => loadSessionsForWorkspace(w.id)))
+
+      const stillExists = list.some((w) => w.id === workspaceStore.activeWorkspaceId)
+      const firstWithSessions = list.find(
+        (w) => (sessionsByWorkspace.value[w.id]?.length ?? 0) > 0,
+      )
+      const targetWsId = stillExists
+        ? workspaceStore.activeWorkspaceId!
+        : (firstWithSessions?.id ?? list[0]!.id)
+
+      workspaceStore.setActiveWorkspace(targetWsId)
+      const wsSessions = sessionsByWorkspace.value[targetWsId] ?? []
+      const stillInWs = wsSessions.some((s) => s.id === activeSessionId.value)
+      if (!stillInWs) {
+        activeSessionId.value = wsSessions[0]?.id ?? null
+      }
+      if (activeSessionId.value) {
+        void loadSessionMessages(activeSessionId.value)
+      }
     } catch (err) {
-      chatError.value = err instanceof Error ? err.message : '加载工作区失败'
-    } finally {
-      loadingWorkspaces.value = false
+      error.value = err instanceof Error ? err.message : '加载工作区失败'
     }
   }
 
   async function selectWorkspace(workspaceId: string): Promise<void> {
-    activeWorkspaceId.value = workspaceId
+    workspaceStore.setActiveWorkspace(workspaceId)
     loadingSessions.value = true
-    chatError.value = null
+    error.value = null
     try {
-      const sessions = await sessionsApi.listSessions(workspaceId)
-      sessionsByWorkspace.value[workspaceId] = sessions
+      const sessions = await loadSessionsForWorkspace(workspaceId)
       const stillInWs = sessions.some((s) => s.id === activeSessionId.value)
       if (!stillInWs) {
         activeSessionId.value = sessions[0]?.id ?? null
@@ -262,40 +416,43 @@ export function useChatStore() {
         void loadSessionMessages(activeSessionId.value)
       }
     } catch (err) {
-      chatError.value = err instanceof Error ? err.message : '加载会话列表失败'
+      error.value = err instanceof Error ? err.message : '加载会话列表失败'
     } finally {
       loadingSessions.value = false
     }
   }
 
-  async function createWorkspace(input: CreateWorkspaceInput): Promise<WorkspaceView> {
-    const ws = await workspacesApi.createWorkspace(input)
-    workspaces.value = [ws, ...workspaces.value]
-    await selectWorkspace(ws.id)
-    return ws
-  }
-
-  function selectSession(sessionId: string): void {
+  function selectSession(sessionId: string, workspaceId?: string): void {
+    const resolvedWsId = workspaceId ?? findWorkspaceIdForSession(sessionId)
+    if (resolvedWsId && resolvedWsId !== workspaceStore.activeWorkspaceId) {
+      workspaceStore.setActiveWorkspace(resolvedWsId)
+    }
     activeSessionId.value = sessionId
-    chatError.value = null
+    error.value = null
     loadingMessages.value = !loadedSessions.value[sessionId]
     void loadSessionMessages(sessionId)
   }
 
-  async function createSession(title?: string): Promise<SessionView | null> {
-    if (!activeWorkspaceId.value) return null
-    const wsId = activeWorkspaceId.value
-    const session = await sessionsApi.createSession(wsId, title)
-    const prev = sessionsByWorkspace.value[wsId] ?? []
-    sessionsByWorkspace.value[wsId] = [session, ...prev]
-    messagesBySession.value[session.id] = []
-    hasMoreBySession.value[session.id] = false
-    nextBeforeBySession.value[session.id] = null
-    loadedSessions.value[session.id] = true
-    activeSessionId.value = session.id
-    loadingMessages.value = false
-    chatError.value = null
-    return session
+  async function createSession(title?: string, workspaceId?: string): Promise<SessionView | null> {
+    const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
+    if (!wsId) return null
+    workspaceStore.setActiveWorkspace(wsId)
+    try {
+      const session = await sessionsApi.createSession(wsId, title)
+      const prev = sessionsByWorkspace.value[wsId] ?? []
+      sessionsByWorkspace.value[wsId] = [session, ...prev]
+      messagesBySession.value[session.id] = []
+      hasMoreBySession.value[session.id] = false
+      nextBeforeBySession.value[session.id] = null
+      loadedSessions.value[session.id] = true
+      activeSessionId.value = session.id
+      loadingMessages.value = false
+      error.value = null
+      return session
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '创建会话失败'
+      throw err
+    }
   }
 
   async function sendMessage(
@@ -306,7 +463,7 @@ export function useChatStore() {
     const trimmed = text.trim()
     if (!session || !trimmed) return
 
-    chatError.value = null
+    error.value = null
     sendingMessage.value = true
 
     const list = messagesBySession.value[session.id] ?? []
@@ -333,7 +490,7 @@ export function useChatStore() {
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : '发送消息失败'
-      chatError.value = msg
+      error.value = msg
       const assistant = findOrCreateStreamingAssistant(session.id)
       assistant.parts?.push({ type: 'error', message: msg })
       assistant.streaming = false
@@ -351,11 +508,11 @@ export function useChatStore() {
   async function abortActiveSession(): Promise<void> {
     const session = activeSession.value
     if (!session) return
-    chatError.value = null
+    error.value = null
     try {
       await sessionsApi.abortSession(session.id)
     } catch (err) {
-      chatError.value = err instanceof Error ? err.message : '停止会话失败'
+      error.value = err instanceof Error ? err.message : '停止会话失败'
     }
   }
 
@@ -540,9 +697,6 @@ export function useChatStore() {
   }
 
   return {
-    workspaces,
-    activeWorkspaceId,
-    activeWorkspace,
     sessionsByWorkspace,
     activeSessions,
     activeSessionId,
@@ -551,17 +705,26 @@ export function useChatStore() {
     activeQueue,
     activeHasMore,
     isActiveSessionLoaded,
-    loadingWorkspaces,
+    isActiveSessionBusy,
+    hasActiveQueue,
     loadingSessions,
+    loadingSessionsByWorkspace,
+    showArchived,
     loadingMessages,
     loadingOlderMessages,
     sendingMessage,
-    chatError,
+    error,
     setUserContext,
-    resetAll,
-    loadWorkspaces,
+    clearError,
+    reset,
+    loadSessionsForWorkspace,
+    toggleShowArchived,
+    renameSession,
+    togglePinSession,
+    archiveSession,
+    unarchiveSession,
+    bootstrapWorkspaces,
     selectWorkspace,
-    createWorkspace,
     selectSession,
     createSession,
     loadSessionMessages,
@@ -580,4 +743,4 @@ export function useChatStore() {
     handleError,
     handleDone,
   }
-}
+})

@@ -1,35 +1,13 @@
 import DOMPurify from 'dompurify'
-import { Marked, type Tokens } from 'marked'
+import { Marked, type Token } from 'marked'
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+export type MarkdownBlock =
+  | { type: 'html'; html: string }
+  | { type: 'code'; lang: string; code: string }
 
 const marked = new Marked({
   gfm: true,
   breaks: true,
-})
-
-marked.use({
-  renderer: {
-    code({ text, lang, escaped }: Tokens.Code): string {
-      const cleanLang = (lang ?? '').trim().split(/\s+/)[0] ?? ''
-      const langClass = cleanLang ? ` class="language-${escapeHtml(cleanLang)}"` : ''
-      const langLabel = cleanLang ? escapeHtml(cleanLang) : 'text'
-      const body = escaped ? text : escapeHtml(text)
-      return [
-        '<div class="code-block-wrap">',
-        `<div class="code-block-header"><span>${langLabel}</span><button type="button" class="code-copy-btn" data-copy-code="1">复制</button></div>`,
-        `<pre><code${langClass}>${body}</code></pre>`,
-        '</div>',
-      ].join('')
-    },
-  },
 })
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -42,10 +20,49 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+function sanitizeHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    ADD_ATTR: ['target', 'rel'],
+  })
+}
+
 export function renderMarkdown(source: string): string {
   if (!source) return ''
   const html = marked.parse(source, { async: false })
-  return DOMPurify.sanitize(html, {
-    ADD_ATTR: ['data-copy-code', 'target', 'rel'],
-  })
+  return sanitizeHtml(html)
+}
+
+export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
+  if (!source) return []
+
+  const tokens = marked.lexer(source)
+  const blocks: MarkdownBlock[] = []
+  let htmlBuffer: Token[] = []
+
+  const flushHtml = () => {
+    if (htmlBuffer.length === 0) return
+    const rawHtml = marked.parser(htmlBuffer)
+    const sanitized = sanitizeHtml(rawHtml)
+    if (sanitized.trim()) {
+      blocks.push({ type: 'html', html: sanitized })
+    }
+    htmlBuffer = []
+  }
+
+  for (const token of tokens) {
+    if (token.type === 'code') {
+      flushHtml()
+      const lang = (token.lang ?? '').trim().split(/\s+/)[0] ?? ''
+      blocks.push({
+        type: 'code',
+        lang,
+        code: token.text,
+      })
+    } else {
+      htmlBuffer.push(token)
+    }
+  }
+
+  flushHtml()
+  return blocks
 }

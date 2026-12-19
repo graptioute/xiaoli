@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertCircle, Loader2 } from 'lucide-vue-next'
+import { AlertCircleIcon } from '@lucide/vue'
 import { ApiError } from '@/api/http.ts'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,12 +12,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { useAuth } from '@/composables/useAuth.ts'
+import { Spinner } from '@/components/ui/spinner'
+import { useAuthStore } from '@/stores/auth.ts'
 
 const router = useRouter()
-const auth = useAuth()
+const authStore = useAuthStore()
 
 const username = ref('')
 const password = ref('')
@@ -34,7 +35,7 @@ async function onSubmit(): Promise<void> {
   submitting.value = true
 
   try {
-    await auth.login(username.value.trim(), password.value)
+    await authStore.login(username.value.trim(), password.value)
     await router.push('/')
   } catch (err) {
     if (err instanceof ApiError) {
@@ -74,41 +75,43 @@ async function onSubmit(): Promise<void> {
       </CardHeader>
 
       <CardContent>
-        <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
-          <Alert v-if="errorMessage" variant="destructive">
-            <AlertCircle />
-            <AlertDescription>{{ errorMessage }}</AlertDescription>
-          </Alert>
+        <form @submit.prevent="onSubmit">
+          <FieldGroup class="gap-4">
+            <Alert v-if="errorMessage" variant="destructive">
+              <AlertCircleIcon />
+              <AlertDescription>{{ errorMessage }}</AlertDescription>
+            </Alert>
 
-          <div class="flex flex-col gap-2">
-            <Label for="login-username">用户名</Label>
-            <Input
-              id="login-username"
-              v-model="username"
-              type="text"
-              autocomplete="username"
-              placeholder="请输入用户名"
-              :disabled="submitting"
-              autofocus
-            />
-          </div>
+            <Field class="gap-2">
+              <FieldLabel for="login-username">用户名</FieldLabel>
+              <Input
+                id="login-username"
+                v-model="username"
+                type="text"
+                autocomplete="username"
+                placeholder="请输入用户名"
+                :disabled="submitting"
+                autofocus
+              />
+            </Field>
 
-          <div class="flex flex-col gap-2">
-            <Label for="login-password">密码</Label>
-            <Input
-              id="login-password"
-              v-model="password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="请输入密码"
-              :disabled="submitting"
-            />
-          </div>
+            <Field class="gap-2">
+              <FieldLabel for="login-password">密码</FieldLabel>
+              <Input
+                id="login-password"
+                v-model="password"
+                type="password"
+                autocomplete="current-password"
+                placeholder="请输入密码"
+                :disabled="submitting"
+              />
+            </Field>
 
-          <Button class="w-full mt-1" type="submit" :disabled="submitting">
-            <Loader2 v-if="submitting" class="animate-spin" />
-            <span>{{ submitting ? '登录中…' : '登录' }}</span>
-          </Button>
+            <Button class="w-full mt-1" type="submit" :disabled="submitting">
+              <Spinner v-if="submitting" />
+              <span>{{ submitting ? '登录中…' : '登录' }}</span>
+            </Button>
+          </FieldGroup>
         </form>
       </CardContent>
     </Card>

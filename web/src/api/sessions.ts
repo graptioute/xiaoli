@@ -6,11 +6,37 @@ import type {
   SessionView,
 } from './types.ts'
 
-export async function listSessions(workspaceId: string): Promise<SessionView[]> {
+export type SessionArchiveFilter = 'exclude' | 'include' | 'only'
+
+export type UpdateSessionInput = {
+  title?: string
+  pinned?: boolean
+  archived?: boolean
+}
+
+export async function listSessions(
+  workspaceId: string,
+  options?: { archived?: SessionArchiveFilter },
+): Promise<SessionView[]> {
+  const query = options?.archived ? `?archived=${encodeURIComponent(options.archived)}` : ''
   const res = await apiRequest<{ sessions: SessionView[] }>(
-    `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions${query}`,
   )
   return res.sessions
+}
+
+export async function updateSession(
+  sessionId: string,
+  input: UpdateSessionInput,
+): Promise<SessionView> {
+  const res = await apiRequest<{ session: SessionView }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      method: 'PATCH',
+      data: input,
+    },
+  )
+  return res.session
 }
 
 export async function createSession(workspaceId: string, title?: string): Promise<SessionView> {

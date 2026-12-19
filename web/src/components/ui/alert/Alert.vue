@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
-import { cn } from '@/lib/utils.ts'
-import type { AlertVariants } from './index.ts'
-import { alertVariants } from './index.ts'
+import type { HTMLAttributes } from "vue"
+import type { AlertVariants } from "."
+import { cn } from "cn"
+import { alertVariants } from "."
 
 const props = defineProps<{
-  variant?: AlertVariants['variant']
-  class?: HTMLAttributes['class']
+  class?: HTMLAttributes["class"]
+  variant?: AlertVariants["variant"]
 }>()
 </script>
 
 <template>
-  <div role="alert" :class="cn(alertVariants({ variant }), props.class)">
+  <div
+    data-slot="alert"
+    :class="cn(alertVariants({ variant }), props.class)"
+    role="alert"
+  >
     <slot />
   </div>
 </template>

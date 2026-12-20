@@ -22,7 +22,7 @@ const sessionStore = useSessionStore()
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background px-4 md:px-5"
+    class="relative z-10 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background px-4 shadow-[0_4px_16px_-8px_rgba(0,0,0,0.06)] md:px-5"
   >
     <div class="flex min-w-0 items-center gap-2.5">
       <div

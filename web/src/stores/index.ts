@@ -12,6 +12,6 @@ export function resetAllStores(): void {
 }
 
 export { useAuthStore } from './auth.ts'
-export { useSessionStore } from './session.ts'
+export { useSessionStore, type QueuedMessageItem } from './session.ts'
 export { useUiStore } from './ui.ts'
 export { useWorkspaceStore } from './workspace.ts'

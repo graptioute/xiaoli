@@ -11,13 +11,19 @@ import type {
 } from '@/api/types.ts'
 import { useWorkspaceStore } from './workspace.ts'
 
-const DEFAULT_HISTORY_LIMIT = 50
+const DEFAULT_HISTORY_LIMIT = 10
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export type QueuedMessageItem = {
+  id: string
+  text: string
+  createdAt: string
 }
 
 export const useSessionStore = defineStore('session', () => {
@@ -28,6 +34,7 @@ export const useSessionStore = defineStore('session', () => {
   const messagesBySession = ref<Record<string, ChatMessage[]>>({})
   const lastSeqBySession = ref<Record<string, number>>({})
   const queueStateBySession = ref<Record<string, QueueState>>({})
+  const pendingQueueBySession = ref<Record<string, QueuedMessageItem[]>>({})
   const hasMoreBySession = ref<Record<string, boolean>>({})
   const nextBeforeBySession = ref<Record<string, string | null>>({})
   const loadedSessions = ref<Record<string, boolean>>({})
@@ -36,8 +43,10 @@ export const useSessionStore = defineStore('session', () => {
   const loadingSessionsByWorkspace = ref<Record<string, boolean>>({})
   const showArchived = ref(false)
   const loadingMessages = ref(false)
-  const loadingOlderMessages = ref(false)
+  const loadingOlderMessagesBySession = ref<Record<string, boolean>>({})
+  const creatingSession = ref(false)
   const sendingMessage = ref(false)
+  const newSessionFocusTick = ref(0)
   const error = ref<string | null>(null)
 
   let currentUserId: string | null = null
@@ -119,12 +128,21 @@ export const useSessionStore = defineStore('session', () => {
     return queueStateBySession.value[activeSessionId.value] ?? { steering: [], followUp: [] }
   })
 
+  const activePendingQueue = computed<QueuedMessageItem[]>(() => {
+    if (!activeSessionId.value) return []
+    return pendingQueueBySession.value[activeSessionId.value] ?? []
+  })
+
   const activeHasMore = computed(() =>
     activeSessionId.value ? Boolean(hasMoreBySession.value[activeSessionId.value]) : false,
   )
 
   const isActiveSessionLoaded = computed(() =>
     activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false,
+  )
+
+  const loadingOlderMessages = computed(() =>
+    activeSessionId.value ? Boolean(loadingOlderMessagesBySession.value[activeSessionId.value]) : false,
   )
 
   const isActiveSessionBusy = computed(() => {
@@ -156,12 +174,15 @@ export const useSessionStore = defineStore('session', () => {
     messagesBySession.value = {}
     lastSeqBySession.value = {}
     queueStateBySession.value = {}
+    pendingQueueBySession.value = {}
     hasMoreBySession.value = {}
     nextBeforeBySession.value = {}
     loadedSessions.value = {}
     loadingMessages.value = false
-    loadingOlderMessages.value = false
+    loadingOlderMessagesBySession.value = {}
+    creatingSession.value = false
     sendingMessage.value = false
+    newSessionFocusTick.value = 0
     error.value = null
   }
 
@@ -213,34 +234,48 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
-  async function loadOlderMessages(sessionId?: string): Promise<void> {
+  async function loadOlderMessages(sessionId?: string): Promise<boolean> {
     const sid = sessionId ?? activeSessionId.value
-    if (!sid || loadingOlderMessages.value || !hasMoreBySession.value[sid]) {
-      return
+    if (!sid || loadingOlderMessagesBySession.value[sid] || !hasMoreBySession.value[sid]) {
+      return false
     }
     const before = nextBeforeBySession.value[sid]
     if (!before) {
-      return
+      hasMoreBySession.value[sid] = false
+      return false
     }
 
-    loadingOlderMessages.value = true
+    loadingOlderMessagesBySession.value = {
+      ...loadingOlderMessagesBySession.value,
+      [sid]: true,
+    }
     try {
       const page = await sessionsApi.getSessionMessages(sid, {
         limit: DEFAULT_HISTORY_LIMIT,
         before,
       })
+      if (!loadedSessions.value[sid]) {
+        return false
+      }
       const existing = messagesBySession.value[sid] ?? []
       const existingIds = new Set(existing.map((m) => m.id))
       const older = page.messages.filter((m) => !existingIds.has(m.id))
       messagesBySession.value[sid] = [...older, ...existing]
-      hasMoreBySession.value[sid] = page.hasMore
-      nextBeforeBySession.value[sid] = page.nextBefore
+      const nextBefore = page.nextBefore
+      const hasNextPage = Boolean(page.hasMore && nextBefore && nextBefore !== before)
+      hasMoreBySession.value[sid] = hasNextPage
+      nextBeforeBySession.value[sid] = hasNextPage ? nextBefore : null
+      return true
     } catch (err) {
       if (activeSessionId.value === sid) {
         error.value = err instanceof Error ? err.message : '加载更早消息失败'
       }
+      return false
     } finally {
-      loadingOlderMessages.value = false
+      loadingOlderMessagesBySession.value = {
+        ...loadingOlderMessagesBySession.value,
+        [sid]: false,
+      }
     }
   }
 
@@ -378,24 +413,29 @@ export const useSessionStore = defineStore('session', () => {
         return
       }
 
-      await Promise.allSettled(list.map((w) => loadSessionsForWorkspace(w.id)))
+      loadingSessions.value = true
+      try {
+        await Promise.allSettled(list.map((w) => loadSessionsForWorkspace(w.id)))
 
-      const stillExists = list.some((w) => w.id === workspaceStore.activeWorkspaceId)
-      const firstWithSessions = list.find(
-        (w) => (sessionsByWorkspace.value[w.id]?.length ?? 0) > 0,
-      )
-      const targetWsId = stillExists
-        ? workspaceStore.activeWorkspaceId!
-        : (firstWithSessions?.id ?? list[0]!.id)
+        const stillExists = list.some((w) => w.id === workspaceStore.activeWorkspaceId)
+        const firstWithSessions = list.find(
+          (w) => (sessionsByWorkspace.value[w.id]?.length ?? 0) > 0,
+        )
+        const targetWsId = stillExists
+          ? workspaceStore.activeWorkspaceId!
+          : (firstWithSessions?.id ?? list[0]!.id)
 
-      workspaceStore.setActiveWorkspace(targetWsId)
-      const wsSessions = sessionsByWorkspace.value[targetWsId] ?? []
-      const stillInWs = wsSessions.some((s) => s.id === activeSessionId.value)
-      if (!stillInWs) {
-        activeSessionId.value = wsSessions[0]?.id ?? null
-      }
-      if (activeSessionId.value) {
-        void loadSessionMessages(activeSessionId.value)
+        workspaceStore.setActiveWorkspace(targetWsId)
+        const wsSessions = sessionsByWorkspace.value[targetWsId] ?? []
+        const stillInWs = wsSessions.some((s) => s.id === activeSessionId.value)
+        if (!stillInWs) {
+          activeSessionId.value = wsSessions[0]?.id ?? null
+        }
+        if (activeSessionId.value) {
+          void loadSessionMessages(activeSessionId.value)
+        }
+      } finally {
+        loadingSessions.value = false
       }
     } catch (err) {
       error.value = err instanceof Error ? err.message : '加载工作区失败'
@@ -433,6 +473,17 @@ export const useSessionStore = defineStore('session', () => {
     void loadSessionMessages(sessionId)
   }
 
+  function startNewSession(workspaceId?: string): void {
+    if (workspaceId) {
+      workspaceStore.setActiveWorkspace(workspaceId)
+    } else if (!workspaceStore.activeWorkspaceId && workspaceStore.workspaces.length > 0) {
+      workspaceStore.setActiveWorkspace(workspaceStore.workspaces[0]!.id)
+    }
+    activeSessionId.value = null
+    error.value = null
+    newSessionFocusTick.value += 1
+  }
+
   async function createSession(title?: string, workspaceId?: string): Promise<SessionView | null> {
     const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
     if (!wsId) return null
@@ -455,11 +506,91 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  async function createSessionAndSend(
+    text: string,
+    workspaceId?: string,
+  ): Promise<SessionView | null> {
+    const trimmed = text.trim()
+    const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
+    if (!trimmed || !wsId || creatingSession.value || sendingMessage.value) {
+      return null
+    }
+
+    creatingSession.value = true
+    error.value = null
+    let created: SessionView | null = null
+    try {
+      created = await createSession(undefined, wsId)
+    } finally {
+      creatingSession.value = false
+    }
+
+    if (!created) {
+      return null
+    }
+
+    await sendMessage(trimmed, 'new')
+    return created
+  }
+
+  function enqueueMessage(text: string, sessionId?: string): QueuedMessageItem | null {
+    const trimmed = text.trim()
+    const sid = sessionId ?? activeSessionId.value
+    if (!sid || !trimmed) return null
+
+    const item: QueuedMessageItem = {
+      id: createId(),
+      text: trimmed,
+      createdAt: new Date().toISOString(),
+    }
+    const prev = pendingQueueBySession.value[sid] ?? []
+    pendingQueueBySession.value[sid] = [...prev, item]
+    return item
+  }
+
+  function updateQueuedMessage(itemId: string, text: string, sessionId?: string): void {
+    const trimmed = text.trim()
+    const sid = sessionId ?? activeSessionId.value
+    if (!sid || !trimmed) return
+
+    const prev = pendingQueueBySession.value[sid]
+    if (!prev) return
+    pendingQueueBySession.value[sid] = prev.map((item) =>
+      item.id === itemId ? { ...item, text: trimmed } : item,
+    )
+  }
+
+  function removeQueuedMessage(itemId: string, sessionId?: string): void {
+    const sid = sessionId ?? activeSessionId.value
+    if (!sid) return
+
+    const prev = pendingQueueBySession.value[sid]
+    if (!prev) return
+    pendingQueueBySession.value[sid] = prev.filter((item) => item.id !== itemId)
+  }
+
+  async function sendQueuedNow(itemId: string, sessionId?: string): Promise<void> {
+    const sid = sessionId ?? activeSessionId.value
+    if (!sid) return
+
+    const prev = pendingQueueBySession.value[sid]
+    const item = prev?.find((entry) => entry.id === itemId)
+    if (!item || !prev) return
+
+    const target = findSessionById(sid)
+    const behavior: MessageBehavior =
+      target?.status === 'running' || target?.status === 'starting' ? 'steer' : 'new'
+
+    pendingQueueBySession.value[sid] = prev.filter((entry) => entry.id !== itemId)
+    await sendMessage(item.text, behavior, sid)
+  }
+
   async function sendMessage(
     text: string,
     behavior: MessageBehavior = 'new',
+    sessionId?: string,
   ): Promise<void> {
-    const session = activeSession.value
+    const session = sessionId ? findSessionById(sessionId) : activeSession.value
     const trimmed = text.trim()
     if (!session || !trimmed) return
 
@@ -694,6 +825,19 @@ export const useSessionStore = defineStore('session', () => {
       ...s,
       status: 'idle',
     }))
+
+    if (!payload.aborted) {
+      const pending = pendingQueueBySession.value[sessionId]
+      if (pending && pending.length > 0) {
+        const [next, ...rest] = pending
+        pendingQueueBySession.value[sessionId] = rest
+        if (next) {
+          void sendMessage(next.text, 'new', sessionId).catch(() => {
+            // 错误状态已由 sendMessage 写入 error
+          })
+        }
+      }
+    }
   }
 
   return {
@@ -703,6 +847,7 @@ export const useSessionStore = defineStore('session', () => {
     activeSession,
     activeMessages,
     activeQueue,
+    activePendingQueue,
     activeHasMore,
     isActiveSessionLoaded,
     isActiveSessionBusy,
@@ -712,7 +857,9 @@ export const useSessionStore = defineStore('session', () => {
     showArchived,
     loadingMessages,
     loadingOlderMessages,
+    creatingSession,
     sendingMessage,
+    newSessionFocusTick,
     error,
     setUserContext,
     clearError,
@@ -726,9 +873,15 @@ export const useSessionStore = defineStore('session', () => {
     bootstrapWorkspaces,
     selectWorkspace,
     selectSession,
+    startNewSession,
     createSession,
+    createSessionAndSend,
     loadSessionMessages,
     loadOlderMessages,
+    enqueueMessage,
+    updateQueuedMessage,
+    removeQueuedMessage,
+    sendQueuedNow,
     sendMessage,
     abortActiveSession,
     handleSnapshot,

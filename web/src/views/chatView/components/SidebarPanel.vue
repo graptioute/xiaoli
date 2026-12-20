@@ -228,13 +228,9 @@ function handleCreateWorkspace(): void {
   uiStore.openCreateWorkspace()
 }
 
-async function handleCreateSession(workspaceId?: string): Promise<void> {
+function handleCreateSession(workspaceId?: string): void {
   setOpenMobile(false)
-  try {
-    await sessionStore.createSession(undefined, workspaceId)
-  } catch {
-    // 错误已写入 sessionStore.error
-  }
+  sessionStore.startNewSession(workspaceId)
 }
 
 function handleChangePassword(): void {
@@ -307,7 +303,7 @@ function userInitial(u: PublicUser | null): string {
         variant="outline"
         class="group/new-session h-9 w-full cursor-pointer justify-center rounded-lg border-border/80 bg-background font-medium shadow-2xs transition-[background-color,border-color,box-shadow,transform] duration-150 hover:border-foreground/20 hover:bg-sidebar-accent/55 hover:shadow-xs active:scale-[0.985] active:bg-sidebar-accent/80 active:shadow-none disabled:cursor-not-allowed"
         type="button"
-        :disabled="!workspaceStore.activeWorkspaceId"
+        :disabled="workspaceStore.workspaces.length === 0"
         @click="handleCreateSession()"
       >
         <PlusCircleIcon class="text-muted-foreground transition-colors duration-150 group-hover/new-session:text-foreground" />

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate": "node src/scripts/migrate.ts",
-    "create-admin": "node src/scripts/create-admin.ts"
+    "create-admin": "node src/scripts/create-admin.ts",
+    "seed-session": "node src/scripts/seed-session.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -56,12 +56,6 @@ onUnmounted(() => {
   }
 })
 
-function behaviorLabel(behavior: ChatMessage['behavior']): string {
-  if (behavior === 'steer') return '插话'
-  if (behavior === 'follow_up') return '排队'
-  return ''
-}
-
 function isPartStreaming(index: number): boolean {
   return Boolean(props.message.streaming) && index === (props.message.parts?.length ?? 0) - 1
 }
@@ -112,10 +106,7 @@ function copyAssistantText(): void {
     <template v-if="message.role === 'user'">
       <MessageContent>
         <Bubble align="end" variant="tinted">
-          <BubbleContent class="space-y-1">
-            <Badge v-if="behaviorLabel(message.behavior)" class="text-[10px] px-1.5 py-0">
-              {{ behaviorLabel(message.behavior) }}
-            </Badge>
+          <BubbleContent>
             <div class="whitespace-pre-wrap break-words">{{ message.text }}</div>
           </BubbleContent>
         </Bubble>

@@ -82,7 +82,7 @@ function handleSendNow(itemId: string): void {
 	<Collapsible
 		v-if="sessionStore.activePendingQueue.length > 0"
 		v-model:open="isOpen"
-		class="mx-auto w-full max-w-3xl overflow-hidden rounded-[20px] border border-border/75 bg-background shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)]"
+		class="mx-auto w-full max-w-[var(--chat-max-width,56rem)] overflow-hidden rounded-[20px] border border-border/75 bg-background shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)]"
 	>
 		<CollapsibleTrigger
 			class="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/25"

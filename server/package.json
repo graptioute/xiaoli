@@ -1,39 +1,39 @@
 {
-  "name": "xiaoli-server",
-  "private": true,
-  "description": "小荔后端：Fastify 5 控制面 + pi worker",
-  "type": "module",
-  "engines": {
-    "node": ">=22.19"
-  },
-  "scripts": {
-    "dev": "node --conditions=source --watch src/index.ts",
-    "start": "node dist/index.js",
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "migrate": "node src/scripts/migrate.ts",
-    "create-admin": "node src/scripts/create-admin.ts",
-    "seed-session": "node src/scripts/seed-session.ts"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7",
-    "@types/ws": "^8.18.2",
-    "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "@fastify/cookie": "^11.1.5",
-    "@fastify/rate-limit": "^11.3.0",
-    "@fastify/static": "^11.0.0",
-    "@fastify/type-provider-typebox": "^6.3.0",
-    "fastify": "^5.12.8",
-    "ioredis": "^6.1.1",
-    "jose": "^6.2.19",
-    "kysely": "^0.29.9",
-    "mysql2": "^3.26.1",
-    "typebox": "^1.4.8",
-    "ws": "^8.23.1"
-  }
+	"name": "xiaoli-server",
+	"private": true,
+	"description": "小荔后端：Fastify 5 控制面 + pi worker",
+	"type": "module",
+	"engines": {
+		"node": ">=22.19"
+	},
+	"scripts": {
+		"dev": "node --conditions=source --watch src/index.ts",
+		"start": "node dist/index.js",
+		"build": "tsc -p tsconfig.json",
+		"check": "tsc -p tsconfig.json --noEmit",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"migrate": "node src/scripts/migrate.ts",
+		"create-admin": "node src/scripts/create-admin.ts",
+		"seed-session": "node src/scripts/seed-session.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.7",
+		"@types/ws": "^8.18.2",
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"@fastify/cookie": "^11.1.5",
+		"@fastify/rate-limit": "^11.3.0",
+		"@fastify/static": "^11.0.0",
+		"@fastify/type-provider-typebox": "^6.3.0",
+		"fastify": "^5.12.8",
+		"ioredis": "^6.1.1",
+		"jose": "^6.2.19",
+		"kysely": "^0.29.9",
+		"mysql2": "^3.26.1",
+		"typebox": "^1.4.8",
+		"ws": "^8.23.1"
+	}
 }

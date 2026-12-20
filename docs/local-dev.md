@@ -26,11 +26,11 @@ cd server && npm run dev
 
 ## 连接信息
 
-| 服务 | 地址 | 账号 |
-|---|---|---|
-| MySQL | `127.0.0.1:3306`，库 `xiaoli` | `xiaoli_app` / `devpassword` |
-| MySQL 迁移账号 | 同上 | `xiaoli_migrate` / `devpassword` |
-| Worker Agent | `http://127.0.0.1:7000` | join token 见 `deploy/dev/worker/secrets/join-token` |
+| 服务           | 地址                          | 账号                                                 |
+|----------------|-------------------------------|------------------------------------------------------|
+| MySQL          | `127.0.0.1:3306`，库 `xiaoli` | `xiaoli_app` / `devpassword`                         |
+| MySQL 迁移账号 | 同上                          | `xiaoli_migrate` / `devpassword`                     |
+| Worker Agent   | `http://127.0.0.1:7000`       | join token 见 `deploy/dev/worker/secrets/join-token` |
 
 控制面的环境变量示例：
 
@@ -57,10 +57,10 @@ XIAOLI_WORKER_MODE=sudo
 
 控制面和 worker 的依赖是分开的，对应两个包：
 
-| 包 | 内容 | 装什么 |
-|---|---|---|
-| `server/` | 控制面 | fastify、kysely、mysql2 |
-| `agent/` | Worker Agent、会话进程 | `@earendil-works/pi-coding-agent` |
+| 包        | 内容                   | 装什么                            |
+|-----------|------------------------|-----------------------------------|
+| `server/` | 控制面                 | fastify、kysely、mysql2           |
+| `agent/`  | Worker Agent、会话进程 | `@earendil-works/pi-coding-agent` |
 
 容器里没有 fastify 和 MySQL 驱动，宿主机上没有 pi SDK。这个边界和 design.md §6.4「worker 不直接访问 MySQL」一致。
 
@@ -74,18 +74,19 @@ sudo -l                     # 只列出 run-worker 和 provision
 
 ## 为什么需要 privileged
 
-容器内要创建 `xiaoli-u-*` 系统账号并用 `sudo` 切换用户，这需要真实的 UID 能力。生产环境是直接装到 Linux 主机（`deploy/worker/install.sh`），不存在这个问题。
+容器内要创建 `xiaoli-u-*` 系统账号并用 `sudo` 切换用户，这需要真实的 UID 能力。生产环境是直接装到 Linux 主机（
+`deploy/worker/install.sh`），不存在这个问题。
 
 **这个容器只能用于本地，不要部署到任何共享环境。**
 
 ## 改代码之后
 
-| 改了哪里 | 怎么生效 |
-|---|---|
-| `server/src`（控制面） | 自动，`npm run dev` 带 `--watch` |
+| 改了哪里                        | 怎么生效                                                          |
+|---------------------------------|-------------------------------------------------------------------|
+| `server/src`（控制面）          | 自动，`npm run dev` 带 `--watch`                                  |
 | `agent/src`（Agent / 会话进程） | `cd agent && npm run build`，然后 `docker compose restart worker` |
-| `deploy/dev/worker/bin/*` | `docker compose build worker && docker compose up -d worker` |
-| `docker-compose.yml` | `docker compose up -d` |
+| `deploy/dev/worker/bin/*`       | `docker compose build worker && docker compose up -d worker`      |
+| `docker-compose.yml`            | `docker compose up -d`                                            |
 
 ## 重置
 
@@ -97,9 +98,11 @@ docker compose down -v      # 连数据卷一起删，MySQL 和 /srv/xiaoli 都�
 
 **拉不到镜像**：本机 Docker 配了镜像加速 `image.cloudlayer.icu`，偶尔返回 5xx。重试 `docker pull node:22-bookworm` 即可。
 
-**worker 容器起不来**：看 `docker compose logs worker`。如果报 `Cannot find module dist/agent/daemon.js`，先执行 `cd server && npm run build`。
+**worker 容器起不来**：看 `docker compose logs worker`。如果报 `Cannot find module dist/agent/daemon.js`，先执行
+`cd server && npm run build`。
 
-**Linux 主机上的 sudo 问题**：本机是 Windows + Docker Desktop，session 打不开交互终端，sudo 会返回 `a terminal is required to read the password`。这是 sudo 的行为，不是配置错误。控制面走的是 WSS，不经过 sudo；需要手工验证时用：
+**Linux 主机上的 sudo 问题**：本机是 Windows + Docker Desktop，session 打不开交互终端，sudo 会返回
+`a terminal is required to read the password`。这是 sudo 的行为，不是配置错误。控制面走的是 WSS，不经过 sudo；需要手工验证时用：
 
 ```bash
 docker compose exec -u root worker su -s /bin/bash xiaoli -c '<命令>'
@@ -111,17 +114,17 @@ docker compose exec -u root worker su -s /bin/bash xiaoli -c '<命令>'
 
 控制面用 Bearer token 调用，token 在 `deploy/dev/worker/secrets/join-token`。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/healthz` | 探活，不需要鉴权 |
-| GET | `/agent/status` | 节点负载与活跃会话摘要（控制面 10s 轮询对账与失联判定） |
-| POST | `/sessions` | 启动或复用会话进程（幂等，返回 `pid` 与 `epoch`） |
-| DELETE | `/sessions/:id` | 关闭会话进程 |
-| WS | `/sessions/:id` | 单会话全双工通道（下行 `prompt`/`abort`/`compact`/`set_model`/`shutdown`，上行 `ack`/`event`/`result`/`session_snapshot`/`worker_exited`） |
-| POST | `/provision` | root 操作，转调 provision 脚本 |
-| GET | `/files?user_id=&path=` | 列目录 |
-| GET | `/files/content?user_id=&path=` | 文本预览 |
-| GET | `/files/download?user_id=&path=` | 下载 |
+| 方法   | 路径                             | 说明                                                                                                                                       |
+|--------|----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| GET    | `/healthz`                       | 探活，不需要鉴权                                                                                                                           |
+| GET    | `/agent/status`                  | 节点负载与活跃会话摘要（控制面 10s 轮询对账与失联判定）                                                                                    |
+| POST   | `/sessions`                      | 启动或复用会话进程（幂等，返回 `pid` 与 `epoch`）                                                                                          |
+| DELETE | `/sessions/:id`                  | 关闭会话进程                                                                                                                               |
+| WS     | `/sessions/:id`                  | 单会话全双工通道（下行 `prompt`/`abort`/`compact`/`set_model`/`shutdown`，上行 `ack`/`event`/`result`/`session_snapshot`/`worker_exited`） |
+| POST   | `/provision`                     | root 操作，转调 provision 脚本                                                                                                             |
+| GET    | `/files?user_id=&path=`          | 列目录                                                                                                                                     |
+| GET    | `/files/content?user_id=&path=`  | 文本预览                                                                                                                                   |
+| GET    | `/files/download?user_id=&path=` | 下载                                                                                                                                       |
 
 验证：
 
@@ -131,7 +134,8 @@ curl -s http://127.0.0.1:7000/healthz
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7000/files?user_id=u-abc12345&path="
 ```
 
-**本地要注意**：`ensure_session` 需要在容器里存在对应的 `xiaoli-u-*` 系统账号，且 `agent` / `sessions` / `workspaces` 需要设置 `setgid`（`2770`）以保证 Worker Agent（`xiaoli` 组）能读写用户进程创建的目录和 `.jsonl` 文件。开发时先手工建一个：
+**本地要注意**：`ensure_session` 需要在容器里存在对应的 `xiaoli-u-*` 系统账号，且 `agent` / `sessions` / `workspaces` 需要设置
+`setgid`（`2770`）以保证 Worker Agent（`xiaoli` 组）能读写用户进程创建的目录和 `.jsonl` 文件。开发时先手工建一个：
 
 ```bash
 docker compose exec -u root worker useradd -m -d /srv/xiaoli/users/u-abc12345 xiaoli-u-uabc1234
@@ -145,12 +149,12 @@ docker compose exec -u root worker chmod 2770 /srv/xiaoli/users/u-abc12345/agent
 
 `agent/src/session/session-proc.ts` 已接上 pi SDK，但**只处理文本**：
 
-| 支持 | 不支持（后续版本） |
-|---|---|
-| `init` / `prompt` / `abort` / `shutdown` | `set_model`、`compact` |
-| 文本增量、思考增量 | 图片输入 |
-| 工具事件（read/bash/edit/write） | MCP、skills 过滤、工具策略 |
-| 用量统计 | 会话恢复（`session_file` 传了但没测过） |
+| 支持                                     | 不支持（后续版本）                      |
+|------------------------------------------|-----------------------------------------|
+| `init` / `prompt` / `abort` / `shutdown` | `set_model`、`compact`                  |
+| 文本增量、思考增量                       | 图片输入                                |
+| 工具事件（read/bash/edit/write）         | MCP、skills 过滤、工具策略              |
+| 用量统计                                 | 会话恢复（`session_file` 传了但没测过） |
 
 模型配置通过 `init` 帧的 `provider` / `model` / `api_key` 传入；密钥只在内存里，不落盘。
 

@@ -1,17 +1,17 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "cn"
+<script lang="ts" setup>
+import type {HTMLAttributes} from 'vue'
+import {cn} from 'cn'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
+	class?: HTMLAttributes['class']
 }>()
 </script>
 
 <template>
-  <div
-    data-slot="alert-description"
-    :class="cn('text-muted-foreground col-start-2 text-sm [&_p]:leading-relaxed', props.class)"
-  >
-    <slot />
-  </div>
+	<div
+		:class="cn('text-muted-foreground col-start-2 text-sm [&_p]:leading-relaxed', props.class)"
+		data-slot="alert-description"
+	>
+		<slot/>
+	</div>
 </template>

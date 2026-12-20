@@ -1,17 +1,15 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "cn"
+<script lang="ts" setup>
+import type {HTMLAttributes} from 'vue'
+import {cn} from 'cn'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
+	class?: HTMLAttributes['class']
 }>()
 </script>
 
 <template>
-  <div
-    data-slot="input-group"
-    role="group"
-    :class="cn(
+	<div
+		:class="cn(
       'group/input-group border-input dark:bg-input/30 relative flex w-full items-center rounded-md border shadow-xs transition-[color,box-shadow] outline-none',
       'h-9 min-w-0 has-[>textarea]:h-auto',
 
@@ -29,7 +27,9 @@ const props = defineProps<{
 
       props.class,
     )"
-  >
-    <slot />
-  </div>
+		data-slot="input-group"
+		role="group"
+	>
+		<slot/>
+	</div>
 </template>

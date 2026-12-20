@@ -1,15 +1,15 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "cn"
+<script lang="ts" setup>
+import type {HTMLAttributes} from 'vue'
+import {cn} from 'cn'
 
-const props = defineProps<{ class?: HTMLAttributes["class"] }>()
+const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 </script>
 
 <template>
-  <div
-    data-slot="sheet-header"
-    :class="cn('flex flex-col gap-1.5 p-4', props.class)"
-  >
-    <slot />
-  </div>
+	<div
+		:class="cn('flex flex-col gap-1.5 p-4', props.class)"
+		data-slot="sheet-header"
+	>
+		<slot/>
+	</div>
 </template>

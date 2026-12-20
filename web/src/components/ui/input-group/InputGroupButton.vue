@@ -1,29 +1,29 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import type { InputGroupButtonVariants } from "."
-import type { ButtonVariants } from '@/components/ui/button'
-import { cn } from "cn"
-import { Button } from '@/components/ui/button'
-import { inputGroupButtonVariants } from "."
+<script lang="ts" setup>
+import type {HTMLAttributes} from 'vue'
+import type {InputGroupButtonVariants} from '.'
+import {inputGroupButtonVariants} from '.'
+import type {ButtonVariants} from '@/components/ui/button'
+import {Button} from '@/components/ui/button'
+import {cn} from 'cn'
 
 interface InputGroupButtonProps {
-  variant?: ButtonVariants["variant"]
-  size?: InputGroupButtonVariants["size"]
-  class?: HTMLAttributes["class"]
+	variant?: ButtonVariants['variant']
+	size?: InputGroupButtonVariants['size']
+	class?: HTMLAttributes['class']
 }
 
 const props = withDefaults(defineProps<InputGroupButtonProps>(), {
-  size: "xs",
-  variant: "ghost",
+	size: 'xs',
+	variant: 'ghost',
 })
 </script>
 
 <template>
-  <Button
-    :data-size="props.size"
-    :variant="props.variant"
-    :class="cn(inputGroupButtonVariants({ size: props.size }), props.class)"
-  >
-    <slot />
-  </Button>
+	<Button
+		:class="cn(inputGroupButtonVariants({ size: props.size }), props.class)"
+		:data-size="props.size"
+		:variant="props.variant"
+	>
+		<slot/>
+	</Button>
 </template>

@@ -4,11 +4,11 @@
 
 ## 目录
 
-| 目录 | 角色 | 技术栈 |
-|---|---|---|
-| `web/` | **前端** | Vue 3 + TypeScript + Vite；生产构建到 `web/dist`，由后端静态服务 |
-| `server/` | **后端：控制面** | Fastify 5、MySQL（Kysely + mysql2）、SSE；部署在 K3s |
-| `agent/` | **后端：worker 侧** | Worker Agent 与会话进程；依赖 pi SDK，部署在 worker 服务器 |
+| 目录      | 角色                | 技术栈                                                           |
+|-----------|---------------------|------------------------------------------------------------------|
+| `web/`    | **前端**            | Vue 3 + TypeScript + Vite；生产构建到 `web/dist`，由后端静态服务 |
+| `server/` | **后端：控制面**    | Fastify 5、MySQL（Kysely + mysql2）、SSE；部署在 K3s             |
+| `agent/`  | **后端：worker 侧** | Worker Agent 与会话进程；依赖 pi SDK，部署在 worker 服务器       |
 
 ```text
 xiaoli/

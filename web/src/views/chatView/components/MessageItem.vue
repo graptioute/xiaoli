@@ -2,7 +2,7 @@
 import {computed, onUnmounted, ref} from 'vue'
 import {AlertCircleIcon, CheckIcon, CopyIcon} from '@lucide/vue'
 import type {ChatMessage} from '@/api/types.ts'
-import MarkdownCodeBlock from '@/components/MarkdownCodeBlock.vue'
+import StreamingMarkdown from '@/components/StreamingMarkdown.vue'
 import {Alert, AlertDescription} from '@/components/ui/alert'
 import {Avatar, AvatarFallback} from '@/components/ui/avatar'
 import {Badge} from '@/components/ui/badge'
@@ -11,7 +11,6 @@ import {Button} from '@/components/ui/button'
 import {Message, MessageAvatar, MessageContent, MessageFooter,} from '@/components/ui/message'
 import {Spinner} from '@/components/ui/spinner'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {parseMarkdownBlocks} from '@/utils/markdown.ts'
 import AssistantActivityGroup, {type ActivityPart} from './AssistantActivityGroup.vue'
 
 const props = defineProps<{
@@ -131,23 +130,11 @@ function copyAssistantText(): void {
 								:has-following-content="blockIdx < displayBlocks.length - 1"
 							/>
 
-							<div v-else-if="block.type === 'text'" class="space-y-2">
-								<template
-									v-for="(mdBlock, mdIdx) in parseMarkdownBlocks(block.text)"
-									:key="mdIdx"
-								>
-									<div
-										v-if="mdBlock.type === 'html'"
-										class="md-body"
-										v-html="mdBlock.html"
-									/>
-									<MarkdownCodeBlock
-										v-else
-										:code="mdBlock.code"
-										:lang="mdBlock.lang"
-									/>
-								</template>
-							</div>
+							<StreamingMarkdown
+								v-else-if="block.type === 'text'"
+								:content="block.text"
+								:streaming="Boolean(message.streaming) && blockIdx === displayBlocks.length - 1"
+							/>
 
 							<Alert v-else-if="block.type === 'error'" variant="destructive">
 								<AlertCircleIcon/>

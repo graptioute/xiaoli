@@ -1,25 +1,25 @@
-<script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import type { FieldVariants } from "."
-import { cn } from "cn"
-import { fieldVariants } from "."
+<script lang="ts" setup>
+import type {HTMLAttributes} from 'vue'
+import type {FieldVariants} from '.'
+import {fieldVariants} from '.'
+import {cn} from 'cn'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
-  orientation?: FieldVariants["orientation"]
+	class?: HTMLAttributes['class']
+	orientation?: FieldVariants['orientation']
 }>()
 </script>
 
 <template>
-  <div
-    role="group"
-    data-slot="field"
-    :data-orientation="orientation"
-    :class="cn(
+	<div
+		:class="cn(
       fieldVariants({ orientation }),
       props.class,
     )"
-  >
-    <slot />
-  </div>
+		:data-orientation="orientation"
+		data-slot="field"
+		role="group"
+	>
+		<slot/>
+	</div>
 </template>

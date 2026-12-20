@@ -1,8 +1,8 @@
-import { sql } from "kysely";
-import type { Kysely } from "kysely";
+import type {Kysely} from 'kysely'
+import {sql} from 'kysely'
 
 export async function up(db: Kysely<unknown>): Promise<void> {
-  await sql`
+	await sql`
     CREATE TABLE users (
       id CHAR(36) NOT NULL,
       username VARCHAR(64) NOT NULL,
@@ -22,9 +22,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       UNIQUE KEY uk_users_os_user (os_user),
       UNIQUE KEY uk_users_uid (uid)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 
-  await sql`
+	await sql`
     CREATE TABLE user_identities (
       user_id CHAR(36) NOT NULL,
       issuer VARCHAR(128) NOT NULL,
@@ -35,9 +35,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_user_identities_user
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 
-  await sql`
+	await sql`
     CREATE TABLE refresh_tokens (
       id CHAR(36) NOT NULL,
       user_id CHAR(36) NOT NULL,
@@ -57,11 +57,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_refresh_tokens_user
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
-  await sql`DROP TABLE IF EXISTS refresh_tokens`.execute(db);
-  await sql`DROP TABLE IF EXISTS user_identities`.execute(db);
-  await sql`DROP TABLE IF EXISTS users`.execute(db);
+	await sql`DROP TABLE IF EXISTS refresh_tokens`.execute(db)
+	await sql`DROP TABLE IF EXISTS user_identities`.execute(db)
+	await sql`DROP TABLE IF EXISTS users`.execute(db)
 }

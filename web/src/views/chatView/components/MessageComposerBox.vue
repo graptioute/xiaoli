@@ -13,7 +13,7 @@ import {Spinner} from '@/components/ui/spinner'
 import {Textarea} from '@/components/ui/textarea'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 
-const draft = defineModel<string>({default: ''})
+const draft = defineModel<string>({ default: '' })
 
 const props = withDefaults(
 	defineProps<{
@@ -69,7 +69,7 @@ function handleFormSubmit(): void {
 	emit('submit')
 }
 
-defineExpose({focus})
+defineExpose({ focus })
 </script>
 
 <template>

@@ -1,13 +1,13 @@
 // 路由层的请求体与依赖类型：各路由文件共用，避免循环引用
-import type { FastifyBaseLogger } from "fastify";
-import type { AgentConfig } from "../config.ts";
-import type { SessionManager } from "../session/sessionManager.ts";
+import type {FastifyBaseLogger} from 'fastify'
+import type {AgentConfig} from '../config.ts'
+import type {SessionManager} from '../session/sessionManager.ts'
 
 /** 路由层能拿到的运行期依赖，由 createAgentService 组装后注入 */
 export type RouteContext = {
-  config: AgentConfig;
-  manager: SessionManager;
-  log: FastifyBaseLogger;
+	config: AgentConfig;
+	manager: SessionManager;
+	log: FastifyBaseLogger;
 };
 
 /** 一次性校验 "取自 URL 的 id"，缺失时统一按 404 处理 */
@@ -24,9 +24,9 @@ export type FilePathQuery = { user_id: string; path: string };
 
 /** GET /sessions/:id/messages 的查询串 */
 export type SessionMessagesQuery = {
-  user_id?: string;
-  workspace_id?: string;
-  session_file?: string;
-  limit?: string;
-  before?: string;
+	user_id?: string;
+	workspace_id?: string;
+	session_file?: string;
+	limit?: string;
+	before?: string;
 };

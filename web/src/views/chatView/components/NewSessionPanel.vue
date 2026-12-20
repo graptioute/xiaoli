@@ -1,18 +1,18 @@
-<script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon } from '@lucide/vue'
+<script lang="ts" setup>
+import {computed, onMounted, ref, watch} from 'vue'
+import {CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon} from '@lucide/vue'
 import BrandLogo from '@/components/BrandLogo.vue'
-import { Button } from '@/components/ui/button'
+import {Button} from '@/components/ui/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { SidebarTrigger } from '@/components/ui/sidebar'
-import { useAuthStore, useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
+import {SidebarTrigger} from '@/components/ui/sidebar'
+import {useAuthStore, useSessionStore, useUiStore, useWorkspaceStore} from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 
 const authStore = useAuthStore()
@@ -25,113 +25,113 @@ const composerRef = ref<InstanceType<typeof MessageComposerBox> | null>(null)
 
 const isSubmitting = computed(() => sessionStore.creatingSession || sessionStore.sendingMessage)
 const canSubmit = computed(() =>
-  Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value),
+	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value),
 )
 const greetingName = computed(() => authStore.user?.displayName || authStore.user?.username || '朋友')
 
 function focusInput(): void {
-  composerRef.value?.focus()
+	composerRef.value?.focus()
 }
 
 onMounted(() => {
-  focusInput()
+	focusInput()
 })
 
 watch(
-  () => sessionStore.newSessionFocusTick,
-  () => {
-    focusInput()
-  },
+	() => sessionStore.newSessionFocusTick,
+	() => {
+		focusInput()
+	},
 )
 
 function handleSelectWorkspace(workspaceId: string): void {
-  workspaceStore.setActiveWorkspace(workspaceId)
-  focusInput()
+	workspaceStore.setActiveWorkspace(workspaceId)
+	focusInput()
 }
 
 async function handleSubmit(): Promise<void> {
-  if (!canSubmit.value) return
-  const text = draftText.value.trim()
-  try {
-    const created = await sessionStore.createSessionAndSend(text)
-    if (created) {
-      draftText.value = ''
-    }
-  } catch {
-    // 错误已写入 sessionStore.error，保留输入内容方便重试
-  }
+	if (!canSubmit.value) return
+	const text = draftText.value.trim()
+	try {
+		const created = await sessionStore.createSessionAndSend(text)
+		if (created) {
+			draftText.value = ''
+		}
+	} catch {
+		// 错误已写入 sessionStore.error，保留输入内容方便重试
+	}
 }
 </script>
 
 <template>
-  <div class="relative flex flex-1 min-w-0 min-h-0 flex-col bg-background">
-    <div
-      class="absolute top-2.5 left-3 z-10 flex items-center md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden"
-    >
-      <SidebarTrigger
-        class="text-muted-foreground hover:text-foreground"
-        aria-label="展开侧边栏"
-      />
-    </div>
+	<div class="relative flex flex-1 min-w-0 min-h-0 flex-col bg-background">
+		<div
+			class="absolute top-2.5 left-3 z-10 flex items-center md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden"
+		>
+			<SidebarTrigger
+				aria-label="展开侧边栏"
+				class="text-muted-foreground hover:text-foreground"
+			/>
+		</div>
 
-    <div class="flex flex-1 min-h-0 flex-col items-center justify-center px-4 pb-8 pt-10">
-      <BrandLogo class="size-16" />
-      <h1
-        class="mt-5 text-center text-2xl font-medium tracking-tight text-foreground sm:text-[26px]"
-      >
-        很高兴见到你，{{ greetingName }}。接下来做什么？
-      </h1>
-    </div>
+		<div class="flex flex-1 min-h-0 flex-col items-center justify-center px-4 pb-8 pt-10">
+			<BrandLogo class="size-16"/>
+			<h1
+				class="mt-5 text-center text-2xl font-medium tracking-tight text-foreground sm:text-[26px]"
+			>
+				很高兴见到你，{{ greetingName }}。接下来做什么？
+			</h1>
+		</div>
 
-    <div class="w-full shrink-0 px-3.5 pb-6 pt-2 md:px-6">
-      <MessageComposerBox
-        ref="composerRef"
-        v-model="draftText"
-        placeholder="输入任务或问题，开始新会话…"
-        :disabled="isSubmitting"
-        :submitting="isSubmitting"
-        :can-submit="canSubmit"
-        submit-label="发送并开始会话"
-        @submit="handleSubmit"
-      >
-        <template #header>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button
-                variant="ghost"
-                size="xs"
-                type="button"
-                class="h-6 max-w-60 gap-1.5 rounded-md px-2 text-xs font-normal text-muted-foreground hover:bg-background/70 hover:text-foreground"
-              >
-                <FolderIcon class="size-3.5 shrink-0" />
-                <span class="truncate">{{ workspaceStore.activeWorkspace?.name ?? '选择工作区' }}</span>
-                <ChevronDownIcon class="size-3 shrink-0 opacity-70" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" class="w-56">
-              <DropdownMenuLabel class="text-xs font-medium text-muted-foreground">
-                选择工作区
-              </DropdownMenuLabel>
-              <DropdownMenuItem
-                v-for="ws in workspaceStore.workspaces"
-                :key="ws.id"
-                @select="handleSelectWorkspace(ws.id)"
-              >
-                <CheckIcon
-                  class="size-3.5 shrink-0"
-                  :class="ws.id === workspaceStore.activeWorkspaceId ? 'opacity-100' : 'opacity-0'"
-                />
-                <span class="truncate">{{ ws.name }}</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem @select="uiStore.openCreateWorkspace()">
-                <FolderPlusIcon class="size-3.5 shrink-0" />
-                <span>新建工作区</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </template>
-      </MessageComposerBox>
-    </div>
-  </div>
+		<div class="w-full shrink-0 px-3.5 pb-6 pt-2 md:px-6">
+			<MessageComposerBox
+				ref="composerRef"
+				v-model="draftText"
+				:can-submit="canSubmit"
+				:disabled="isSubmitting"
+				:submitting="isSubmitting"
+				placeholder="输入任务或问题，开始新会话…"
+				submit-label="发送并开始会话"
+				@submit="handleSubmit"
+			>
+				<template #header>
+					<DropdownMenu>
+						<DropdownMenuTrigger as-child>
+							<Button
+								class="h-6 max-w-60 gap-1.5 rounded-md px-2 text-xs font-normal text-muted-foreground hover:bg-background/70 hover:text-foreground"
+								size="xs"
+								type="button"
+								variant="ghost"
+							>
+								<FolderIcon class="size-3.5 shrink-0"/>
+								<span class="truncate">{{ workspaceStore.activeWorkspace?.name ?? '选择工作区' }}</span>
+								<ChevronDownIcon class="size-3 shrink-0 opacity-70"/>
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="start" class="w-56" side="top">
+							<DropdownMenuLabel class="text-xs font-medium text-muted-foreground">
+								选择工作区
+							</DropdownMenuLabel>
+							<DropdownMenuItem
+								v-for="ws in workspaceStore.workspaces"
+								:key="ws.id"
+								@select="handleSelectWorkspace(ws.id)"
+							>
+								<CheckIcon
+									:class="ws.id === workspaceStore.activeWorkspaceId ? 'opacity-100' : 'opacity-0'"
+									class="size-3.5 shrink-0"
+								/>
+								<span class="truncate">{{ ws.name }}</span>
+							</DropdownMenuItem>
+							<DropdownMenuSeparator/>
+							<DropdownMenuItem @select="uiStore.openCreateWorkspace()">
+								<FolderPlusIcon class="size-3.5 shrink-0"/>
+								<span>新建工作区</span>
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</template>
+			</MessageComposerBox>
+		</div>
+	</div>
 </template>

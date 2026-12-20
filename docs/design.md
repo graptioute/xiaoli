@@ -36,24 +36,24 @@
 
 ## 2. 关键决策
 
-| # | 决策 | 理由 |
-|---|---|---|
-| D1 | 新建 `xiaoli` 仓库（server / agent / web 三包），直接用 pi SDK，不基于 p2/p3 改 | p2 是单 owner 原型且将废弃；p3 是“一人一实例”，多用户只有草图。SDK 直接提供 skills、MCP、会话、compaction、工具循环。 |
-| D2 | 每个活跃会话一个 worker 进程 | 崩溃隔离、MCP 进程隔离、状态简单；空闲可回收。 |
-| D3 | 每用户一个独立 Unix 账号，worker 以该账号运行 | API 权限管不住 agent 的 bash；只有 OS 权限能阻止 A 读 B 的目录。 |
-| D4 | MySQL 8 + worker 服务器本地文件系统 | 内部规模够用；元数据进 MySQL，正文留在 pi 的 JSONL；后续可换托管 MySQL/主从。 |
-| D5 | 账号密码登录，管理员建号 | 用户已确认；不引入 IdP 依赖。表结构预留身份提供商，后续可加 OIDC/SSO。 |
-| D6 | workspace 默认私有 | 符合“每人一个专属目录”；共享是后续能力，不提前做。 |
-| D7 | 会话正文用 pi 的 JSONL，DB 只存索引 | 不复制两份；pi 的恢复、分支、compaction 直接可用。 |
-| D8 | MCP 和 skills 都做三层，MCP 密钥不落用户目录 | 公司资源可统一管理；用户和 workspace 可覆盖；运行时只把密钥放进该会话 worker 的内存。 |
-| D9 | 文件浏览首版只读 | 降低写路径、审计和冲突的复杂度；agent 仍然是唯一写入者。 |
-| D10 | 控制面可信，用户之间不可信 | 服务端进程能读所有用户文件，这是运维和备份需要的；隔离边界是用户与用户之间，不是用户与服务端之间。 |
-| D11 | 前端用 Vue 3 + Vite | 团队选型；Composition API + SFC 适合聊天/面板这类组件化 UI，Vite 提供 HMR 和标准构建。 |
-| D12 | HTTP 层用 Fastify 5 | 控制面是 REST + SSE，Fastify 自带 schema 校验、hook、日志、静态资源、限流和测试注入；比 NestJS 轻，比裸 `node:http` 省事。 |
-| D13 | MySQL 访问用 Kysely + mysql2 | Kysely 保留 SQL 形态和类型安全，迁移可控；mysql2 是成熟的 MySQL 驱动。不引入 Prisma 这类重型 ORM。 |
-| D14 | 控制面与 worker 分机部署：控制面在 K3s，worker 在独立服务器 | 覆盖 D2/D3/D4 的运行位置，四个决策本身不变。控制面可随集群发布和回滚；worker 保留宿主 OS 账号隔离，不引入容器逃逸面。 |
-| D15 | worker 与控制面之间用显式 WSS 会话协议，不使用进程管道 | 分机后 stdin/stdout 已不可用；协议语义（init/prompt/abort/event/result）不变，只换传输层，并补上鉴权、心跳和重连。 |
-| D16 | 用户数据常驻 worker 服务器，控制面不保存正文 | 每个用户一个 Unix 账号的前提是 UID 与文件属主在同一台机器；控制面读文件通过 worker 的只读文件流，而不是直接挂载磁盘。 |
+| #   | 决策                                                                            | 理由                                                                                                                       |
+|-----|---------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
+| D1  | 新建 `xiaoli` 仓库（server / agent / web 三包），直接用 pi SDK，不基于 p2/p3 改 | p2 是单 owner 原型且将废弃；p3 是“一人一实例”，多用户只有草图。SDK 直接提供 skills、MCP、会话、compaction、工具循环。      |
+| D2  | 每个活跃会话一个 worker 进程                                                    | 崩溃隔离、MCP 进程隔离、状态简单；空闲可回收。                                                                             |
+| D3  | 每用户一个独立 Unix 账号，worker 以该账号运行                                   | API 权限管不住 agent 的 bash；只有 OS 权限能阻止 A 读 B 的目录。                                                           |
+| D4  | MySQL 8 + worker 服务器本地文件系统                                             | 内部规模够用；元数据进 MySQL，正文留在 pi 的 JSONL；后续可换托管 MySQL/主从。                                              |
+| D5  | 账号密码登录，管理员建号                                                        | 用户已确认；不引入 IdP 依赖。表结构预留身份提供商，后续可加 OIDC/SSO。                                                     |
+| D6  | workspace 默认私有                                                              | 符合“每人一个专属目录”；共享是后续能力，不提前做。                                                                         |
+| D7  | 会话正文用 pi 的 JSONL，DB 只存索引                                             | 不复制两份；pi 的恢复、分支、compaction 直接可用。                                                                         |
+| D8  | MCP 和 skills 都做三层，MCP 密钥不落用户目录                                    | 公司资源可统一管理；用户和 workspace 可覆盖；运行时只把密钥放进该会话 worker 的内存。                                      |
+| D9  | 文件浏览首版只读                                                                | 降低写路径、审计和冲突的复杂度；agent 仍然是唯一写入者。                                                                   |
+| D10 | 控制面可信，用户之间不可信                                                      | 服务端进程能读所有用户文件，这是运维和备份需要的；隔离边界是用户与用户之间，不是用户与服务端之间。                         |
+| D11 | 前端用 Vue 3 + Vite                                                             | 团队选型；Composition API + SFC 适合聊天/面板这类组件化 UI，Vite 提供 HMR 和标准构建。                                     |
+| D12 | HTTP 层用 Fastify 5                                                             | 控制面是 REST + SSE，Fastify 自带 schema 校验、hook、日志、静态资源、限流和测试注入；比 NestJS 轻，比裸 `node:http` 省事。 |
+| D13 | MySQL 访问用 Kysely + mysql2                                                    | Kysely 保留 SQL 形态和类型安全，迁移可控；mysql2 是成熟的 MySQL 驱动。不引入 Prisma 这类重型 ORM。                         |
+| D14 | 控制面与 worker 分机部署：控制面在 K3s，worker 在独立服务器                     | 覆盖 D2/D3/D4 的运行位置，四个决策本身不变。控制面可随集群发布和回滚；worker 保留宿主 OS 账号隔离，不引入容器逃逸面。      |
+| D15 | worker 与控制面之间用显式 WSS 会话协议，不使用进程管道                          | 分机后 stdin/stdout 已不可用；协议语义（init/prompt/abort/event/result）不变，只换传输层，并补上鉴权、心跳和重连。         |
+| D16 | 用户数据常驻 worker 服务器，控制面不保存正文                                    | 每个用户一个 Unix 账号的前提是 UID 与文件属主在同一台机器；控制面读文件通过 worker 的只读文件流，而不是直接挂载磁盘。      |
 
 ## 3. 总体架构
 
@@ -85,7 +85,8 @@ Worker 服务器（systemd 管理）
         └─ 会话 JSONL（用户目录内）
 ```
 
-两级进程：控制面 Pod 里的 Worker Manager 只负责协议和调度，真正启动会话进程的是 worker 服务器上的 Worker Agent。`sudo` 切用户只发生在 worker 服务器内部，控制面完全没有 root 能力。
+两级进程：控制面 Pod 里的 Worker Manager 只负责协议和调度，真正启动会话进程的是 worker 服务器上的 Worker Agent。`sudo`
+切用户只发生在 worker 服务器内部，控制面完全没有 root 能力。
 
 请求路径：
 
@@ -104,23 +105,23 @@ POST /api/sessions/:id/messages
 
 ### 3.1 技术栈
 
-| 层 | 选型 | 用途 |
-|---|---|---|
-| 运行时 | Node.js 22.19+（推荐 24 LTS） | 控制面、worker、构建脚本 |
-| 语言 | TypeScript | 全栈类型约束 |
-| HTTP | **Fastify 5** | 路由、hook、SSE、静态资源、限流 |
-| 请求校验 | **TypeBox + `@fastify/type-provider-typebox`** | 请求/响应 schema，Fastify 统一 400 |
-| 数据库 | **MySQL 8.0+（InnoDB / utf8mb4）** | 用户、workspace、session 索引、配额、审计 |
-| DB 访问 | **Kysely + `mysql2`** | 类型安全查询、事务、迁移；不引入 Prisma |
-| 认证 | `@fastify/cookie` + Node `crypto.scrypt` | 登录会话、CSRF |
-| 上传 | `@fastify/multipart` | skill 包/附件上传，大小限制 |
-| 安全头 | `@fastify/helmet` + `@fastify/rate-limit` | CSP/HSTS、登录和 API 限流 |
-| 日志 | Fastify 内置 Pino | 结构化日志，脱敏 |
-| Agent | `@earendil-works/pi-coding-agent` | agent 循环、工具、会话、skills、MCP |
-| 前端 | Vue 3 + Vite + Vue Router | 聊天、workspace、管理后台；构建成静态资源，与控制面同镜像 |
-| 测试 | Node `node:test` / Vitest + `fastify.inject()` | 后端集成测试、前端组件测试 |
-| 隔离 | Unix 账号 + `sudo` + systemd | 每用户独立系统账号，只在 worker 服务器上 |
-| 部署 | K3s（控制面）+ Linux + systemd（worker） | 控制面进集群；worker 保留宿主账号，不进容器 |
+| 层       | 选型                                           | 用途                                                      |
+|----------|------------------------------------------------|-----------------------------------------------------------|
+| 运行时   | Node.js 22.19+（推荐 24 LTS）                  | 控制面、worker、构建脚本                                  |
+| 语言     | TypeScript                                     | 全栈类型约束                                              |
+| HTTP     | **Fastify 5**                                  | 路由、hook、SSE、静态资源、限流                           |
+| 请求校验 | **TypeBox + `@fastify/type-provider-typebox`** | 请求/响应 schema，Fastify 统一 400                        |
+| 数据库   | **MySQL 8.0+（InnoDB / utf8mb4）**             | 用户、workspace、session 索引、配额、审计                 |
+| DB 访问  | **Kysely + `mysql2`**                          | 类型安全查询、事务、迁移；不引入 Prisma                   |
+| 认证     | `@fastify/cookie` + Node `crypto.scrypt`       | 登录会话、CSRF                                            |
+| 上传     | `@fastify/multipart`                           | skill 包/附件上传，大小限制                               |
+| 安全头   | `@fastify/helmet` + `@fastify/rate-limit`      | CSP/HSTS、登录和 API 限流                                 |
+| 日志     | Fastify 内置 Pino                              | 结构化日志，脱敏                                          |
+| Agent    | `@earendil-works/pi-coding-agent`              | agent 循环、工具、会话、skills、MCP                       |
+| 前端     | Vue 3 + Vite + Vue Router                      | 聊天、workspace、管理后台；构建成静态资源，与控制面同镜像 |
+| 测试     | Node `node:test` / Vitest + `fastify.inject()` | 后端集成测试、前端组件测试                                |
+| 隔离     | Unix 账号 + `sudo` + systemd                   | 每用户独立系统账号，只在 worker 服务器上                  |
+| 部署     | K3s（控制面）+ Linux + systemd（worker）       | 控制面进集群；worker 保留宿主账号，不进容器               |
 
 ### 3.2 为什么不用 NestJS
 
@@ -136,9 +137,9 @@ POST /api/sessions/:id/messages
 - 管理员建号，不开放自助注册。
 - 角色只有两种：`admin`、`member`。
 - 每个用户都有：
-  - 应用层 `user_id`（UUIDv7，时间有序）。
-  - 系统账号 `os_user`，形如 `xiaoli-u-7f3a1c2e`。
-  - 专属根目录 `/srv/xiaoli/users/<user_id>/`。
+    - 应用层 `user_id`（UUIDv7，时间有序）。
+    - 系统账号 `os_user`，形如 `xiaoli-u-7f3a1c2e`。
+    - 专属根目录 `/srv/xiaoli/users/<user_id>/`。
 - 用户首次登录必须改密码。
 - 管理员可以重置密码、禁用用户、调整配额。
 - 禁用用户时：撤销所有登录会话、停止其所有 worker、保留数据一段时间（默认 30 天），之后由管理员删除。
@@ -170,7 +171,8 @@ POST /api/sessions/:id/messages
 管理路由：    当前用户 role == admin，且只返回元数据/用量/审计
 ```
 
-admin 不通过普通资源路由读别人的会话和文件；即使 admin 也不行。这样管理员账号被盗时，不能直接批量导出别人的工作内容。需要排障时走服务器文件系统，属于运维权限，不放进 Web 后台。
+admin 不通过普通资源路由读别人的会话和文件；即使 admin 也不行。这样管理员账号被盗时，不能直接批量导出别人的工作内容。需要排障时走服务器文件系统，属于运维权限，不放进
+Web 后台。
 
 ### 4.5 未来的 SSO
 
@@ -182,7 +184,8 @@ admin 不通过普通资源路由读别人的会话和文件；即使 admin 也�
 
 ## 5. 隔离模型
 
-这是整个方案的安全核心。分机部署后，隔离模型的所有规则都只作用于 **worker 服务器**；控制面所在的 K3s 集群里没有用户数据、没有用户账号，也不需要接受任何来自 worker 主机上用户的输入。
+这是整个方案的安全核心。分机部署后，隔离模型的所有规则都只作用于 **worker 服务器**；控制面所在的 K3s
+集群里没有用户数据、没有用户账号，也不需要接受任何来自 worker 主机上用户的输入。
 
 ### 5.1 账户与组
 
@@ -234,7 +237,8 @@ admin 不通过普通资源路由读别人的会话和文件；即使 admin 也�
 
 ### 5.3 Worker 启动方式
 
-分机后，启动链变成两级：**控制面（K3s）→ Worker Agent（worker 服务器）→ 会话进程（用户账号）**。控制面本身没有任何 root 能力，也不在有用户数据的机器上。
+分机后，启动链变成两级：**控制面（K3s）→ Worker Agent（worker 服务器）→ 会话进程（用户账号）**。控制面本身没有任何 root
+能力，也不在有用户数据的机器上。
 
 ```text
 Control Plane Pod（K3s）
@@ -268,11 +272,15 @@ xiaoli ALL=(%xiaoli-workers) NOPASSWD: /opt/xiaoli/bin/run-worker
 xiaoli ALL=(root) NOPASSWD: /opt/xiaoli/bin/provision
 ```
 
-`provision` 从 JSON 读指令，只接受固定操作：`create-user`、`ensure-workspace`、`remove-user`、`chown-tree`。它校验用户名模式、UID 范围、路径必须落在 `/srv/xiaoli/users/` 下，绝不接受任意命令字符串。这个 helper 属于可信计算基：Worker Agent 被攻破时可以调用它，但只能做上述有限操作。
+`provision` 从 JSON 读指令，只接受固定操作：`create-user`、`ensure-workspace`、`remove-user`、`chown-tree`。它校验用户名模式、UID
+范围、路径必须落在 `/srv/xiaoli/users/` 下，绝不接受任意命令字符串。这个 helper 属于可信计算基：Worker Agent
+被攻破时可以调用它，但只能做上述有限操作。
 
-关键变化：`provision` 现在只能由 **worker 服务器本机** 调用。控制面要建用户或建 workspace 时，走 Worker Agent 的 API（`provision` 指令），不再直接 ssh 或 sudo 到宿主机。
+关键变化：`provision` 现在只能由 **worker 服务器本机** 调用。控制面要建用户或建 workspace 时，走 Worker Agent 的 API（
+`provision` 指令），不再直接 ssh 或 sudo 到宿主机。
 
-开发环境提供 `XIAOLI_WORKER_MODE=direct`，控制面与 Worker Agent 同机运行、以当前用户直接启动，不需要 sudo 和 WSS。生产环境必须是 `wss` + `sudo` 模式，启动时做自检。
+开发环境提供 `XIAOLI_WORKER_MODE=direct`，控制面与 Worker Agent 同机运行、以当前用户直接启动，不需要 sudo 和 WSS。生产环境必须是
+`wss` + `sudo` 模式，启动时做自检。
 
 ### 5.4 这个隔离不解决什么
 
@@ -287,31 +295,33 @@ xiaoli ALL=(root) NOPASSWD: /opt/xiaoli/bin/provision
 
 ## 6. 数据模型
 
-MySQL 8.0+，InnoDB，`utf8mb4_0900_ai_ci`，连接隔离级别 `READ COMMITTED`，`sql_mode` 开启严格模式。所有时间存 UTC 的 `DATETIME(3)`；应用层做时区转换。迁移用 Kysely 的迁移表（默认 `kysely_migration`），只向前。
+MySQL 8.0+，InnoDB，`utf8mb4_0900_ai_ci`，连接隔离级别 `READ COMMITTED`，`sql_mode` 开启严格模式。所有时间存 UTC 的
+`DATETIME(3)`；应用层做时区转换。迁移用 Kysely 的迁移表（默认 `kysely_migration`），只向前。
 
 ### 6.1 表
 
-| 表 | 关键字段 | 说明 |
-|---|---|---|
-| `users` | `id`, `username`, `display_name`, `role`, `password_hash`, `must_change_password`, `os_user`, `uid`, `gid`, `disabled`, `created_at`, `last_login_at` | 应用用户与系统账号映射 |
-| `user_identities` | `user_id`, `issuer`, `subject` | 密码登录为 `local`；为 SSO 预留 |
-| `auth_sessions` | `id`, `user_id`, `token_hash`, `csrf_token`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `ip`, `user_agent` | 浏览器登录会话 |
-| `workspaces` | `id`, `user_id`, `name`, `slug`, `path`, `description`, `default_model`, `default_thinking`, `settings_json`, `status`, `created_at`, `updated_at`, `archived_at`, `deleted_at` | 用户自建工作区；`settings_json` 存 skills/MCP 绑定和工具禁用列表 |
-| `sessions` | `id`, `user_id`, `workspace_id`, `title`, `pi_session_id`, `session_file`, `status`, `model`, `thinking`, `last_run_at`, `last_error`, `created_at`, `updated_at`, `archived_at` | 会话索引；正文在 JSONL |
-| `message_receipts` | `id`, `session_id`, `client_message_id`, `created_at` | 消息幂等：同一会话的同一客户端消息 ID 只处理一次 |
-| `mcp_servers` | `id`, `scope`, `owner_user_id`, `workspace_id`, `name`, `transport`, `config_json`, `secrets_enc`, `enabled`, `exposure`, `created_by`, `created_at`, `updated_at` | 三层 MCP 配置 |
-| `skills` | `id`, `scope`, `owner_user_id`, `workspace_id`, `name`, `description`, `source_path`, `source_kind`, `enabled`, `installed_by`, `created_at` | 三层 skills 元数据 |
-| `workspace_skills` | `workspace_id`, `skill_id`, `enabled` | 公司/用户 skill 在某个 workspace 的开关 |
-| `usage_events` | `id`, `user_id`, `session_id`, `model`, `input_tokens`, `output_tokens`, `cache_read`, `cache_write`, `cost_usd`, `created_at` | 每轮用量 |
-| `quotas` | `user_id`, `monthly_token_limit`, `monthly_cost_limit`, `max_concurrent_runs`, `max_workspaces`, `max_storage_bytes` | 用户配额，管理员可覆盖 |
-| `worker_servers` | `id`, `endpoint`, `status`, `last_heartbeat_at`, `capacity_json`, `os_version`, `pi_version`, `created_at` | worker 服务器注册表；首版一台，多台时按容量分配 |
-| `worker_sessions` | `session_id`, `worker_server_id`, `pid`, `state`, `started_at`, `last_seen_at`, `lease_expires_at` | 会话进程在哪台机器、pid、状态；租约到期由控制面判定为 `interrupted` |
-| `audit_events` | `id`, `ts`, `actor_user_id`, `action`, `target_type`, `target_id`, `metadata_json`, `ip` | 只记控制面动作，不记消息正文 |
-| `settings` | `key`, `value_json`, `updated_at` | 全局设置，如默认模型、允许的工具 |
+| 表                 | 关键字段                                                                                                                                                                         | 说明                                                                |
+|--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| `users`            | `id`, `username`, `display_name`, `role`, `password_hash`, `must_change_password`, `os_user`, `uid`, `gid`, `disabled`, `created_at`, `last_login_at`                            | 应用用户与系统账号映射                                              |
+| `user_identities`  | `user_id`, `issuer`, `subject`                                                                                                                                                   | 密码登录为 `local`；为 SSO 预留                                     |
+| `auth_sessions`    | `id`, `user_id`, `token_hash`, `csrf_token`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `ip`, `user_agent`                                                        | 浏览器登录会话                                                      |
+| `workspaces`       | `id`, `user_id`, `name`, `slug`, `path`, `description`, `default_model`, `default_thinking`, `settings_json`, `status`, `created_at`, `updated_at`, `archived_at`, `deleted_at`  | 用户自建工作区；`settings_json` 存 skills/MCP 绑定和工具禁用列表    |
+| `sessions`         | `id`, `user_id`, `workspace_id`, `title`, `pi_session_id`, `session_file`, `status`, `model`, `thinking`, `last_run_at`, `last_error`, `created_at`, `updated_at`, `archived_at` | 会话索引；正文在 JSONL                                              |
+| `message_receipts` | `id`, `session_id`, `client_message_id`, `created_at`                                                                                                                            | 消息幂等：同一会话的同一客户端消息 ID 只处理一次                    |
+| `mcp_servers`      | `id`, `scope`, `owner_user_id`, `workspace_id`, `name`, `transport`, `config_json`, `secrets_enc`, `enabled`, `exposure`, `created_by`, `created_at`, `updated_at`               | 三层 MCP 配置                                                       |
+| `skills`           | `id`, `scope`, `owner_user_id`, `workspace_id`, `name`, `description`, `source_path`, `source_kind`, `enabled`, `installed_by`, `created_at`                                     | 三层 skills 元数据                                                  |
+| `workspace_skills` | `workspace_id`, `skill_id`, `enabled`                                                                                                                                            | 公司/用户 skill 在某个 workspace 的开关                             |
+| `usage_events`     | `id`, `user_id`, `session_id`, `model`, `input_tokens`, `output_tokens`, `cache_read`, `cache_write`, `cost_usd`, `created_at`                                                   | 每轮用量                                                            |
+| `quotas`           | `user_id`, `monthly_token_limit`, `monthly_cost_limit`, `max_concurrent_runs`, `max_workspaces`, `max_storage_bytes`                                                             | 用户配额，管理员可覆盖                                              |
+| `worker_servers`   | `id`, `endpoint`, `status`, `last_heartbeat_at`, `capacity_json`, `os_version`, `pi_version`, `created_at`                                                                       | worker 服务器注册表；首版一台，多台时按容量分配                     |
+| `worker_sessions`  | `session_id`, `worker_server_id`, `pid`, `state`, `started_at`, `last_seen_at`, `lease_expires_at`                                                                               | 会话进程在哪台机器、pid、状态；租约到期由控制面判定为 `interrupted` |
+| `audit_events`     | `id`, `ts`, `actor_user_id`, `action`, `target_type`, `target_id`, `metadata_json`, `ip`                                                                                         | 只记控制面动作，不记消息正文                                        |
+| `settings`         | `key`, `value_json`, `updated_at`                                                                                                                                                | 全局设置，如默认模型、允许的工具                                    |
 
 ### 6.2 会话正文
 
-- 每个会话一个 pi JSONL 文件：`<user>/sessions/<workspace_id>/<session_id>.jsonl`，**在 worker 服务器本地磁盘**，不在控制面、也不在 K8s 卷上。
+- 每个会话一个 pi JSONL 文件：`<user>/sessions/<workspace_id>/<session_id>.jsonl`，**在 worker 服务器本地磁盘**，不在控制面、也不在
+  K8s 卷上。
 - 控制面只存 `session_file` 索引；读正文一律经 Worker Agent（§13.6）。这一条决定了 worker 服务器必须持久化，也决定了它不能频繁重建。
 - 文件由 worker 以用户身份写入；控制面以 `xiaoli` 组权限读写（浏览时只读，归档/删除时移动文件）。
 - DB 的 `session_file` 是权威路径；`pi_session_id` 用于和 pi 内部 ID 对齐。
@@ -339,10 +349,14 @@ idle → starting → running → idle
 - 主键统一 `CHAR(36)`（应用生成 UUIDv7）；token hash 用 `BINARY(32)`；密钥密文用 `VARBINARY`；金额用 `DECIMAL(12,6)`，不要用浮点。
 - 时间统一 `DATETIME(3)`，连接 `time_zone='+00:00'`，应用层只处理 UTC。
 - 外键默认 `RESTRICT`；用户/workspace 用软删除，不级联删除审计和用量。
-- `mcp_servers` 和 `skills` 的 scope 唯一性：MySQL 唯一索引允许多个 NULL，因此增加生成列 `owner_key = COALESCE(owner_user_id, '')` 和 `workspace_key = COALESCE(workspace_id, '')`，唯一索引建在 `(scope, owner_key, workspace_key, name)` 上。
+- `mcp_servers` 和 `skills` 的 scope 唯一性：MySQL 唯一索引允许多个 NULL，因此增加生成列
+  `owner_key = COALESCE(owner_user_id, '')` 和 `workspace_key = COALESCE(workspace_id, '')`，唯一索引建在
+  `(scope, owner_key, workspace_key, name)` 上。
 - JSON 列只存数据，不做 schema 约束；写入前在应用层用 TypeBox 校验，读取后也要按版本兼容。
-- 配额检查放在事务里：对 `quotas` 行 `SELECT ... FOR UPDATE`，然后写 `usage_events`；消息幂等用 `message_receipts(session_id, client_message_id)` 唯一索引。
-- 常用索引：`sessions(workspace_id, updated_at)`、`sessions(user_id, status)`、`usage_events(user_id, created_at)`、`audit_events(ts)`、`auth_sessions(token_hash)`。
+- 配额检查放在事务里：对 `quotas` 行 `SELECT ... FOR UPDATE`，然后写 `usage_events`；消息幂等用
+  `message_receipts(session_id, client_message_id)` 唯一索引。
+- 常用索引：`sessions(workspace_id, updated_at)`、`sessions(user_id, status)`、`usage_events(user_id, created_at)`、
+  `audit_events(ts)`、`auth_sessions(token_hash)`。
 - `username` 存小写，唯一索引；显示名单独存，允许中文。
 - 连接池用 `mysql2`，默认 10–20 个连接；`waitForConnections`、`queueLimit`、`timezone: "Z"`。不要每个请求新建连接。
 - **worker 不直接访问 MySQL**。只有控制面读写 DB；worker 通过 stdio 协议拿配置、回事件。
@@ -350,7 +364,8 @@ idle → starting → running → idle
 
 ## 7. 文件系统布局
 
-下面这棵树**整体位于 worker 服务器**。控制面的容器里没有用户目录、也没有 `master.key`：容器是临时的，用 K8s Secret 挂载配置即可，不应持有用户数据。
+下面这棵树**整体位于 worker 服务器**。控制面的容器里没有用户目录、也没有 `master.key`：容器是临时的，用 K8s Secret
+挂载配置即可，不应持有用户数据。
 
 ```text
 Worker 服务器：/srv/xiaoli/
@@ -399,7 +414,8 @@ K3s 集群：
   Job     xiaoli-migrate        发布前跑 Kysely 迁移，失败则阻止 rollout
 ```
 
-`master.key` 同时存在两处会带来一致性问题：控制面用它加密 MCP 密钥（§11.2），而 worker 服务器需要它解密吗？不需要：控制面解密后经 WSS 下发。所以 `master.key` 只放在 K8s Secret 一处，worker 服务器的 `data/` 目录首版可以留空，仅用于将来本地缓存。
+`master.key` 同时存在两处会带来一致性问题：控制面用它加密 MCP 密钥（§11.2），而 worker 服务器需要它解密吗？不需要：控制面解密后经
+WSS 下发。所以 `master.key` 只放在 K8s Secret 一处，worker 服务器的 `data/` 目录首版可以留空，仅用于将来本地缓存。
 
 ## 8. 会话与 Worker
 
@@ -410,7 +426,8 @@ K3s 集群：
 - 可以按会话做资源上限和空闲回收。
 - 代价是进程内存开销；用空闲回收和全局 worker 上限控制。
 
-Worker Manager 的可配置项：全局 worker 上限、每用户同时运行数（默认 2）、空闲回收时间（默认 15 分钟）、单 worker 最长生命周期（默认 12 小时，下一次消息时重建）。同一会话的多个浏览器标签页共享同一个 worker，事件广播给所有连接；任一标签页都可以发消息和停止，先到先得。
+Worker Manager 的可配置项：全局 worker 上限、每用户同时运行数（默认 2）、空闲回收时间（默认 15 分钟）、单 worker 最长生命周期（默认
+12 小时，下一次消息时重建）。同一会话的多个浏览器标签页共享同一个 worker，事件广播给所有连接；任一标签页都可以发消息和停止，先到先得。
 
 分机后这些上限由 **Worker Agent** 执行，而不是控制面：Agent 是本机唯一知道真实进程数与内存的地方。控制面只做用户侧的排队和提示。
 
@@ -442,7 +459,8 @@ Worker Manager 的可配置项：全局 worker 上限、每用户同时运行数
 
 - Session worker **不随之退出**。worker 的存活由 Worker Agent 决定，不由控制面进程决定。
 - 控制面重启后重新连上 Worker Agent，按 `session_id` 重新订阅事件；正在运行的会话从 SSE 环形缓冲补发。
-- DB 中 `running` 的会话**不改**为 `interrupted`，因为运行状态由 `worker_sessions` 表（§6.1）的租约表示，而租约属于 Worker Agent，不属于控制面 Pod。
+- DB 中 `running` 的会话**不改**为 `interrupted`，因为运行状态由 `worker_sessions` 表（§6.1）的租约表示，而租约属于 Worker
+  Agent，不属于控制面 Pod。
 - 代价：控制面重启期间产生的 SSE 增量会丢失订阅者，前端靠 `Last-Event-ID` 或 `snapshot` 恢复。
 
 **Worker Agent 或 worker 服务器重启**：
@@ -465,16 +483,16 @@ worker 崩溃：
 
 **传输：WSS**，一条长连接承载多个会话。帧是 JSON，单帧上限 1 MiB；二进制大块（文件预览、附件）走同一个连接的分块帧，不另开连接。
 
-| 方向 | 帧 | 作用 |
-|---|---|---|
-| 控制面 → Agent | `ensure_session` | 会话 ID、用户 ID、workspace ID、模型配置、MCP 配置、skills 开关、工具禁用列表、公司 system prompt |
-| 控制面 → Agent | `prompt` / `abort` / `set_model` / `set_thinking` / `compact` / `shutdown_session` | 带 `session_id`，原样转发给会话进程，Agent 不解释内容 |
-| 控制面 → Agent | `provision` | 建用户、建 workspace 目录、删用户等 root 操作，转调 `provision` helper |
-| 控制面 → Agent | `file_read` / `file_list` | 文件面板的只读访问，Agent 按路径白名单执行 |
-| Agent → 控制面 | `snapshot` | 连接建立或重连时的全量状态：有哪些会话进程、各自状态、磁盘和内存占用 |
-| Agent → 控制面 | `event` / `result` / `log` | 会话事件、指令响应、诊断日志 |
-| Agent → 控制面 | `worker_exited` | 会话进程退出，带退出码和原因 |
-| Agent → 控制面 | `heartbeat` | 每 10 秒一次，带负载摘要 |
+| 方向           | 帧                                                                                 | 作用                                                                                              |
+|----------------|------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| 控制面 → Agent | `ensure_session`                                                                   | 会话 ID、用户 ID、workspace ID、模型配置、MCP 配置、skills 开关、工具禁用列表、公司 system prompt |
+| 控制面 → Agent | `prompt` / `abort` / `set_model` / `set_thinking` / `compact` / `shutdown_session` | 带 `session_id`，原样转发给会话进程，Agent 不解释内容                                             |
+| 控制面 → Agent | `provision`                                                                        | 建用户、建 workspace 目录、删用户等 root 操作，转调 `provision` helper                            |
+| 控制面 → Agent | `file_read` / `file_list`                                                          | 文件面板的只读访问，Agent 按路径白名单执行                                                        |
+| Agent → 控制面 | `snapshot`                                                                         | 连接建立或重连时的全量状态：有哪些会话进程、各自状态、磁盘和内存占用                              |
+| Agent → 控制面 | `event` / `result` / `log`                                                         | 会话事件、指令响应、诊断日志                                                                      |
+| Agent → 控制面 | `worker_exited`                                                                    | 会话进程退出，带退出码和原因                                                                      |
+| Agent → 控制面 | `heartbeat`                                                                        | 每 10 秒一次，带负载摘要                                                                          |
 
 ### 8.3.2 Worker Agent ↔ 会话进程（本机管道）
 
@@ -484,26 +502,27 @@ worker 崩溃：
 
 Agent → 会话进程：
 
-| 消息 | 作用 |
-|---|---|
-| `init` | 会话 ID、workspace 路径、agentDir、sessionDir、`sessionFile`（恢复时）、模型配置、MCP 配置、skills 开关、工具禁用列表、公司 system prompt |
-| `prompt` | 文本、图片、`behavior: "new" \| "steer" \| "follow_up"`、客户端消息 ID |
-| `abort` | 停止当前运行，等待 idle |
-| `set_model` | 切换模型 |
-| `set_thinking` | 切换思考级别 |
-| `compact` | 手动压缩上下文 |
-| `shutdown` | 优雅退出 |
+| 消息           | 作用                                                                                                                                      |
+|----------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| `init`         | 会话 ID、workspace 路径、agentDir、sessionDir、`sessionFile`（恢复时）、模型配置、MCP 配置、skills 开关、工具禁用列表、公司 system prompt |
+| `prompt`       | 文本、图片、`behavior: "new" \| "steer" \| "follow_up"`、客户端消息 ID                                                                    |
+| `abort`        | 停止当前运行，等待 idle                                                                                                                   |
+| `set_model`    | 切换模型                                                                                                                                  |
+| `set_thinking` | 切换思考级别                                                                                                                              |
+| `compact`      | 手动压缩上下文                                                                                                                            |
+| `shutdown`     | 优雅退出                                                                                                                                  |
 
 会话进程 → Agent：
 
-| 消息 | 作用 |
-|---|---|
-| `ready` | 初始化完成，带 pid、pi 版本、`sessionFile`、`piSessionId`、模型是否可用 |
-| `event` | 归一化后的运行事件 |
-| `result` | 命令的响应，带请求 ID |
-| `log` | 需要写日志的诊断信息 |
+| 消息     | 作用                                                                    |
+|----------|-------------------------------------------------------------------------|
+| `ready`  | 初始化完成，带 pid、pi 版本、`sessionFile`、`piSessionId`、模型是否可用 |
+| `event`  | 归一化后的运行事件                                                      |
+| `result` | 命令的响应，带请求 ID                                                   |
+| `log`    | 需要写日志的诊断信息                                                    |
 
-两层帧是同名的：Agent 收到会话进程的 `event`/`result`/`log` 后，原样包上 `session_id` 发成 WSS 帧，字段不变。这样会话进程不需要知道自己跑在哪种部署形态下（分机或 `direct` 开发模式）。
+两层帧是同名的：Agent 收到会话进程的 `event`/`result`/`log` 后，原样包上 `session_id` 发成 WSS
+帧，字段不变。这样会话进程不需要知道自己跑在哪种部署形态下（分机或 `direct` 开发模式）。
 
 ### 8.3.3 重连语义
 
@@ -529,9 +548,11 @@ error            可重试或不可重试
 done             本次运行结束
 ```
 
-文本增量在会话进程侧合并到 30–50 ms 一帧，避免每个 token 一次 IPC/SSE。工具参数和结果在发给前端前截断并做密钥脱敏；完整内容留在会话 JSONL 里。
+文本增量在会话进程侧合并到 30–50 ms 一帧，避免每个 token 一次 IPC/SSE。工具参数和结果在发给前端前截断并做密钥脱敏；完整内容留在会话
+JSONL 里。
 
-分机后同一段增量要经过三次转发（会话进程 → Agent → WSS → 控制面 SSE），所以合并窗口不能省：不合并时每 token 会产生 3 次跨进程或跨机传输，50 并发会话下带宽和 GC 都会明显变差。
+分机后同一段增量要经过三次转发（会话进程 → Agent → WSS → 控制面 SSE），所以合并窗口不能省：不合并时每 token 会产生 3
+次跨进程或跨机传输，50 并发会话下带宽和 GC 都会明显变差。
 
 ### 8.4 AgentSession 配置
 
@@ -566,37 +587,44 @@ session.bindExtensions()
 - `skillsOverride` 让“启用/禁用 skill”成为纯过滤，不需要改磁盘上的 skill 文件。
 - `createMcpExtension({ loadConfig })` 让 MCP 配置从控制面传入，不依赖用户目录里的 `mcp.json`，密钥不落盘。
 - `appendSystemPrompt` 保证公司策略始终追加；workspace 的 `AGENTS.md`/`SYSTEM.md` 可以补充，但不能移除公司策略。
-- workspace 标记为可信（目录属于该用户），让 `.pi/skills` 和 `AGENTS.md` 生效；在创建 loader 前调用 `settingsManager.setProjectTrusted(true)`。同时 `noExtensions: true` 关掉 `.pi/extensions`，MCP 只由 `loadConfig` 提供，不读 `.pi/mcp.json`。这样用户不能用 workspace 文件扩展平台能力，但可以写自己的 skill 和项目说明。
+- workspace 标记为可信（目录属于该用户），让 `.pi/skills` 和 `AGENTS.md` 生效；在创建 loader 前调用
+  `settingsManager.setProjectTrusted(true)`。同时 `noExtensions: true` 关掉 `.pi/extensions`，MCP 只由 `loadConfig` 提供，不读
+  `.pi/mcp.json`。这样用户不能用 workspace 文件扩展平台能力，但可以写自己的 skill 和项目说明。
 - `session.subscribe` 转发事件；`session.prompt` 用 `streamingBehavior` 处理 steer/follow-up；`session.abort` 停止。
 - `session.getSessionStats()` 提供用量和 token 统计，用于 `usage_events`。
 
 ### 8.5 工具策略
 
 - 默认工具：`read`、`bash`、`edit`、`write`。
-- 平台用固定 allowlist：`read`、`bash`、`edit`、`write`，再加 `mcp__*`（MCP 关闭时不加）。这样 workspace 的 `.pi/settings.json` 不能自行打开平台没允许的工具。
+- 平台用固定 allowlist：`read`、`bash`、`edit`、`write`，再加 `mcp__*`（MCP 关闭时不加）。这样 workspace 的 `.pi/settings.json`
+  不能自行打开平台没允许的工具。
 - `excludeTools` 做全局和 workspace 的禁用列表；workspace 只能追加禁用，不能移除全局禁用项。
 - 需要限制 MCP 时用 `exposure`/`toolExposure`，不要靠工具名白名单。
-- MCP 工具通过 `exposure` 控制：首版只启用 `direct`，让模型直接看到；`deferred`/`codemode` 需要同时加载 pi 的 `tool_search`/`codemode` 扩展，放到第二阶段。
+- MCP 工具通过 `exposure` 控制：首版只启用 `direct`，让模型直接看到；`deferred`/`codemode` 需要同时加载 pi 的
+  `tool_search`/`codemode` 扩展，放到第二阶段。
 - 不提供“命令白名单”作为安全边界；bash 的权限就是 OS 用户的权限。真正的边界是 Unix 账号。
 
 ### 8.6 Worker Agent
 
 Worker Agent 是 worker 服务器上常驻的进程，职责只有四类：
 
-1. **连接**：与控制面保持一条 WSS。是 Worker Agent 主动连控制面（出站），不是控制面连 Worker Agent。这样 worker 服务器不需要对集群开任何入站端口。
+1. **连接**：与控制面保持一条 WSS。是 Worker Agent 主动连控制面（出站），不是控制面连 Worker Agent。这样 worker
+   服务器不需要对集群开任何入站端口。
 2. **进程管理**：按 `ensure_session` 启动会话进程、按 `shutdown_session` 回收、按空闲时间和数量上限做淘汰。它持有每个会话的本地环形事件缓冲。
 3. **root 操作的唯一入口**：`provision` 的四个操作都只能经它触发。控制面没有 worker 服务器的 shell，也没有 ssh。
 4. **文件与只读访问**：文件面板的列目录、预览、下载都经 Agent 执行，并在这里做路径白名单校验（§12.4）。
 
 鉴权是双向的，缺一不可：
 
-| 方向 | 手段 |
-|---|---|
-| 控制面 → Agent | 控制面用一次性 join token（存在 K8s Secret，Agent 启动时写入本地文件 0600）发起连接，Agent 校验 token 后建立长连接 |
+| 方向           | 手段                                                                                                                                |
+|----------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| 控制面 → Agent | 控制面用一次性 join token（存在 K8s Secret，Agent 启动时写入本地文件 0600）发起连接，Agent 校验 token 后建立长连接                  |
 | Agent → 控制面 | Agent 用客户端证书（由集群内私有 CA 签发，证书轮换期为 90 天）证明身份，控制面按证书里的 `server_id` 查 `worker_servers` 表确认在册 |
-| 传输 | 必须 TLS；允许走公司内网自签 CA，不允许明文 WS |
+| 传输           | 必须 TLS；允许走公司内网自签 CA，不允许明文 WS                                                                                      |
 
-设计上刻意没有采用“控制面直接 ssh 到宿主机执行 sudo”。原因是：那会把集群的私钥变成一把能登录所有 worker 服务器的万能钥匙，而 Pod 是被攻击面更大的一侧。反过来，Agent 出站连接让 worker 服务器保持只读网络地位。
+设计上刻意没有采用“控制面直接 ssh 到宿主机执行 sudo”。原因是：那会把集群的私钥变成一把能登录所有 worker 服务器的万能钥匙，而
+Pod 是被攻击面更大的一侧。反过来，Agent 出站连接让 worker 服务器保持只读网络地位。
+
 ## 9. Workspace
 
 ### 9.1 概念
@@ -619,10 +647,14 @@ workspace 是“一个项目目录 + 一组默认配置”。会话属于 worksp
 创建流程：
 
 1. 控制面校验配额、名称、slug 唯一。
-2. 经 Worker Agent 调用 `provision` helper 创建目录：`workspaces/<workspace_id>`，属主 `xiaoli-u-x:xiaoli`，权限 0770 setgid。这一步失败时 DB 不写，避免出现“有记录没目录”。
+2. 经 Worker Agent 调用 `provision` helper 创建目录：`workspaces/<workspace_id>`，属主 `xiaoli-u-x:xiaoli`，权限 0770
+   setgid。这一步失败时 DB 不写，避免出现“有记录没目录”。
 3. 写 DB。
-4. Git 模板：Worker Agent 启动一个短生命周期的 provisioning 进程（同一个 `run-worker` 包装器的 `setup` 模式，不加载 agent），以用户身份执行 `git clone`，把进度经 WSS 上报控制面再转 SSE；失败则标记 `failed`，目录保留供排查。`setup` 只接受校验过的 `https://` 或 `ssh://` Git URL，拒绝本地路径和 shell 片段。
-5. 模板复制：由 provisioning 进程以用户身份从 worker 服务器本地的 `shared/templates/<name>` 复制，排除 `.git` 和大文件；避免文件属主变成 `xiaoli`。
+4. Git 模板：Worker Agent 启动一个短生命周期的 provisioning 进程（同一个 `run-worker` 包装器的 `setup` 模式，不加载
+   agent），以用户身份执行 `git clone`，把进度经 WSS 上报控制面再转 SSE；失败则标记 `failed`，目录保留供排查。`setup` 只接受校验过的
+   `https://` 或 `ssh://` Git URL，拒绝本地路径和 shell 片段。
+5. 模板复制：由 provisioning 进程以用户身份从 worker 服务器本地的 `shared/templates/<name>` 复制，排除 `.git`
+   和大文件；避免文件属主变成 `xiaoli`。
 
 路径不随展示名变化，避免会话、文件索引和用户书签失效。
 
@@ -644,7 +676,8 @@ mcp_bindings[]（引用 mcp_servers.id）
 tools_denylist[]
 ```
 
-不把密钥写进 workspace 的 `.pi/mcp.json`。`.pi/settings.json` 仍然允许用户放非敏感配置，但模型、工具开关、MCP 和扩展由控制面显式传入并优先：
+不把密钥写进 workspace 的 `.pi/mcp.json`。`.pi/settings.json` 仍然允许用户放非敏感配置，但模型、工具开关、MCP
+和扩展由控制面显式传入并优先：
 
 - `.pi/settings.json` 不能改变平台选定的模型和工具禁用列表。
 - `.pi/extensions` 被禁用，避免 workspace 文件扩展平台能力。
@@ -653,7 +686,8 @@ tools_denylist[]
 
 ### 9.5 并发编辑
 
-首版允许多个会话共享同一个 workspace 目录。两个会话同时改同一个文件会互相覆盖，这是已知行为，UI 会提示“同一 workspace 的多个会话共享文件”。
+首版允许多个会话共享同一个 workspace 目录。两个会话同时改同一个文件会互相覆盖，这是已知行为，UI 会提示“同一 workspace
+的多个会话共享文件”。
 
 后续给 Git workspace 加“每会话一个 worktree”选项：会话创建时 `git worktree add`，结束后合并或丢弃。首版不做。
 
@@ -661,24 +695,25 @@ tools_denylist[]
 
 ### 10.1 三层
 
-| 层 | 位置 | 谁能改 | 用途 |
-|---|---|---|---|
-| 公司 | `/srv/xiaoli/shared/skills/<name>/` | 管理员 | 统一规范、内部工具说明、合规要求 |
-| 用户 | `<user>/agent/skills/<name>/` | 用户 | 个人常用流程 |
-| workspace | `<workspace>/.pi/skills/<name>/` | 用户/agent | 项目专属 |
+| 层        | 位置                                | 谁能改     | 用途                             |
+|-----------|-------------------------------------|------------|----------------------------------|
+| 公司      | `/srv/xiaoli/shared/skills/<name>/` | 管理员     | 统一规范、内部工具说明、合规要求 |
+| 用户      | `<user>/agent/skills/<name>/`       | 用户       | 个人常用流程                     |
+| workspace | `<workspace>/.pi/skills/<name>/`    | 用户/agent | 项目专属                         |
 
 加载优先级按 pi 的规则：workspace > 用户 > 公司；名称冲突时保留先发现的，UI 显示冲突和实际生效来源。
 
 ### 10.2 安装
 
 - 公司 skill：管理员上传 zip/tar 或填 Git 地址；服务端解压到临时目录，校验：
-  - 必须包含 `SKILL.md`。
-  - frontmatter 的 `name`/`description` 合法。
-  - 拒绝绝对路径、`..`、符号链接、设备文件。
-  - 文件数、解压后大小、单文件大小限制。
-  - 通过后移到 `shared/skills/`，属主 `xiaoli`，权限 0755，用户只读。
+    - 必须包含 `SKILL.md`。
+    - frontmatter 的 `name`/`description` 合法。
+    - 拒绝绝对路径、`..`、符号链接、设备文件。
+    - 文件数、解压后大小、单文件大小限制。
+    - 通过后移到 `shared/skills/`，属主 `xiaoli`，权限 0755，用户只读。
 - 用户 skill：同样的校验，写到用户 `agent/skills/`；由控制面以 `xiaoli` 通过组权限写入（`agent/` 是 0770）。
-- workspace skill：用户在 workspace 里直接放，或通过 skill 上传接口写到 `<workspace>/.pi/skills/`；这个接口独立于只读的文件浏览 API。
+- workspace skill：用户在 workspace 里直接放，或通过 skill 上传接口写到 `<workspace>/.pi/skills/`；这个接口独立于只读的文件浏览
+  API。
 
 ### 10.3 启用与禁用
 
@@ -690,17 +725,18 @@ tools_denylist[]
 
 ### 10.4 安全
 
-Skill 是给模型的指令，不是受信任代码；但它可以带脚本，agent 可能执行。公司 skill 必须人工审核后入库。用户 skill 只影响自己的账号和 workspace，风险由用户承担。
+Skill 是给模型的指令，不是受信任代码；但它可以带脚本，agent 可能执行。公司 skill 必须人工审核后入库。用户 skill 只影响自己的账号和
+workspace，风险由用户承担。
 
 ## 11. MCP
 
 ### 11.1 三层
 
-| 层 | 谁配 | 例子 |
-|---|---|---|
-| 公司 | 管理员 | 内部知识库、工单系统、代码搜索；统一密钥 |
-| 用户 | 用户 | 个人 GitHub、个人 Notion |
-| workspace | 用户 | 项目专用的数据库/文档服务 |
+| 层        | 谁配   | 例子                                     |
+|-----------|--------|------------------------------------------|
+| 公司      | 管理员 | 内部知识库、工单系统、代码搜索；统一密钥 |
+| 用户      | 用户   | 个人 GitHub、个人 Notion                 |
+| workspace | 用户   | 项目专用的数据库/文档服务                |
 
 同名条目按 workspace > 用户 > 公司覆盖；高层可以只覆盖 `enabled`/`exposure`，保留低层的连接配置。
 
@@ -708,23 +744,28 @@ Skill 是给模型的指令，不是受信任代码；但它可以带脚本，ag
 
 - 非敏感配置存 `config_json`。
 - 密钥、token、header 值存 `secrets_enc`，用 `master.key` 做 AES-256-GCM 加密。
-- 控制面持有密文；启动 worker 时解密，**经 WSS 下发给 Worker Agent，再经 Agent 转交会话进程的 stdin**；只有 worker 内存里有明文，不写用户目录，也不进 Agent 的日志。
+- 控制面持有密文；启动 worker 时解密，**经 WSS 下发给 Worker Agent，再经 Agent 转交会话进程的 stdin**；只有 worker
+  内存里有明文，不写用户目录，也不进 Agent 的日志。
 - UI 和 API 永远不回显密钥，只显示“已设置/未设置”。
 - 日志和审计不记录密钥、header、完整 URL 查询串。
-- 公司级 MCP 的密钥对该用户的 agent 进程可见（agent 可以读自己的 `/proc` 和环境）。如果这不可接受，需要把公司 MCP 放到独立代理后，agent 只拿短期 token；首版不做，文档明确。
+- 公司级 MCP 的密钥对该用户的 agent 进程可见（agent 可以读自己的 `/proc` 和环境）。如果这不可接受，需要把公司 MCP
+  放到独立代理后，agent 只拿短期 token；首版不做，文档明确。
 
 ### 11.3 传输与策略
 
 - 支持 `stdio` 和 streamable HTTP。
-- 公司级 `stdio` 只允许管理员配置；用户/workspace 的 `stdio` 由用户自己负责，因为它以该用户的 OS 账号在 **worker 服务器**上运行。
-- `stdio` MCP 进程跑在 worker 服务器上，受 §16 的宿主加固约束；它和控制面 Pod 不在同一台机器，因此不能依赖集群网络策略来收口，需要在 worker 服务器本地做限制。
+- 公司级 `stdio` 只允许管理员配置；用户/workspace 的 `stdio` 由用户自己负责，因为它以该用户的 OS 账号在 **worker 服务器**
+  上运行。
+- `stdio` MCP 进程跑在 worker 服务器上，受 §16 的宿主加固约束；它和控制面 Pod 不在同一台机器，因此不能依赖集群网络策略来收口，需要在
+  worker 服务器本地做限制。
 - 全局设置可以禁止用户添加 `stdio`，只允许 HTTP 和公司目录里的条目。
 - 连接超时、工具超时、最大工具数可配。
 - 首版只启用 `exposure=direct`；工具很多时再加载 `tool_search` 并切换 `deferred`，`codemode` 同理放到后续。
 
 ### 11.4 OAuth 的已知限制
 
-pi 的 MCP OAuth 回调默认是 `http://127.0.0.1:<port>/callback`，这个地址在 **worker 服务器**上。用户的浏览器在另一端，回调无法到达；分机后也不能像单机那样让控制面做反向代理，因为控制面已经没有到 worker 本机的入站路径。
+pi 的 MCP OAuth 回调默认是 `http://127.0.0.1:<port>/callback`，这个地址在 **worker 服务器**
+上。用户的浏览器在另一端，回调无法到达；分机后也不能像单机那样让控制面做反向代理，因为控制面已经没有到 worker 本机的入站路径。
 
 首版策略：
 
@@ -772,10 +813,10 @@ pi 的 MCP OAuth 回调默认是 `http://127.0.0.1:<port>/callback`，这个地�
 - 用户消息乐观插入；服务端确认后用真实 ID 替换。
 - 流式文本、思考、工具调用分别渲染。
 - 工具卡片：
-  - `read`/`ls`/`grep`：路径、摘要、可展开结果。
-  - `edit`/`write`：文件路径、diff、行号。
-  - `bash`：命令、退出码、stdout/stderr 摘要，长输出可展开。
-  - MCP：服务器名、工具名、参数摘要、结果摘要。
+    - `read`/`ls`/`grep`：路径、摘要、可展开结果。
+    - `edit`/`write`：文件路径、diff、行号。
+    - `bash`：命令、退出码、stdout/stderr 摘要，长输出可展开。
+    - MCP：服务器名、工具名、参数摘要、结果摘要。
 - 运行中：停止按钮；“发送”默认 follow-up（等当前轮结束），按住/下拉可选“立即插入（steer）”。
 - 失败：显示原因和“重试”；中断：显示“上次运行被中断”。
 - 底部显示本轮 token/费用，点击看会话累计。
@@ -791,11 +832,14 @@ pi 的 MCP OAuth 回调默认是 `http://127.0.0.1:<port>/callback`，这个地�
 
 ### 12.5 前端技术
 
-- **Vue 3 + TypeScript + Vite**。生产用 `vite build` 输出 `web/dist`，由控制面静态服务；开发时 Vite dev server 只做 HMR 和代理，不改变生产架构。
-- 组件统一用 `<script setup lang="ts">` + Composition API；状态先用 `ref`/`reactive` + composables，暂不引入 Pinia，等共享状态复杂后再评估。
+- **Vue 3 + TypeScript + Vite**。生产用 `vite build` 输出 `web/dist`，由控制面静态服务；开发时 Vite dev server 只做 HMR
+  和代理，不改变生产架构。
+- 组件统一用 `<script setup lang="ts">` + Composition API；状态先用 `ref`/`reactive` + composables，暂不引入
+  Pinia，等共享状态复杂后再评估。
 - 路由用 **Vue Router** 的 history 模式；控制面对非 `/api` 路径回退到 `index.html`，`/api` 和 SSE 不走回退。
 - 开发时 Vite 代理 `/api` 到控制面；SSE 也走代理，控制面设置 `Cache-Control: no-cache` 和 `X-Accel-Buffering: no`，避免被缓冲。
-- Markdown 用 `marked` + `DOMPurify`；`v-html` 只渲染 sanitizer 之后的内容，禁止原始 HTML。代码高亮可选 `shiki` 或 `highlight.js`，具体库未锁定。
+- Markdown 用 `marked` + `DOMPurify`；`v-html` 只渲染 sanitizer 之后的内容，禁止原始 HTML。代码高亮可选 `shiki` 或
+  `highlight.js`，具体库未锁定。
 - SSE 用原生 `EventSource`，封装成 `useSessionEvents` composable；组件卸载时关闭连接，断线重连带 `Last-Event-ID`。
 - 样式用 CSS variables/design tokens；组件库不锁定，后续可选 Naive UI 或 Element Plus，不把 UI 库写死进业务组件。
 - 测试用 **Vitest + Vue Test Utils + happy-dom/jsdom**；类型检查用 `vue-tsc --noEmit`；浏览器冒烟可选 Playwright。
@@ -813,47 +857,50 @@ pi 的 MCP OAuth 回调默认是 `http://127.0.0.1:<port>/callback`，这个地�
 
 Fastify 约定：
 
-- 每个路由用 TypeBox schema 声明 `params`/`query`/`body`/`response`，通过 `@fastify/type-provider-typebox` 接入；校验失败由 `setErrorHandler` 统一转成 400。
-- SSE 路由用 `reply.raw` 写响应头并直接写流，绕过 Fastify 的响应序列化；不要对 SSE 启用压缩，设置 `Cache-Control: no-cache` 和 `X-Accel-Buffering: no`。
-- 静态资源用 `@fastify/static` 服务 `web/dist`；Vue Router 的 fallback 用 `setNotFoundHandler`，只对 `GET` 且非 `/api` 路径返回 `index.html`。
+- 每个路由用 TypeBox schema 声明 `params`/`query`/`body`/`response`，通过 `@fastify/type-provider-typebox` 接入；校验失败由
+  `setErrorHandler` 统一转成 400。
+- SSE 路由用 `reply.raw` 写响应头并直接写流，绕过 Fastify 的响应序列化；不要对 SSE 启用压缩，设置 `Cache-Control: no-cache`
+  和 `X-Accel-Buffering: no`。
+- 静态资源用 `@fastify/static` 服务 `web/dist`；Vue Router 的 fallback 用 `setNotFoundHandler`，只对 `GET` 且非 `/api`
+  路径返回 `index.html`。
 - 业务错误用统一的 `AppError` 类型，错误处理器只暴露 `code`/`message`，不把 SQL、堆栈和密钥返回给浏览器。
 - 测试用 `fastify.inject()` 覆盖路由，不需要真的监听端口；SSE 单独用真实连接测试。
 
 ### 13.1 认证
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/auth/login` | 用户名 + 密码；返回用户和 CSRF token |
-| POST | `/api/auth/logout` | 撤销当前会话 |
-| GET | `/api/me` | 当前用户、角色、CSRF、配额摘要 |
-| POST | `/api/me/password` | 修改密码 |
+| 方法 | 路径               | 说明                                 |
+|------|--------------------|--------------------------------------|
+| POST | `/api/auth/login`  | 用户名 + 密码；返回用户和 CSRF token |
+| POST | `/api/auth/logout` | 撤销当前会话                         |
+| GET  | `/api/me`          | 当前用户、角色、CSRF、配额摘要       |
+| POST | `/api/me/password` | 修改密码                             |
 
 ### 13.2 Workspace
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/workspaces` | 当前用户的 workspace |
-| POST | `/api/workspaces` | 创建（名称、模板、默认模型等） |
-| GET | `/api/workspaces/:id` | 详情 |
-| PATCH | `/api/workspaces/:id` | 改名、描述、默认模型、skills/MCP 绑定 |
-| POST | `/api/workspaces/:id/archive` | 归档 |
-| POST | `/api/workspaces/:id/restore` | 恢复 |
-| DELETE | `/api/workspaces/:id` | 移到 trash（二次确认参数） |
+| 方法   | 路径                          | 说明                                  |
+|--------|-------------------------------|---------------------------------------|
+| GET    | `/api/workspaces`             | 当前用户的 workspace                  |
+| POST   | `/api/workspaces`             | 创建（名称、模板、默认模型等）        |
+| GET    | `/api/workspaces/:id`         | 详情                                  |
+| PATCH  | `/api/workspaces/:id`         | 改名、描述、默认模型、skills/MCP 绑定 |
+| POST   | `/api/workspaces/:id/archive` | 归档                                  |
+| POST   | `/api/workspaces/:id/restore` | 恢复                                  |
+| DELETE | `/api/workspaces/:id`         | 移到 trash（二次确认参数）            |
 
 ### 13.3 会话与聊天
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/workspaces/:id/sessions` | 会话列表，支持分页、搜索、归档过滤 |
-| POST | `/api/workspaces/:id/sessions` | 新建会话 |
-| GET | `/api/sessions/:id` | 会话元数据 + 最近消息（`before`/`limit` 分页） |
-| PATCH | `/api/sessions/:id` | 重命名、归档 |
-| DELETE | `/api/sessions/:id` | 删除 |
-| POST | `/api/sessions/:id/messages` | 发送消息；立即返回 `202` 和消息 ID，增量走 SSE |
-| POST | `/api/sessions/:id/abort` | 停止当前运行 |
-| POST | `/api/sessions/:id/compact` | 手动压缩 |
-| PATCH | `/api/sessions/:id/model` | 切换模型/思考级别 |
-| GET | `/api/sessions/:id/events` | SSE 事件流 |
+| 方法   | 路径                           | 说明                                           |
+|--------|--------------------------------|------------------------------------------------|
+| GET    | `/api/workspaces/:id/sessions` | 会话列表，支持分页、搜索、归档过滤             |
+| POST   | `/api/workspaces/:id/sessions` | 新建会话                                       |
+| GET    | `/api/sessions/:id`            | 会话元数据 + 最近消息（`before`/`limit` 分页） |
+| PATCH  | `/api/sessions/:id`            | 重命名、归档                                   |
+| DELETE | `/api/sessions/:id`            | 删除                                           |
+| POST   | `/api/sessions/:id/messages`   | 发送消息；立即返回 `202` 和消息 ID，增量走 SSE |
+| POST   | `/api/sessions/:id/abort`      | 停止当前运行                                   |
+| POST   | `/api/sessions/:id/compact`    | 手动压缩                                       |
+| PATCH  | `/api/sessions/:id/model`      | 切换模型/思考级别                              |
+| GET    | `/api/sessions/:id/events`     | SSE 事件流                                     |
 
 SSE 事件格式：
 
@@ -863,7 +910,8 @@ event: assistant_delta
 data: {"sessionId":"…","seq":42,"kind":"assistant_delta","text":"…"}
 ```
 
-事件类型：`snapshot`、`status`、`assistant_delta`、`thinking_delta`、`tool_start`、`tool_update`、`tool_end`、`usage`、`title`、`queue`、`error`、`done`、`heartbeat`。
+事件类型：`snapshot`、`status`、`assistant_delta`、`thinking_delta`、`tool_start`、`tool_update`、`tool_end`、`usage`、`title`、
+`queue`、`error`、`done`、`heartbeat`。
 
 重连：
 
@@ -875,41 +923,41 @@ data: {"sessionId":"…","seq":42,"kind":"assistant_delta","text":"…"}
 
 ### 13.4 文件
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/sessions/:id/files?path=` | 列目录 |
-| GET | `/api/sessions/:id/files/stat?path=` | 文件信息 |
-| GET | `/api/sessions/:id/files/content?path=` | 文本/图片预览 |
-| GET | `/api/sessions/:id/files/download?path=` | 下载 |
+| 方法 | 路径                                     | 说明          |
+|------|------------------------------------------|---------------|
+| GET  | `/api/sessions/:id/files?path=`          | 列目录        |
+| GET  | `/api/sessions/:id/files/stat?path=`     | 文件信息      |
+| GET  | `/api/sessions/:id/files/content?path=`  | 文本/图片预览 |
+| GET  | `/api/sessions/:id/files/download?path=` | 下载          |
 
 所有路径相对于会话所属 workspace；服务端做规范化、真实路径校验和大小限制。
 
 ### 13.5 Skills 与 MCP
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/skills?workspaceId=` | 三层 skills 及生效状态 |
-| POST | `/api/skills` | 上传/安装用户或 workspace skill |
-| PATCH | `/api/skills/:id` | 启用/禁用 |
-| DELETE | `/api/skills/:id` | 删除用户/workspace skill |
-| GET | `/api/mcp?workspaceId=` | 三层 MCP 及生效状态 |
-| POST | `/api/mcp` | 新增用户/workspace MCP |
-| PATCH | `/api/mcp/:id` | 修改、启停 |
-| DELETE | `/api/mcp/:id` | 删除 |
-| POST | `/api/mcp/:id/test` | 测试连接、返回工具列表 |
+| 方法   | 路径                       | 说明                            |
+|--------|----------------------------|---------------------------------|
+| GET    | `/api/skills?workspaceId=` | 三层 skills 及生效状态          |
+| POST   | `/api/skills`              | 上传/安装用户或 workspace skill |
+| PATCH  | `/api/skills/:id`          | 启用/禁用                       |
+| DELETE | `/api/skills/:id`          | 删除用户/workspace skill        |
+| GET    | `/api/mcp?workspaceId=`    | 三层 MCP 及生效状态             |
+| POST   | `/api/mcp`                 | 新增用户/workspace MCP          |
+| PATCH  | `/api/mcp/:id`             | 修改、启停                      |
+| DELETE | `/api/mcp/:id`             | 删除                            |
+| POST   | `/api/mcp/:id/test`        | 测试连接、返回工具列表          |
 
 ### 13.6 管理
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET/POST | `/api/admin/users` | 列表/创建 |
-| PATCH | `/api/admin/users/:id` | 改名、角色、禁用、重置密码 |
-| GET/PATCH | `/api/admin/users/:id/quota` | 配额 |
-| GET | `/api/admin/usage` | 用量汇总 |
-| GET | `/api/admin/audit` | 审计查询 |
-| GET/POST | `/api/admin/mcp` | 公司 MCP 目录 |
-| GET/POST | `/api/admin/skills` | 公司 skills |
-| GET/PATCH | `/api/admin/settings` | 默认模型、工具策略等 |
+| 方法      | 路径                         | 说明                       |
+|-----------|------------------------------|----------------------------|
+| GET/POST  | `/api/admin/users`           | 列表/创建                  |
+| PATCH     | `/api/admin/users/:id`       | 改名、角色、禁用、重置密码 |
+| GET/PATCH | `/api/admin/users/:id/quota` | 配额                       |
+| GET       | `/api/admin/usage`           | 用量汇总                   |
+| GET       | `/api/admin/audit`           | 审计查询                   |
+| GET/POST  | `/api/admin/mcp`             | 公司 MCP 目录              |
+| GET/POST  | `/api/admin/skills`          | 公司 skills                |
+| GET/PATCH | `/api/admin/settings`        | 默认模型、工具策略等       |
 
 ## 14. 模型接入、用量与配额
 
@@ -946,7 +994,8 @@ input_tokens, output_tokens, cache_read, cache_write, cost_usd, model
 - 发消息前检查：超限返回 `429`，并说明原因。
 - 启动 worker 前检查并发数。
 - 每轮结束写 `usage_events`；达到 80% 在 UI 提示，达到 100% 拒绝新运行。
-- 发消息和启动 worker 的准入在控制面按用户串行化（每用户一个 async lock）；月度用量在事务里 `SELECT ... FOR UPDATE` 锁 `quotas` 行，再写 `usage_events`。
+- 发消息和启动 worker 的准入在控制面按用户串行化（每用户一个 async lock）；月度用量在事务里 `SELECT ... FOR UPDATE` 锁
+  `quotas` 行，再写 `usage_events`。
 - 单控制面节点下不会超并发；将来多节点时再加 `active_runs` 表做跨节点租约，首版不做。
 - 存储配额通过定时扫描 workspace 大小和上传时检查，不是硬实时；超限后提示并阻止新上传。
 
@@ -988,24 +1037,26 @@ input_tokens, output_tokens, cache_read, cache_write, cost_usd, model
 
 控制措施：
 
-| 风险 | 措施 |
-|---|---|
-| 跨用户读文件 | 每用户 Unix 账号 + 目录权限；worker 以用户身份运行 |
-| API 越权 | 每个资源 owner 校验；admin 也不默认读正文 |
-| CSRF | SameSite=Lax + CSRF token + Origin 校验 |
-| XSS | Markdown sanitizer、CSP、禁止原始 HTML、工具输出转义 |
-| 路径穿越 | 规范化 + 真实路径前缀校验 + 拒绝符号链接逃逸 |
-| 命令注入 | worker 启动用 argv，不经 shell；所有用户输入只作为数据 |
-| 密钥泄露 | AEAD 加密存储；API 不回显；日志脱敏；不写用户目录 |
-| 登录暴力破解 | scrypt + 限流 + 锁定 |
-| 资源耗尽 | worker 上限、空闲回收、并发配额、上传大小限制、请求体限制 |
-| 供应链 | 依赖锁定；新依赖评审；不在启动时执行用户上传的代码 |
-| 网络滥用 | 首版不做出口控制；记录为后续策略项 |
+| 风险         | 措施                                                       |
+|--------------|------------------------------------------------------------|
+| 跨用户读文件 | 每用户 Unix 账号 + 目录权限；worker 以用户身份运行         |
+| API 越权     | 每个资源 owner 校验；admin 也不默认读正文                  |
+| CSRF         | SameSite=Lax + CSRF token + Origin 校验                    |
+| XSS          | Markdown sanitizer、CSP、禁止原始 HTML、工具输出转义       |
+| 路径穿越     | 规范化 + 真实路径前缀校验 + 拒绝符号链接逃逸               |
+| 命令注入     | worker 启动用 argv，不经 shell；所有用户输入只作为数据     |
+| 密钥泄露     | AEAD 加密存储；API 不回显；日志脱敏；不写用户目录          |
+| 登录暴力破解 | scrypt + 限流 + 锁定                                       |
+| 资源耗尽     | worker 上限、空闲回收、并发配额、上传大小限制、请求体限制  |
+| 供应链       | 依赖锁定；新依赖评审；不在启动时执行用户上传的代码         |
+| 网络滥用     | 首版不做出口控制；记录为后续策略项                         |
 | 服务端被攻破 | 承认服务端是可信边界；靠主机加固、最小化暴露面、审计和备份 |
 
-HTTP 安全头：`Content-Security-Policy`（禁止 inline script，按需 nonce）、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`、HSTS（在 TLS 终止层）。
+HTTP 安全头：`Content-Security-Policy`（禁止 inline script，按需 nonce）、`X-Content-Type-Options: nosniff`、
+`Referrer-Policy`、`Permissions-Policy`、HSTS（在 TLS 终止层）。
 
-主机加固：`fs.protected_hardlinks=1`、`fs.protected_symlinks=1`、`kernel.yama.ptrace_scope>=1`；`xiaoli-u-*` 账号 `nologin`、不允许 SSH；`xiaoli` 账号只运行服务，不交互登录。
+主机加固：`fs.protected_hardlinks=1`、`fs.protected_symlinks=1`、`kernel.yama.ptrace_scope>=1`；`xiaoli-u-*` 账号 `nologin`
+、不允许 SSH；`xiaoli` 账号只运行服务，不交互登录。
 
 ## 17. 部署与运维
 
@@ -1030,9 +1081,12 @@ Worker 服务器（独立 Linux 主机，不进 K8s）
   /srv/xiaoli/           用户数据（§7）
 ```
 
-**控制面为什么副本数必须是 1**：Worker Manager 持有到 Worker Agent 的长连接和 SSE 环形缓冲，两者都在进程内存里。多副本需要把这两样都放到外部（Redis/Postgres），首版不做，K8s 侧的 `replicas` 固定为 1，滚动发布用 `Recreate` 策略，避免新旧 Pod 同时连 Agent。
+**控制面为什么副本数必须是 1**：Worker Manager 持有到 Worker Agent 的长连接和 SSE
+环形缓冲，两者都在进程内存里。多副本需要把这两样都放到外部（Redis/Postgres），首版不做，K8s 侧的 `replicas` 固定为 1，滚动发布用
+`Recreate` 策略，避免新旧 Pod 同时连 Agent。
 
-**为什么 worker 不放进 K3s**：worker 需要创建 `xiaoli-u-*` 宿主账号、按 UID 切用户、依赖 `fs.protected_*` 这类宿主内核参数。进容器就要开 `hostPID`、`privileged` 或做 uid 映射，反而扩大攻击面。worker 服务器继续用 systemd 管理，镜像化只做应用代码部分。
+**为什么 worker 不放进 K3s**：worker 需要创建 `xiaoli-u-*` 宿主账号、按 UID 切用户、依赖 `fs.protected_*` 这类宿主内核参数。进容器就要开
+`hostPID`、`privileged` 或做 uid 映射，反而扩大攻击面。worker 服务器继续用 systemd 管理，镜像化只做应用代码部分。
 
 MySQL 访问账号不变：
 
@@ -1041,7 +1095,8 @@ MySQL 访问账号不变：
 
 反代：K3s 内置 Traefik 即可，或用集群外 Caddy。它在架构上多了“反代”一环，但职责和原来相同：TLS、请求体上限、SSE 不缓冲、超时。
 
-镜像：控制面和 `web/dist` 打**同一个镜像**，静态资源由控制面用 `@fastify/static` 提供。不单独跑一个前端容器，因为前端没有运行逻辑，分成两个容器只多一个 Service 和一次跨 Pod 调用。
+镜像：控制面和 `web/dist` 打**同一个镜像**，静态资源由控制面用 `@fastify/static` 提供。不单独跑一个前端容器，因为前端没有运行逻辑，分成两个容器只多一个
+Service 和一次跨 Pod 调用。
 
 ### 17.2 初始化
 
@@ -1078,8 +1133,10 @@ K3s 集群：
 ### 17.3 备份
 
 - MySQL：每日逻辑备份 `mysqldump --single-transaction --routines --triggers --events`，或 XtraBackup 物理备份；保留 14 天。
-- 开启 binlog，保留 7–14 天，支持时间点恢复（PITR）。K3s 集群侧另需备份 `Secret`（用 SealedSecrets 或外部保管），它不随 MySQL 备份走。
-- worker 服务器用户目录：每日增量备份（restic/rsync），加密，保留 30 天。这是**唯一的正文副本**，备份目标必须和 worker 服务器不在一台机器上。
+- 开启 binlog，保留 7–14 天，支持时间点恢复（PITR）。K3s 集群侧另需备份 `Secret`（用 SealedSecrets 或外部保管），它不随 MySQL
+  备份走。
+- worker 服务器用户目录：每日增量备份（restic/rsync），加密，保留 30 天。这是**唯一的正文副本**，备份目标必须和 worker
+  服务器不在一台机器上。
 - `master.key` 单独备份；丢了就无法解密 MCP 密钥。
 - 恢复演练每季度一次，至少覆盖“MySQL + worker 用户目录 + master.key”一起恢复。
 - 一致性：MySQL 和文件不是原子快照；用文件系统快照（LVM/ZFS）同时拍，或接受少量不一致并在恢复时以 JSONL 为准。
@@ -1101,11 +1158,13 @@ worker 服务器升级（通常围绕 pi SDK）：
 4. Agent 重连控制面，上报新的 `pi_version`；抽查一个会话恢复。
 5. 失败则代码与 pi 版本回滚到上一份，用户目录未动。
 
-pi SDK 版本要锁定；升级前跑会话恢复、MCP、skills 的回归测试。**控制面和 worker 的 pi 版本允许短暂不一致**，但协议帧格式要兼容：会话进程的事件集合是平台定义的（§8.3），不直接把 pi 的内部事件透给控制面。
+pi SDK 版本要锁定；升级前跑会话恢复、MCP、skills 的回归测试。**控制面和 worker 的 pi 版本允许短暂不一致**
+，但协议帧格式要兼容：会话进程的事件集合是平台定义的（§8.3），不直接把 pi 的内部事件透给控制面。
 
 ### 17.5 监控
 
-- 结构化日志：请求 ID、user_id、session_id、worker_id、耗时、错误码；不记正文和密钥。控制面日志进集群日志系统，Agent 日志留 worker 服务器本地并转发。
+- 结构化日志：请求 ID、user_id、session_id、worker_id、耗时、错误码；不记正文和密钥。控制面日志进集群日志系统，Agent 日志留
+  worker 服务器本地并转发。
 - 指标：活跃 worker、SSE 连接、队列长度、首 token 延迟、轮次耗时、错误率、磁盘、DB 大小。
 - 健康检查：`/healthz` 检查 MySQL `SELECT 1`、连接池；`/readyz` 额外检查至少一个 Worker Agent 在线。
 - 指标：MySQL 连接池使用率、慢查询、锁等待、复制延迟（如果上主从）。
@@ -1113,17 +1172,17 @@ pi SDK 版本要锁定；升级前跑会话恢复、MCP、skills 的回归测试
 
 ### 17.6 网络策略
 
-| 来源 | 目标 | 端口 | 说明 |
-|---|---|---|---|
-| Agent | 控制面 | 443 | 出站 WSS，唯一必需的反向连接 |
-| 控制面 | MySQL | 3306 | TLS |
-| 用户浏览器 | Ingress | 443 | HTTPS + SSE |
-| 用户浏览器 | 外部 MCP | 443 | 由 worker 代发，见下 |
+| 来源       | 目标     | 端口 | 说明                         |
+|------------|----------|------|------------------------------|
+| Agent      | 控制面   | 443  | 出站 WSS，唯一必需的反向连接 |
+| 控制面     | MySQL    | 3306 | TLS                          |
+| 用户浏览器 | Ingress  | 443  | HTTPS + SSE                  |
+| 用户浏览器 | 外部 MCP | 443  | 由 worker 代发，见下         |
 
-worker 服务器**不需要任何入站端口**（sshd 仅供运维，可限制到跳板机）。这一点是刻意换来的：如果让控制面连 Agent，就得在 worker 服务器上开端口并暴露给集群网段，安全边界反而更难画。
+worker 服务器**不需要任何入站端口**（sshd 仅供运维，可限制到跳板机）。这一点是刻意换来的：如果让控制面连 Agent，就得在 worker
+服务器上开端口并暴露给集群网段，安全边界反而更难画。
 
 外部 MCP 和模型请求都由 worker 服务器出站，控制面不代理。因此出口防火墙策略落在 worker 服务器上，控制面 Pod 的内网访问面可以更小。
-
 
 ## 18. 代码结构
 
@@ -1212,8 +1271,10 @@ xiaoli/
 约定：
 
 - 三个包各自 `npm install`，各有自己的 `tsconfig.json`；根 `package.json` 只做脚本转发，不启用 npm workspaces。
-- 控制面和 worker 的代码**不共享模块**。它们之间唯一的契约是 WSS 帧协议（`server/src/worker/protocol.ts` 与 `agent/src/protocol/protocol.ts` 的字段定义），两边各自实现，靠集成测试（§19.2b）保证一致。
-- 部署位置决定代码位置：`server/` 进 K3s 镜像，`agent/` 进 worker 服务器，`web/` 构建产物随控制面镜像分发。一个文件如果两边都需要，说明设计有问题，应该改成经协议传递。
+- 控制面和 worker 的代码**不共享模块**。它们之间唯一的契约是 WSS 帧协议（`server/src/worker/protocol.ts` 与
+  `agent/src/protocol/protocol.ts` 的字段定义），两边各自实现，靠集成测试（§19.2b）保证一致。
+- 部署位置决定代码位置：`server/` 进 K3s 镜像，`agent/` 进 worker 服务器，`web/`
+  构建产物随控制面镜像分发。一个文件如果两边都需要，说明设计有问题，应该改成经协议传递。
 - 开发时用 Vite dev server 代理 `/api` 和 SSE；生产 `vite build` 到 `web/dist`，由控制面静态服务，不额外跑前端 Node 进程。
 - `agent/` 的编码风格与仓库根 AGENTS.md 一致：只能用可擦除的 TypeScript 语法，构建走 `tsc`，不做打包。
 - 不在 app 里复制 pi 的 agent 逻辑；控制面只做编排、权限和 UI，worker 只做 pi 生命周期和协议适配。
@@ -1244,7 +1305,8 @@ xiaoli/
 
 ### 19.2 集成
 
-使用 faux provider 或本地假 OpenAI 服务，不需要真实 key。数据库用独立的 MySQL 测试库/schema，每个测试文件自己建表、清数据，不共享开发库；HTTP 用 `fastify.inject()`。
+使用 faux provider 或本地假 OpenAI 服务，不需要真实 key。数据库用独立的 MySQL 测试库/schema，每个测试文件自己建表、清数据，不共享开发库；HTTP
+用 `fastify.inject()`。
 
 - 迁移从空库跑通：MySQL 测试库、K3s 迁移 Job 两种入口。
 - 登录 → 建 workspace → 建会话 → 发消息 → SSE 收到文本和工具事件。
@@ -1275,7 +1337,8 @@ CI 里创建两个临时系统用户成本高，可以：
 
 - 单元测试校验目录模式、sudoers 规则、runner 参数。
 - 在专用测试机跑脚本：两个用户互相 `cat` 对方目录必须失败；worker 以正确 uid 运行。
-- 本地可用 `docker compose` 的 worker 容器替代专用测试机（容器是 `privileged`，能真实建账号和切用户），见 `docs/local-dev.md`。
+- 本地可用 `docker compose` 的 worker 容器替代专用测试机（容器是 `privileged`，能真实建账号和切用户），见
+  `docs/local-dev.md`。
 - 验收清单里保留人工步骤。
 
 ### 19.4 前端
@@ -1296,39 +1359,40 @@ CI 里创建两个临时系统用户成本高，可以：
 
 按一个工程师估算，可并行的地方可压缩。
 
-| 阶段 | 内容 | 产出 | 时间 |
-|---|---|---|---|
-| M0 | 设计评审、确认开放问题 | 本文档定稿 | 1–2 天 |
-| M1 | 三个包的骨架：server 的配置/迁移/登录/CLI，agent 的 Worker Agent + WSS 协议 + 会话进程，本地 compose 环境，faux 模型跑通聊天 | 能登录，能在一个固定 workspace 里聊天（假模型） | 2 周 |
-| M2 | workspace/session 管理、SSE 重连、文件浏览、会话恢复 | 用户可以建 workspace、开会话、看文件 | 1 周 |
-| M3 | skills 三层、MCP 三层、配置 UI、密钥加密 | 公司/用户/workspace 资源生效 | 1.5 周 |
-| M4 | 管理后台、配额、用量、审计、安全加固 | 可内部试运行 | 1 周 |
-| M5 | K3s 清单与镜像、Worker 服务器部署脚本、Ingress、备份、监控、隔离验收、试点 | 生产可用 | 1.5 周 |
+| 阶段 | 内容                                                                                                                         | 产出                                            | 时间   |
+|------|------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------|--------|
+| M0   | 设计评审、确认开放问题                                                                                                       | 本文档定稿                                      | 1–2 天 |
+| M1   | 三个包的骨架：server 的配置/迁移/登录/CLI，agent 的 Worker Agent + WSS 协议 + 会话进程，本地 compose 环境，faux 模型跑通聊天 | 能登录，能在一个固定 workspace 里聊天（假模型） | 2 周   |
+| M2   | workspace/session 管理、SSE 重连、文件浏览、会话恢复                                                                         | 用户可以建 workspace、开会话、看文件            | 1 周   |
+| M3   | skills 三层、MCP 三层、配置 UI、密钥加密                                                                                     | 公司/用户/workspace 资源生效                    | 1.5 周 |
+| M4   | 管理后台、配额、用量、审计、安全加固                                                                                         | 可内部试运行                                    | 1 周   |
+| M5   | K3s 清单与镜像、Worker 服务器部署脚本、Ingress、备份、监控、隔离验收、试点                                                   | 生产可用                                        | 1.5 周 |
 
-总计约 6.5–8 周（比单机方案多约 1 周，主要是 Worker Agent、WSS 协议和两套部署）。真实模型接入和公司网关联调通常比预估多 3–5 天。
+总计约 6.5–8 周（比单机方案多约 1 周，主要是 Worker Agent、WSS 协议和两套部署）。真实模型接入和公司网关联调通常比预估多 3–5
+天。
 
 ## 21. 风险与开放问题
 
 ### 21.1 风险
 
-| 风险 | 影响 | 缓解 |
-|---|---|---|
-| 系统账号和 sudo 的运维复杂度 | 部署容易出错 | 提供 `doctor` 自检、provision 脚本、最小 sudo 规则、部署文档 |
-| worker 内存开销 | 并发高时 OOM | 全局 worker 上限、空闲回收、单 worker 内存上限、队列 |
-| 同一 workspace 多会话冲突 | 文件互相覆盖 | UI 提示；后续 Git worktree |
-| 远程 MCP OAuth 不可用 | 部分 MCP 接不了 | 首版只支持静态 token；文档明确；后续做 OAuth 代理 |
-| 公司级 MCP 密钥对用户 agent 可见 | 内部横向风险 | 用独立代理/短期 token；或只允许管理员使用敏感 MCP |
-| 密码登录强度 | 账号被盗 | 强密码、限流、锁定、可选 TOTP；尽快接 SSO |
-| 控制面单副本 | 发版或崩溃期间前端短暂不可用 | `Recreate` 策略 + 快速重启；会话进程不受影响；明确 SLA |
-| worker 服务器单点 | 该机上所有会话中断，用户无法开工 | 首版接受；服务器崩溃恢复后按 JSONL 续聊；后续加第二台 worker 和按容量调度 |
-| 控制面与 worker 之间网络抖动 | 事件丢失、状态不一致 | WSS 心跳 + 事件环形缓冲 + `snapshot` 兜底；连续失败标 `interrupted` |
-| 越权调用 Worker Agent | 可操作其他用户目录 | 双向 TLS + join token + 单机白名单；Agent 只执行白名单指令 |
-| 跨机两套版本不一致 | 协议不兼容 | 事件集合由平台定义；控制面与 Agent 各自锁定版本，先发布 Agent 再发布控制面 |
-| MySQL 连接池耗尽或慢查询 | 控制面不可用 | 连接池上限、超时、慢查询日志、健康检查；关键查询加索引 |
-| pi 升级导致会话格式变化 | 恢复失败 | 锁定版本；升级回归；保留旧版本回滚 |
-| server 与 agent 的协议出现分叉 | 两端对不上帧 | 协议字段在两边各自定义，靠集成测试（§19.2b）守；禁止跨包 import |
-| worker 容器依赖 pi SDK 版本与控制面不一致 | 行为差异 | 两边各自 `package.json` 锁版本；发布时核对 `pi_version`（§17.5） |
-| SSE 被反代缓冲 | 看起来“不流式” | 反代配置 `proxy_buffering off`、`X-Accel-Buffering: no`；启动自检 |
+| 风险                                      | 影响                             | 缓解                                                                       |
+|-------------------------------------------|----------------------------------|----------------------------------------------------------------------------|
+| 系统账号和 sudo 的运维复杂度              | 部署容易出错                     | 提供 `doctor` 自检、provision 脚本、最小 sudo 规则、部署文档               |
+| worker 内存开销                           | 并发高时 OOM                     | 全局 worker 上限、空闲回收、单 worker 内存上限、队列                       |
+| 同一 workspace 多会话冲突                 | 文件互相覆盖                     | UI 提示；后续 Git worktree                                                 |
+| 远程 MCP OAuth 不可用                     | 部分 MCP 接不了                  | 首版只支持静态 token；文档明确；后续做 OAuth 代理                          |
+| 公司级 MCP 密钥对用户 agent 可见          | 内部横向风险                     | 用独立代理/短期 token；或只允许管理员使用敏感 MCP                          |
+| 密码登录强度                              | 账号被盗                         | 强密码、限流、锁定、可选 TOTP；尽快接 SSO                                  |
+| 控制面单副本                              | 发版或崩溃期间前端短暂不可用     | `Recreate` 策略 + 快速重启；会话进程不受影响；明确 SLA                     |
+| worker 服务器单点                         | 该机上所有会话中断，用户无法开工 | 首版接受；服务器崩溃恢复后按 JSONL 续聊；后续加第二台 worker 和按容量调度  |
+| 控制面与 worker 之间网络抖动              | 事件丢失、状态不一致             | WSS 心跳 + 事件环形缓冲 + `snapshot` 兜底；连续失败标 `interrupted`        |
+| 越权调用 Worker Agent                     | 可操作其他用户目录               | 双向 TLS + join token + 单机白名单；Agent 只执行白名单指令                 |
+| 跨机两套版本不一致                        | 协议不兼容                       | 事件集合由平台定义；控制面与 Agent 各自锁定版本，先发布 Agent 再发布控制面 |
+| MySQL 连接池耗尽或慢查询                  | 控制面不可用                     | 连接池上限、超时、慢查询日志、健康检查；关键查询加索引                     |
+| pi 升级导致会话格式变化                   | 恢复失败                         | 锁定版本；升级回归；保留旧版本回滚                                         |
+| server 与 agent 的协议出现分叉            | 两端对不上帧                     | 协议字段在两边各自定义，靠集成测试（§19.2b）守；禁止跨包 import            |
+| worker 容器依赖 pi SDK 版本与控制面不一致 | 行为差异                         | 两边各自 `package.json` 锁版本；发布时核对 `pi_version`（§17.5）           |
+| SSE 被反代缓冲                            | 看起来“不流式”                   | 反代配置 `proxy_buffering off`、`X-Accel-Buffering: no`；启动自检          |
 
 ### 21.2 开放问题
 
@@ -1369,4 +1433,7 @@ CI 里创建两个临时系统用户成本高，可以：
 
 ## 23. 一句话总结
 
-控制面（Node + Fastify + MySQL）部署在 K3s，管用户、workspace、会话和权限；worker 部署在独立服务器，经 WSS 由 Worker Agent 调度，每个会话用一个以用户独立 Unix 账号运行的 pi worker；workspace 和会话 JSONL 都在 worker 服务器上，MCP/skills 三层配置由控制面注入；控制面没有任何 root 能力和用户数据，隔离靠 OS 账号而不是 API 检查；先做控制面单副本、worker 单机、私有 workspace、只读文件浏览，再逐步加共享、OAuth、多 worker 和更强沙箱。
+控制面（Node + Fastify + MySQL）部署在 K3s，管用户、workspace、会话和权限；worker 部署在独立服务器，经 WSS 由 Worker Agent
+调度，每个会话用一个以用户独立 Unix 账号运行的 pi worker；workspace 和会话 JSONL 都在 worker 服务器上，MCP/skills
+三层配置由控制面注入；控制面没有任何 root 能力和用户数据，隔离靠 OS 账号而不是 API 检查；先做控制面单副本、worker 单机、私有
+workspace、只读文件浏览，再逐步加共享、OAuth、多 worker 和更强沙箱。

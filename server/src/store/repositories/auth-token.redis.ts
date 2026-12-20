@@ -3,19 +3,19 @@ import type {AppRedis} from '../redis.ts'
 const PREFIX = 'xiaoli:'
 
 export type RefreshTokenRecord = {
-  id: string,
-  userId: string,
-  familyId: string,
-  tokenVersion: number,
-  status: 'active' | 'rotated' | 'revoked',
-  ip: string,
-  userAgent: string | null,
-  createdAt: number
+	id: string,
+	userId: string,
+	familyId: string,
+	tokenVersion: number,
+	status: 'active' | 'rotated' | 'revoked',
+	ip: string,
+	userAgent: string | null,
+	createdAt: number
 }
 
 export type CachedAuthState = {
-  disabled: boolean,
-  tokenVersion: number
+	disabled: boolean,
+	tokenVersion: number
 }
 
 export type RotateResult = 'OK' | 'NOT_FOUND' | 'REVOKED' | 'VERSION_MISMATCH' | 'REUSE_DETECTED'
@@ -59,102 +59,101 @@ data.status = 'rotated'
 redis.call('SET', KEYS[1], cjson.encode(data), 'KEEPTTL')
 redis.call('SET', KEYS[2], ARGV[1], 'EX', ttl)
 return 'OK'
-`;
+`
 
 const USER_AUTH_TTL_SEC = 3600
 
 export class RedisAuthTokenStore {
-  private readonly redis: AppRedis
+	private readonly redis: AppRedis
 
-  constructor(redis: AppRedis) {
-    this.redis = redis
-  }
+	constructor(redis: AppRedis) {
+		this.redis = redis
+	}
 
-  private rtKey(hashHex: string): string {
-    return `${PREFIX}rt:${hashHex}`
-  }
+	async saveRefreshToken(hashHex: string, record: RefreshTokenRecord, ttlSec: number): Promise<void> {
+		await this.redis.set(this.rtKey(hashHex), JSON.stringify(record), 'EX', ttlSec)
+	}
 
-  private familyRevokeKey(familyId: string) {
-    return `${PREFIX}rt_family_revoked:${familyId}`
-  }
+	async getRefreshToken(hashHex: string): Promise<RefreshTokenRecord | null> {
+		const raw = await this.redis.get(this.rtKey(hashHex))
+		if (!raw) {
+			return null
+		}
 
-  private jtiRevokedKey(jti: string): string {
-    return `${PREFIX}jwt_revoked:${jti}`
-  }
+		return JSON.parse(raw) as RefreshTokenRecord
+	}
 
-  private userAuthKey(userId: string): string {
-    return `${PREFIX}user_auth:${userId}`
-  }
+	async rotateRefreshToken(params: {
+		oldHashHex: string,
+		newHashHex: string,
+		familyId: string,
+		expectedTokenVersion: number,
+		newRecord: RefreshTokenRecord,
+		ttlSec: number
+	}) {
+		const result = await this.redis.eval(
+			ROTATE_LUA,
+			3,
+			this.rtKey(params.oldHashHex),
+			this.rtKey(params.newHashHex),
+			this.familyRevokeKey(params.familyId),
+			JSON.stringify(params.newRecord),
+			String(params.ttlSec),
+			String(params.expectedTokenVersion)
+		)
 
-  async saveRefreshToken(hashHex: string, record: RefreshTokenRecord, ttlSec: number): Promise<void> {
-    await this.redis.set(this.rtKey(hashHex), JSON.stringify(record), 'EX', ttlSec)
-  }
+		return String(result) as RotateResult
+	}
 
-  async getRefreshToken(hashHex: string): Promise<RefreshTokenRecord | null> {
-    const raw = await this.redis.get(this.rtKey(hashHex))
-    if (!raw) {
-      return null
-    }
+	async revokeFamily(familyId: string, ttlSec: number): Promise<void> {
+		await this.redis.set(this.familyRevokeKey(familyId), '1', 'EX', ttlSec)
+	}
 
-    return JSON.parse(raw) as RefreshTokenRecord
-  }
+	async revokeAccessJti(jti: string, expEpochSec: number): Promise<void> {
+		const remainSec = expEpochSec - Math.floor(Date.now() / 1000)
+		if (remainSec <= 0) {
+			return
+		}
 
-  async rotateRefreshToken(params: {
-    oldHashHex: string,
-    newHashHex: string,
-    familyId: string,
-    expectedTokenVersion: number,
-    newRecord: RefreshTokenRecord,
-    ttlSec: number
-  }) {
-    const result = await this.redis.eval(
-      ROTATE_LUA,
-      3,
-      this.rtKey(params.oldHashHex),
-      this.rtKey(params.newHashHex),
-      this.familyRevokeKey(params.familyId),
-      JSON.stringify(params.newRecord),
-      String(params.ttlSec),
-      String(params.expectedTokenVersion)
-    )
+		await this.redis.set(this.jtiRevokedKey(jti), '1', 'EX', remainSec)
+	}
 
-    return String(result) as RotateResult
-  }
+	async isAccessJtiRevoked(jti: string): Promise<boolean> {
+		const exits = await this.redis.exists(this.jtiRevokedKey(jti))
+		return exits === 1
+	}
 
+	async getUserAuthState(userId: string): Promise<CachedAuthState | null> {
+		const raw = await this.redis.get(this.userAuthKey(userId))
+		if (!raw) {
+			return null
+		}
 
-  async revokeFamily(familyId: string, ttlSec: number): Promise<void> {
-    await this.redis.set(this.familyRevokeKey(familyId), "1", "EX", ttlSec)
-  }
+		return JSON.parse(raw) as CachedAuthState
+	}
 
-  async revokeAccessJti(jti: string, expEpochSec: number): Promise<void> {
-    const remainSec = expEpochSec - Math.floor(Date.now() / 1000)
-    if (remainSec <= 0) {
-      return
-    }
+	async setUserAuthState(userId: string, state: CachedAuthState): Promise<void> {
+		await this.redis.set(this.userAuthKey(userId), JSON.stringify(state), 'EX', USER_AUTH_TTL_SEC)
+	}
 
-    await this.redis.set(this.jtiRevokedKey(jti), '1', 'EX', remainSec)
-  }
+	async invalidateUserAuthState(userId: string): Promise<void> {
+		await this.redis.del(this.userAuthKey(userId))
+	}
 
-  async isAccessJtiRevoked(jti: string): Promise<boolean> {
-    const exits = await this.redis.exists(this.jtiRevokedKey(jti))
-    return exits === 1
-  }
+	private rtKey(hashHex: string): string {
+		return `${PREFIX}rt:${hashHex}`
+	}
 
-  async getUserAuthState(userId:string): Promise<CachedAuthState | null> {
-    const raw = await this.redis.get(this.userAuthKey(userId))
-    if (!raw) {
-      return null
-    }
+	private familyRevokeKey(familyId: string) {
+		return `${PREFIX}rt_family_revoked:${familyId}`
+	}
 
-    return JSON.parse(raw) as CachedAuthState
-  }
+	private jtiRevokedKey(jti: string): string {
+		return `${PREFIX}jwt_revoked:${jti}`
+	}
 
-  async setUserAuthState(userId: string, state: CachedAuthState): Promise<void> {
-    await this.redis.set(this.userAuthKey(userId), JSON.stringify(state), 'EX', USER_AUTH_TTL_SEC)
-  }
-
-  async invalidateUserAuthState(userId: string): Promise<void> {
-    await this.redis.del(this.userAuthKey(userId))
-  }
+	private userAuthKey(userId: string): string {
+		return `${PREFIX}user_auth:${userId}`
+	}
 
 }

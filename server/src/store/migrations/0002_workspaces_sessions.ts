@@ -1,8 +1,8 @@
-import { sql } from "kysely";
-import type { Kysely } from "kysely";
+import type {Kysely} from 'kysely'
+import {sql} from 'kysely'
 
 export async function up(db: Kysely<unknown>): Promise<void> {
-  await sql`
+	await sql`
     CREATE TABLE workspaces (
       id CHAR(36) NOT NULL,
       user_id CHAR(36) NOT NULL,
@@ -24,9 +24,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_workspaces_user
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 
-  await sql`
+	await sql`
     CREATE TABLE sessions (
       id CHAR(36) NOT NULL,
       user_id CHAR(36) NOT NULL,
@@ -50,9 +50,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_sessions_workspace
         FOREIGN KEY (workspace_id) REFERENCES workspaces (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 
-  await sql`
+	await sql`
     CREATE TABLE message_receipts (
       id CHAR(36) NOT NULL,
       session_id CHAR(36) NOT NULL,
@@ -63,9 +63,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_receipts_session
         FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 
-  await sql`
+	await sql`
     CREATE TABLE worker_sessions (
       session_id CHAR(36) NOT NULL,
       pid INT NOT NULL,
@@ -77,12 +77,12 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       CONSTRAINT fk_worker_sessions_session
         FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `.execute(db);
+  `.execute(db)
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
-  await sql`DROP TABLE IF EXISTS worker_sessions`.execute(db);
-  await sql`DROP TABLE IF EXISTS message_receipts`.execute(db);
-  await sql`DROP TABLE IF EXISTS sessions`.execute(db);
-  await sql`DROP TABLE IF EXISTS workspaces`.execute(db);
+	await sql`DROP TABLE IF EXISTS worker_sessions`.execute(db)
+	await sql`DROP TABLE IF EXISTS message_receipts`.execute(db)
+	await sql`DROP TABLE IF EXISTS sessions`.execute(db)
+	await sql`DROP TABLE IF EXISTS workspaces`.execute(db)
 }

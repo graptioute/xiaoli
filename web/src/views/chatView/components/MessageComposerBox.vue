@@ -74,7 +74,7 @@ defineExpose({ focus })
 
 <template>
 	<div
-		class="mx-auto w-full max-w-3xl rounded-[20px] border border-border/75 bg-muted/45 p-1.5 shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.07),0_2px_12px_-4px_rgba(0,0,0,0.05)]"
+		class="mx-auto w-full max-w-[var(--chat-max-width,56rem)] rounded-[20px] border border-border/75 bg-muted/45 p-1.5 shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.07),0_2px_12px_-4px_rgba(0,0,0,0.05)]"
 	>
 		<div v-if="$slots.header" class="flex items-center justify-between gap-2 px-2 pb-1.5 pt-0.5">
 			<slot name="header"/>

@@ -49,7 +49,7 @@ async function handleSend(): Promise<void> {
 	>
 		<div
 			v-if="sessionStore.activeSession.archivedAt"
-			class="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-[20px] border border-border/75 bg-muted/45 px-4 py-3"
+			class="mx-auto flex max-w-[var(--chat-max-width,56rem)] items-center justify-between gap-3 rounded-[20px] border border-border/75 bg-muted/45 px-4 py-3"
 		>
       <span class="text-xs text-muted-foreground">
         该会话已归档，取消归档后可继续发送消息。

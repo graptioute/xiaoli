@@ -4,6 +4,7 @@ import {AlertCircleIcon, FolderPlusIcon, XIcon,} from '@lucide/vue'
 import type {SseConnectionState} from '@/composables/useSessionEvents.ts'
 import ChatComposer from './ChatComposer.vue'
 import ChatHeader from './ChatHeader.vue'
+import ChatWidthRails from './ChatWidthRails.vue'
 import MessageItem from './MessageItem.vue'
 import NewSessionPanel from './NewSessionPanel.vue'
 import {Alert, AlertDescription} from '@/components/ui/alert'
@@ -120,7 +121,10 @@ function handleViewportWheel(event: WheelEvent): void {
 </script>
 
 <template>
-	<div class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden">
+	<div
+		:style="{ '--chat-max-width': `${uiStore.chatWidth}px` }"
+		class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden"
+	>
 		<template v-if="isNewSessionMode">
 			<div v-if="sessionStore.error" class="px-4 md:px-5 pt-3 shrink-0">
 				<Alert class="pr-10" variant="destructive">
@@ -162,7 +166,8 @@ function handleViewportWheel(event: WheelEvent): void {
 				</Alert>
 			</div>
 
-			<div class="flex-1 min-h-0">
+			<div class="relative flex-1 min-h-0">
+				<ChatWidthRails v-if="sessionStore.activeSession"/>
 				<MessageScrollerProvider
 					:key="`${sessionStore.activeSessionId ?? 'no-session'}:${sessionStore.isActiveSessionLoaded ? 'ready' : 'loading'}`"
 					auto-scroll
@@ -190,7 +195,7 @@ function handleViewportWheel(event: WheelEvent): void {
 							@scroll="handleViewportScroll"
 							@wheel="handleViewportWheel"
 						>
-							<MessageScrollerContent class="mx-auto w-full max-w-3xl gap-6">
+							<MessageScrollerContent class="mx-auto w-full max-w-[var(--chat-max-width,56rem)] gap-6">
 								<div
 									v-if="workspaceStore.loadingWorkspaces || sessionStore.loadingSessions"
 									class="max-w-xl mx-auto mt-16 flex items-center justify-center gap-2 text-sm text-muted-foreground"

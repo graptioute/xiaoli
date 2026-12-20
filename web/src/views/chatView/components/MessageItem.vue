@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import {computed, onUnmounted, ref} from 'vue'
-import {AlertCircleIcon, BrainIcon, CheckCircle2Icon, CheckIcon, CopyIcon, XCircleIcon,} from '@lucide/vue'
+import {AlertCircleIcon, CheckIcon, CopyIcon} from '@lucide/vue'
 import type {ChatMessage} from '@/api/types.ts'
 import MarkdownCodeBlock from '@/components/MarkdownCodeBlock.vue'
 import {Alert, AlertDescription} from '@/components/ui/alert'
@@ -8,28 +8,11 @@ import {Avatar, AvatarFallback} from '@/components/ui/avatar'
 import {Badge} from '@/components/ui/badge'
 import {Bubble, BubbleContent} from '@/components/ui/bubble'
 import {Button} from '@/components/ui/button'
-import {
-	CodeBlock,
-	CodeBlockActions,
-	CodeBlockContent,
-	CodeBlockCopyButton,
-	CodeBlockHeader,
-	CodeBlockTitle,
-} from '@/components/ui/code-block'
 import {Message, MessageAvatar, MessageContent, MessageFooter,} from '@/components/ui/message'
 import {Spinner} from '@/components/ui/spinner'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {
-	Trace,
-	TraceCollapsible,
-	TraceCollapsibleContent,
-	TraceCollapsibleTrigger,
-	TraceDescription,
-	TraceIcon,
-	TraceLine,
-	TraceTitle,
-} from '@/components/ui/trace'
 import {parseMarkdownBlocks} from '@/utils/markdown.ts'
+import AssistantActivityGroup, {type ActivityPart} from './AssistantActivityGroup.vue'
 
 const props = defineProps<{
 	message: ChatMessage
@@ -44,29 +27,57 @@ onUnmounted(() => {
 	}
 })
 
-function isPartStreaming(index: number): boolean {
-	return Boolean(props.message.streaming) && index === (props.message.parts?.length ?? 0) - 1
-}
+type DisplayBlock =
+	| { type: 'activity'; key: string; parts: ActivityPart[]; hasRunningTool: boolean }
+	| { type: 'text'; key: string; text: string }
+	| { type: 'error'; key: string; message: string }
 
-function hasPayload(value: unknown): boolean {
-	return value !== null && value !== undefined && value !== ''
-}
+const displayBlocks = computed<DisplayBlock[]>(() => {
+	const blocks: DisplayBlock[] = []
+	const rawParts = props.message.parts ?? []
 
-function formatJson(value: unknown): string {
-	if (value === null || value === undefined) return ''
-	if (typeof value === 'string') return value
-	try {
-		return JSON.stringify(value, null, 2)
-	} catch {
-		return String(value)
+	for (let i = 0; i < rawParts.length; i++) {
+		const part = rawParts[i]
+		if (!part) continue
+
+		if (part.type === 'thinking' || part.type === 'tool') {
+			const prev = blocks[blocks.length - 1]
+			if (prev && prev.type === 'activity') {
+				prev.parts.push(part)
+				if (part.type === 'tool' && part.status === 'running') {
+					prev.hasRunningTool = true
+				}
+			} else {
+				blocks.push({
+					type: 'activity',
+					key: `activity-${i}`,
+					parts: [part],
+					hasRunningTool: part.type === 'tool' && part.status === 'running',
+				})
+			}
+		} else if (part.type === 'text') {
+			blocks.push({
+				type: 'text',
+				key: `text-${i}`,
+				text: part.text,
+			})
+		} else if (part.type === 'error') {
+			blocks.push({
+				type: 'error',
+				key: `error-${i}`,
+				message: part.message,
+			})
+		}
 	}
-}
 
-function formatToolResult(value: unknown, isError: boolean): string {
-	const formatted = formatJson(value)
-	if (!formatted && isError) return '工具执行失败'
-	return formatted
-}
+	return blocks
+})
+
+const showStreamingTextCursor = computed(() => {
+	if (!props.message.streaming || displayBlocks.value.length === 0) return false
+	const last = displayBlocks.value[displayBlocks.value.length - 1]
+	return last?.type === 'text'
+})
 
 const fullAssistantText = computed(() =>
 	(props.message.parts ?? [])
@@ -87,6 +98,7 @@ function copyAssistantText(): void {
 		}, 1500)
 	})
 }
+
 </script>
 
 <template>
@@ -111,113 +123,48 @@ function copyAssistantText(): void {
 			<MessageContent>
 				<Bubble class="w-full max-w-full" variant="ghost">
 					<BubbleContent class="w-full space-y-2.5">
-						<template v-for="(part, idx) in message.parts ?? []" :key="idx">
-							<Trace v-if="part.type === 'thinking'">
-								<TraceCollapsible :default-open="isPartStreaming(idx)">
-									<TraceCollapsibleTrigger>
-										<TraceLine :status="isPartStreaming(idx) ? 'running' : undefined">
-											<TraceIcon>
-												<BrainIcon/>
-											</TraceIcon>
-											<TraceTitle>{{ isPartStreaming(idx) ? '正在思考…' : '思考过程' }}</TraceTitle>
-										</TraceLine>
-									</TraceCollapsibleTrigger>
-									<TraceCollapsibleContent>
-										<pre class="font-mono text-xs whitespace-pre-wrap break-words">{{ part.text }}</pre>
-									</TraceCollapsibleContent>
-								</TraceCollapsible>
-							</Trace>
+						<template v-for="(block, blockIdx) in displayBlocks" :key="block.key">
+							<AssistantActivityGroup
+								v-if="block.type === 'activity'"
+								:parts="block.parts"
+								:active="block.hasRunningTool || (Boolean(message.streaming) && blockIdx === displayBlocks.length - 1)"
+								:has-following-content="blockIdx < displayBlocks.length - 1"
+							/>
 
-							<Trace v-else-if="part.type === 'tool'">
-								<TraceCollapsible>
-									<TraceCollapsibleTrigger>
-										<TraceLine
-											:status="
-                        part.status === 'running'
-                          ? 'running'
-                          : part.status === 'error'
-                            ? 'error'
-                            : undefined
-                      "
-										>
-											<TraceIcon>
-												<Spinner v-if="part.status === 'running'" class="text-primary"/>
-												<XCircleIcon v-else-if="part.status === 'error'" class="text-destructive"/>
-												<CheckCircle2Icon v-else class="text-emerald-600"/>
-											</TraceIcon>
-											<TraceTitle class="font-mono">{{ part.name }}</TraceTitle>
-											<TraceDescription v-if="part.durationMs !== null">
-												{{ part.durationMs }}ms
-											</TraceDescription>
-										</TraceLine>
-									</TraceCollapsibleTrigger>
-
-									<TraceCollapsibleContent class="space-y-2.5">
-										<CodeBlock v-if="hasPayload(part.args)" size="sm">
-											<CodeBlockHeader>
-												<CodeBlockTitle>参数</CodeBlockTitle>
-												<CodeBlockActions>
-													<CodeBlockCopyButton :value="formatJson(part.args)"/>
-												</CodeBlockActions>
-											</CodeBlockHeader>
-											<CodeBlockContent wrap>{{ formatJson(part.args) }}</CodeBlockContent>
-										</CodeBlock>
-
-										<CodeBlock
-											v-if="hasPayload(part.result) || part.status === 'error'"
-											:variant="part.status === 'error' ? 'destructive' : 'default'"
-											size="sm"
-										>
-											<CodeBlockHeader>
-												<CodeBlockTitle>{{ part.status === 'error' ? '错误' : '结果' }}</CodeBlockTitle>
-												<CodeBlockActions>
-													<CodeBlockCopyButton
-														:value="formatToolResult(part.result, part.status === 'error')"
-													/>
-												</CodeBlockActions>
-											</CodeBlockHeader>
-											<CodeBlockContent wrap>{{
-													formatToolResult(part.result, part.status === 'error')
-												}}
-											</CodeBlockContent>
-										</CodeBlock>
-									</TraceCollapsibleContent>
-								</TraceCollapsible>
-							</Trace>
-
-							<div v-else-if="part.type === 'text'" class="space-y-2">
+							<div v-else-if="block.type === 'text'" class="space-y-2">
 								<template
-									v-for="(block, blockIdx) in parseMarkdownBlocks(part.text)"
-									:key="blockIdx"
+									v-for="(mdBlock, mdIdx) in parseMarkdownBlocks(block.text)"
+									:key="mdIdx"
 								>
 									<div
-										v-if="block.type === 'html'"
+										v-if="mdBlock.type === 'html'"
 										class="md-body"
-										v-html="block.html"
+										v-html="mdBlock.html"
 									/>
 									<MarkdownCodeBlock
 										v-else
-										:code="block.code"
-										:lang="block.lang"
+										:code="mdBlock.code"
+										:lang="mdBlock.lang"
 									/>
 								</template>
 							</div>
 
-							<Alert v-else-if="part.type === 'error'" variant="destructive">
+							<Alert v-else-if="block.type === 'error'" variant="destructive">
 								<AlertCircleIcon/>
-								<AlertDescription>{{ part.message }}</AlertDescription>
+								<AlertDescription>{{ block.message }}</AlertDescription>
 							</Alert>
 						</template>
 
-						<div v-if="message.streaming" class="flex items-center gap-2 pt-0.5">
-              <span
-								v-if="!message.parts || message.parts.length === 0"
-								class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-							>
-                <Spinner class="size-3.5 text-primary"/>
-                <span>正在思考…</span>
-              </span>
-							<span v-else class="streaming-cursor"/>
+						<div
+							v-if="message.streaming && (!message.parts || message.parts.length === 0)"
+							class="flex items-center gap-1.5 pt-0.5 text-[13px] text-muted-foreground"
+						>
+							<Spinner class="size-3.5 text-muted-foreground"/>
+							<span class="shimmer">正在思考…</span>
+						</div>
+
+						<div v-else-if="showStreamingTextCursor" class="pt-0.5">
+							<span class="streaming-cursor"/>
 						</div>
 					</BubbleContent>
 				</Bubble>

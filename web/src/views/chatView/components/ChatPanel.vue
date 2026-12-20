@@ -4,6 +4,7 @@ import {AlertCircleIcon, FolderPlusIcon, XIcon,} from '@lucide/vue'
 import type {SseConnectionState} from '@/composables/useSessionEvents.ts'
 import ChatComposer from './ChatComposer.vue'
 import ChatHeader from './ChatHeader.vue'
+import ChatQuickNav from './ChatQuickNav.vue'
 import ChatWidthRails from './ChatWidthRails.vue'
 import MessageItem from './MessageItem.vue'
 import NewSessionPanel from './NewSessionPanel.vue'
@@ -257,6 +258,8 @@ function handleViewportWheel(event: WheelEvent): void {
 							aria-hidden="true"
 							class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-background via-background/80 to-transparent"
 						/>
+
+						<ChatQuickNav v-if="sessionStore.activeSession && sessionStore.isActiveSessionLoaded"/>
 
 						<MessageScrollerButton class="z-20 rounded-full border shadow-sm data-[direction=end]:bottom-2"/>
 					</MessageScroller>

@@ -832,7 +832,7 @@ watch(
         elapsedSeconds.value = Math.max(1, Math.round((Date.now() - startedAt.value) / 1000))
       }
     }
-  },
+  }
 )
 
 const lastThinkingLength = computed(() => {

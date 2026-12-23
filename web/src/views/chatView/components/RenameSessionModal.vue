@@ -1,20 +1,20 @@
 <script lang="ts" setup>
-import {computed, nextTick, ref, watch} from 'vue'
-import {AlertCircleIcon, PencilIcon} from '@lucide/vue'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Button} from '@/components/ui/button'
+import { computed, nextTick, ref, watch } from 'vue'
+import { AlertCircleIcon, PencilIcon } from '@lucide/vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
-	DialogTitle,
+	DialogTitle
 } from '@/components/ui/dialog'
-import {Field, FieldGroup, FieldLabel} from '@/components/ui/field'
-import {Input} from '@/components/ui/input'
-import {Spinner} from '@/components/ui/spinner'
-import {useSessionStore, useUiStore} from '@/stores'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useSessionStore, useUiStore } from '@/stores'
 
 const sessionStore = useSessionStore()
 const uiStore = useUiStore()
@@ -39,7 +39,7 @@ watch(
 				input?.select()
 			})
 		})
-	},
+	}
 )
 
 watch(title, () => {

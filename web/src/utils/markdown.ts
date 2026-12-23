@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import {Marked, type Token, type TokensList} from 'marked'
+import { Marked, type Token, type TokensList } from 'marked'
 
 export type MarkdownBlock =
 	| { type: 'html'; html: string }
@@ -7,7 +7,7 @@ export type MarkdownBlock =
 
 const marked = new Marked({
 	gfm: true,
-	breaks: true,
+	breaks: true
 })
 
 const MAX_TOKEN_CACHE_SIZE = 500
@@ -35,7 +35,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 function sanitizeHtml(html: string): string {
 	return DOMPurify.sanitize(html, {
-		ADD_ATTR: ['target', 'rel'],
+		ADD_ATTR: ['target', 'rel']
 	})
 }
 
@@ -47,7 +47,7 @@ export function renderMarkdown(source: string): string {
 
 export function parseMarkdownBlocks(
 	source: string,
-	options?: { cacheLast?: boolean },
+	options?: { cacheLast?: boolean }
 ): MarkdownBlock[] {
 	if (!source) return []
 
@@ -65,7 +65,7 @@ export function parseMarkdownBlocks(
 			blocks.push({
 				type: 'code',
 				lang,
-				code: token.text,
+				code: token.text
 			})
 			continue
 		}

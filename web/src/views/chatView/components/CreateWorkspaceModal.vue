@@ -1,22 +1,22 @@
 <script lang="ts" setup>
-import {ref, watch} from 'vue'
-import {AlertCircleIcon, FolderPlusIcon} from '@lucide/vue'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Badge} from '@/components/ui/badge'
-import {Button} from '@/components/ui/button'
+import { ref, watch } from 'vue'
+import { AlertCircleIcon, FolderPlusIcon } from '@lucide/vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
-	DialogTitle,
+	DialogTitle
 } from '@/components/ui/dialog'
-import {Field, FieldGroup, FieldLabel} from '@/components/ui/field'
-import {Input} from '@/components/ui/input'
-import {Spinner} from '@/components/ui/spinner'
-import {Textarea} from '@/components/ui/textarea'
-import {useSessionStore, useUiStore, useWorkspaceStore} from '@/stores'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
+import { useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
 
 const workspaceStore = useWorkspaceStore()
 const sessionStore = useSessionStore()
@@ -36,7 +36,7 @@ watch(
 			submitting.value = false
 			errorMessage.value = null
 		}
-	},
+	}
 )
 
 watch(name, () => {
@@ -64,7 +64,7 @@ async function handleSubmit(): Promise<void> {
 	try {
 		const ws = await workspaceStore.createWorkspace({
 			name: trimmedName,
-			description: description.value.trim() || undefined,
+			description: description.value.trim() || undefined
 		})
 		await sessionStore.selectWorkspace(ws.id)
 		uiStore.closeCreateWorkspace()

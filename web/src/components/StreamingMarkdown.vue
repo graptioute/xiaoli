@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import {computed} from 'vue'
+import { computed } from 'vue'
 import MarkdownCodeBlock from '@/components/MarkdownCodeBlock.vue'
-import {useSmoothStream} from '@/composables/useSmoothStream.ts'
-import {parseMarkdownBlocks} from '@/utils/markdown.ts'
+import { useSmoothStream } from '@/composables/useSmoothStream.ts'
+import { parseMarkdownBlocks } from '@/utils/markdown.ts'
 
 const props = withDefaults(
 	defineProps<{
@@ -10,17 +10,17 @@ const props = withDefaults(
 		streaming?: boolean
 	}>(),
 	{
-		streaming: false,
-	},
+		streaming: false
+	}
 )
 
 const displayedText = useSmoothStream({
 	source: () => props.content,
-	streaming: () => props.streaming,
+	streaming: () => props.streaming
 })
 
 const blocks = computed(() =>
-	parseMarkdownBlocks(displayedText.value, { cacheLast: !props.streaming }),
+	parseMarkdownBlocks(displayedText.value, { cacheLast: !props.streaming })
 )
 </script>
 

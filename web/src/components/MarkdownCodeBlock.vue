@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed} from 'vue'
+import { computed } from 'vue'
 import {
 	CodeBlock,
 	CodeBlockActions,
@@ -9,7 +9,7 @@ import {
 	CodeBlockLine,
 	CodeBlockTitle,
 	CodeBlockToken,
-	useHighlightedCode,
+	useHighlightedCode
 } from '@/components/ui/code-block'
 
 const props = defineProps<{
@@ -20,7 +20,7 @@ const props = defineProps<{
 const language = computed(() => props.lang?.trim() || '')
 const highlightedLines = useHighlightedCode(
 	() => props.code,
-	() => language.value,
+	() => language.value
 )
 </script>
 

@@ -1,12 +1,9 @@
 <script lang="ts" setup>
-import {computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef} from 'vue'
-import {ChevronUpIcon} from '@lucide/vue'
-import {
-	useMessageScroller,
-	useMessageScrollerVisibility,
-} from '@/components/ui/message-scroller'
-import {Spinner} from '@/components/ui/spinner'
-import {useSessionStore, useUiStore} from '@/stores'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { ChevronUpIcon } from '@lucide/vue'
+import { useMessageScroller, useMessageScrollerVisibility } from '@/components/ui/message-scroller'
+import { Spinner } from '@/components/ui/spinner'
+import { useSessionStore, useUiStore } from '@/stores'
 
 type ConversationTurn = {
 	index: number
@@ -29,7 +26,7 @@ const POPOVER_MARGIN_Y = 12
 
 const sessionStore = useSessionStore()
 const uiStore = useUiStore()
-const {scrollToMessage} = useMessageScroller()
+const { scrollToMessage } = useMessageScroller()
 const visibility = useMessageScrollerVisibility()
 
 const rootRef = useTemplateRef<HTMLElement>('root')
@@ -127,7 +124,7 @@ const turns = computed<ConversationTurn[]>(() => {
 				userMessageId: msg.id,
 				userText: singleLine(msg.text ?? '') || '（空消息）',
 				assistantPreview: '',
-				createdAt: msg.createdAt,
+				createdAt: msg.createdAt
 			}
 			continue
 		}
@@ -156,7 +153,7 @@ const navItems = computed<NavItem[]>(() => {
 		return all.map((turn) => ({
 			type: 'turn',
 			key: `turn:${turn.userMessageId}`,
-			turn,
+			turn
 		}))
 	}
 
@@ -181,7 +178,7 @@ const navItems = computed<NavItem[]>(() => {
 				type: 'group',
 				key: `group:${first.userMessageId}:${last.userMessageId}`,
 				title: `第 ${first.index} – ${last.index} 轮对话`,
-				turns: slice,
+				turns: slice
 			})
 		}
 	}
@@ -190,7 +187,7 @@ const navItems = computed<NavItem[]>(() => {
 		items.push({
 			type: 'turn',
 			key: `turn:${turn.userMessageId}`,
-			turn,
+			turn
 		})
 	}
 
@@ -280,7 +277,7 @@ function jumpToTurn(messageId: string): void {
 	scrollToMessage(messageId, {
 		align: 'start',
 		behavior: 'smooth',
-		scrollMargin: 24,
+		scrollMargin: 24
 	})
 }
 

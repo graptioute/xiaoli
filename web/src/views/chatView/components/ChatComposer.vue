@@ -1,9 +1,9 @@
 <script lang="ts" setup>
-import {computed, ref} from 'vue'
-import {ArchiveRestoreIcon, SquareIcon} from '@lucide/vue'
-import {Button} from '@/components/ui/button'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {useSessionStore} from '@/stores'
+import { computed, ref } from 'vue'
+import { ArchiveRestoreIcon, SquareIcon } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useSessionStore } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 import QueuedMessagesCard from './QueuedMessagesCard.vue'
 
@@ -12,15 +12,15 @@ const sessionStore = useSessionStore()
 const draftText = ref('')
 
 const canSend = computed(() =>
-	Boolean(draftText.value.trim() && !sessionStore.sendingMessage),
+	Boolean(draftText.value.trim() && !sessionStore.sendingMessage)
 )
 
 const showStopOnly = computed(
-	() => sessionStore.isActiveSessionBusy && !draftText.value.trim() && !sessionStore.sendingMessage,
+	() => sessionStore.isActiveSessionBusy && !draftText.value.trim() && !sessionStore.sendingMessage
 )
 
 const submitLabel = computed(() =>
-	sessionStore.isActiveSessionBusy ? '加入待发送队列' : '发送消息',
+	sessionStore.isActiveSessionBusy ? '加入待发送队列' : '发送消息'
 )
 
 async function handleSend(): Promise<void> {

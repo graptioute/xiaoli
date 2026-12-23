@@ -6,7 +6,7 @@ import {
 	FolderOpenIcon,
 	SearchIcon,
 	TerminalIcon,
-	WrenchIcon,
+	WrenchIcon
 } from '@lucide/vue'
 import type { AssistantPart, ToolCallPart } from '@/api/types.ts'
 
@@ -76,13 +76,13 @@ const FALLBACK_ARG_FIELDS = [
 	'description',
 	'pattern',
 	'query',
-	'url',
+	'url'
 ] as const
 
 const FALLBACK_ARG_PATTERNS = FALLBACK_ARG_FIELDS.map((key) => ({
 	key,
 	closedRe: new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`),
-	truncatedRe: new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)`),
+	truncatedRe: new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)`)
 }))
 
 function decodeJsonStringFragment(raw: string): string {
@@ -117,7 +117,7 @@ export function asArgsRecord(args: unknown): Record<string, unknown> | null {
 	}
 
 	const extracted: Record<string, unknown> = {}
-	for (const {key, closedRe, truncatedRe} of FALLBACK_ARG_PATTERNS) {
+	for (const { key, closedRe, truncatedRe } of FALLBACK_ARG_PATTERNS) {
 		const closedMatch = closedRe.exec(trimmed)
 		if (closedMatch?.[1] !== undefined) {
 			extracted[key] = decodeJsonStringFragment(closedMatch[1])
@@ -140,7 +140,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '读取',
 				category: 'read',
 				categoryPhrase: '读取文件',
-				runningPhrase: '正在读取文件',
+				runningPhrase: '正在读取文件'
 			}
 		case 'bash':
 		case 'powershell':
@@ -149,7 +149,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '命令',
 				category: 'bash',
 				categoryPhrase: '执行命令',
-				runningPhrase: '正在执行命令',
+				runningPhrase: '正在执行命令'
 			}
 		case 'edit':
 			return {
@@ -157,7 +157,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '编辑',
 				category: 'write',
 				categoryPhrase: '修改文件',
-				runningPhrase: '正在修改文件',
+				runningPhrase: '正在修改文件'
 			}
 		case 'write':
 			return {
@@ -165,7 +165,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '写入',
 				category: 'write',
 				categoryPhrase: '修改文件',
-				runningPhrase: '正在写入文件',
+				runningPhrase: '正在写入文件'
 			}
 		case 'grep':
 			return {
@@ -173,7 +173,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '搜索',
 				category: 'search',
 				categoryPhrase: '搜索代码',
-				runningPhrase: '正在搜索代码',
+				runningPhrase: '正在搜索代码'
 			}
 		case 'find':
 			return {
@@ -181,7 +181,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '查找',
 				category: 'search',
 				categoryPhrase: '搜索代码',
-				runningPhrase: '正在查找文件',
+				runningPhrase: '正在查找文件'
 			}
 		case 'ls':
 			return {
@@ -189,7 +189,7 @@ export function getToolMeta(name: string): ToolMeta {
 				label: '目录',
 				category: 'search',
 				categoryPhrase: '查看目录',
-				runningPhrase: '正在查看目录',
+				runningPhrase: '正在查看目录'
 			}
 		default:
 			return {
@@ -197,51 +197,51 @@ export function getToolMeta(name: string): ToolMeta {
 				label: name,
 				category: 'other',
 				categoryPhrase: '调用工具',
-				runningPhrase: `正在调用 ${name}`,
+				runningPhrase: `正在调用 ${name}`
 			}
 	}
 }
 
 export function extractToolSummary(
 	part: ToolCallPart,
-	parsedArgs?: Record<string, unknown> | null,
+	parsedArgs?: Record<string, unknown> | null
 ): ToolSummary {
 	const lower = part.name.toLowerCase()
 	const rec = parsedArgs !== undefined ? parsedArgs : asArgsRecord(part.args)
 	if (!rec) {
 		if (typeof part.args === 'string') {
 			const cleaned = singleLine(part.args)
-			if (cleaned) return {text: cleaned, isPath: false}
+			if (cleaned) return { text: cleaned, isPath: false }
 		}
-		return {text: '', isPath: false}
+		return { text: '', isPath: false }
 	}
 
 	if (lower === 'read' || lower === 'edit' || lower === 'write') {
 		const p = getStringField(rec, ['path', 'file_path', 'filePath'])
-		return p ? {text: normalizePath(p), isPath: true} : {text: '', isPath: false}
+		return p ? { text: normalizePath(p), isPath: true } : { text: '', isPath: false }
 	}
 
 	if (lower === 'bash' || lower === 'powershell') {
 		const desc = getStringField(rec, ['description'])
-		if (desc) return {text: desc, isPath: false}
+		if (desc) return { text: desc, isPath: false }
 		const cmd = getStringField(rec, ['command', 'cmd'])
-		return cmd ? {text: cmd, isPath: false} : {text: '', isPath: false}
+		return cmd ? { text: cmd, isPath: false } : { text: '', isPath: false }
 	}
 
 	if (lower === 'grep' || lower === 'find') {
 		const pattern = getStringField(rec, ['pattern'])
 		const path = getStringField(rec, ['path'])
 		if (pattern && path) {
-			return {text: `${pattern} in ${normalizePath(path)}`, isPath: false}
+			return { text: `${pattern} in ${normalizePath(path)}`, isPath: false }
 		}
-		if (pattern) return {text: pattern, isPath: false}
-		if (path) return {text: normalizePath(path), isPath: true}
-		return {text: '', isPath: false}
+		if (pattern) return { text: pattern, isPath: false }
+		if (path) return { text: normalizePath(path), isPath: true }
+		return { text: '', isPath: false }
 	}
 
 	if (lower === 'ls') {
 		const p = getStringField(rec, ['path'])
-		return {text: p ? normalizePath(p) : '.', isPath: true}
+		return { text: p ? normalizePath(p) : '.', isPath: true }
 	}
 
 	const preferred = getStringField(rec, [
@@ -251,19 +251,19 @@ export function extractToolSummary(
 		'command',
 		'query',
 		'pattern',
-		'url',
+		'url'
 	])
 	if (preferred) {
-		return {text: preferred, isPath: false}
+		return { text: preferred, isPath: false }
 	}
 
 	for (const val of Object.values(rec)) {
 		if (typeof val === 'string') {
 			const cleaned = singleLine(val)
-			if (cleaned) return {text: cleaned, isPath: false}
+			if (cleaned) return { text: cleaned, isPath: false }
 		}
 	}
-	return {text: '', isPath: false}
+	return { text: '', isPath: false }
 }
 
 export function formatDuration(ms: number): string {
@@ -369,7 +369,7 @@ const SUBCOMMAND_CLIS = new Set([
 	'docker',
 	'kubectl',
 	'cargo',
-	'go',
+	'go'
 ])
 
 export function tokenizeShellCommand(input: string): CommandToken[] {
@@ -385,7 +385,7 @@ export function tokenizeShellCommand(input: string): CommandToken[] {
 		if (/\s/.test(ch)) {
 			let j = i + 1
 			while (j < input.length && /\s/.test(input[j] ?? '')) j += 1
-			tokens.push({text: input.slice(i, j), kind: 'plain'})
+			tokens.push({ text: input.slice(i, j), kind: 'plain' })
 			i = j
 			continue
 		}
@@ -393,14 +393,14 @@ export function tokenizeShellCommand(input: string): CommandToken[] {
 		// Operators / pipes / separators
 		const two = input.slice(i, i + 2)
 		if (two === '&&' || two === '||' || two === '>>') {
-			tokens.push({text: two, kind: 'operator'})
+			tokens.push({ text: two, kind: 'operator' })
 			i += 2
 			expectCommand = true
 			expectSubcommand = false
 			continue
 		}
 		if (ch === '|' || ch === ';' || ch === '>' || ch === '<') {
-			tokens.push({text: ch, kind: 'operator'})
+			tokens.push({ text: ch, kind: 'operator' })
 			i += 1
 			expectCommand = true
 			expectSubcommand = false
@@ -412,7 +412,7 @@ export function tokenizeShellCommand(input: string): CommandToken[] {
 			let j = i + 1
 			while (j < input.length && input[j] !== "'") j += 1
 			if (j < input.length) j += 1
-			tokens.push({text: input.slice(i, j), kind: 'string'})
+			tokens.push({ text: input.slice(i, j), kind: 'string' })
 			i = j
 			expectCommand = false
 			expectSubcommand = false
@@ -433,7 +433,7 @@ export function tokenizeShellCommand(input: string): CommandToken[] {
 				}
 				j += 1
 			}
-			tokens.push({text: input.slice(i, j), kind: 'string'})
+			tokens.push({ text: input.slice(i, j), kind: 'string' })
 			i = j
 			expectCommand = false
 			expectSubcommand = false
@@ -454,22 +454,22 @@ export function tokenizeShellCommand(input: string): CommandToken[] {
 		}
 		const word = input.slice(i, j)
 		if (!word) {
-			tokens.push({text: ch, kind: 'plain'})
+			tokens.push({ text: ch, kind: 'plain' })
 			i += 1
 			continue
 		}
 
 		if (expectCommand) {
-			tokens.push({text: word, kind: 'command'})
+			tokens.push({ text: word, kind: 'command' })
 			expectCommand = false
 			expectSubcommand = SUBCOMMAND_CLIS.has(word)
 		} else if (word.startsWith('-') && word !== '--') {
-			tokens.push({text: word, kind: 'flag'})
+			tokens.push({ text: word, kind: 'flag' })
 		} else if (expectSubcommand) {
-			tokens.push({text: word, kind: 'command'})
+			tokens.push({ text: word, kind: 'command' })
 			expectSubcommand = false
 		} else {
-			tokens.push({text: word, kind: 'plain'})
+			tokens.push({ text: word, kind: 'plain' })
 		}
 
 		i = j
@@ -496,7 +496,7 @@ export function tokenClass(kind: CommandToken['kind']): string {
 export function formatToolHeaderTokens(
 	part: ToolCallPart,
 	parsedArgs: Record<string, unknown> | null,
-	workspaceName?: string | null,
+	workspaceName?: string | null
 ): ToolHeaderTokens {
 	const lower = part.name.toLowerCase()
 	const rec = parsedArgs
@@ -513,7 +513,7 @@ export function formatToolHeaderTokens(
 		const body = rawCmd || cmd || formatJson(part.args) || part.name
 		return {
 			prefix,
-			tokens: tokenizeShellCommand(body),
+			tokens: tokenizeShellCommand(body)
 		}
 	}
 
@@ -524,11 +524,11 @@ export function formatToolHeaderTokens(
 		if (typeof rec.offset === 'number') extras.push(`offset: ${rec.offset}`)
 		if (typeof rec.limit === 'number') extras.push(`limit: ${rec.limit}`)
 		const suffix = extras.length > 0 ? ` (${extras.join(', ')})` : ''
-		const tokens: CommandToken[] = [{text: pathText, kind: 'plain'}]
-		if (suffix) tokens.push({text: suffix, kind: 'operator'})
+		const tokens: CommandToken[] = [{ text: pathText, kind: 'plain' }]
+		if (suffix) tokens.push({ text: suffix, kind: 'operator' })
 		return {
 			prefix: 'read',
-			tokens,
+			tokens
 		}
 	}
 
@@ -537,7 +537,7 @@ export function formatToolHeaderTokens(
 		const pathText = p ? normalizePath(p) : formatJson(part.args)
 		return {
 			prefix: lower,
-			tokens: [{text: pathText, kind: 'plain'}],
+			tokens: [{ text: pathText, kind: 'plain' }]
 		}
 	}
 
@@ -548,29 +548,29 @@ export function formatToolHeaderTokens(
 		const tokens: CommandToken[] = []
 
 		if (pattern) {
-			tokens.push({text: pattern, kind: 'string'})
+			tokens.push({ text: pattern, kind: 'string' })
 		}
 		if (path) {
 			const normalized = normalizePath(path)
-			if (tokens.length > 0) tokens.push({text: ' ', kind: 'plain'})
-			tokens.push({text: 'in ', kind: 'operator'})
-			tokens.push({text: normalized, kind: 'plain'})
+			if (tokens.length > 0) tokens.push({ text: ' ', kind: 'plain' })
+			tokens.push({ text: 'in ', kind: 'operator' })
+			tokens.push({ text: normalized, kind: 'plain' })
 		}
 		if (glob) {
 			const globText = `(${glob})`
-			if (tokens.length > 0) tokens.push({text: ' ', kind: 'plain'})
-			tokens.push({text: globText, kind: 'operator'})
+			if (tokens.length > 0) tokens.push({ text: ' ', kind: 'plain' })
+			tokens.push({ text: globText, kind: 'operator' })
 		}
 		if (tokens.length === 0) {
 			const fallback = formatJson(part.args)
 			return {
 				prefix: lower,
-				tokens: [{text: fallback, kind: 'plain'}],
+				tokens: [{ text: fallback, kind: 'plain' }]
 			}
 		}
 		return {
 			prefix: lower,
-			tokens,
+			tokens
 		}
 	}
 
@@ -579,14 +579,14 @@ export function formatToolHeaderTokens(
 		const pathText = p ? normalizePath(p) : '.'
 		return {
 			prefix: 'ls',
-			tokens: [{text: pathText, kind: 'plain'}],
+			tokens: [{ text: pathText, kind: 'plain' }]
 		}
 	}
 
 	const body = rec ? JSON.stringify(rec, null, 2) : formatJson(part.args)
 	return {
 		prefix: part.name,
-		tokens: [{text: body, kind: 'plain'}],
+		tokens: [{ text: body, kind: 'plain' }]
 	}
 }
 

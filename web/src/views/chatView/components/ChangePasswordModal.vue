@@ -1,21 +1,21 @@
 <script lang="ts" setup>
-import {computed, ref, watch} from 'vue'
-import {AlertCircleIcon} from '@lucide/vue'
-import {ApiError} from '@/api/http.ts'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Button} from '@/components/ui/button'
+import { computed, ref, watch } from 'vue'
+import { AlertCircleIcon } from '@lucide/vue'
+import { ApiError } from '@/api/http.ts'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
-	DialogTitle,
+	DialogTitle
 } from '@/components/ui/dialog'
-import {Field, FieldGroup, FieldLabel} from '@/components/ui/field'
-import {Input} from '@/components/ui/input'
-import {Spinner} from '@/components/ui/spinner'
-import {useAuthStore, useUiStore} from '@/stores'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useAuthStore, useUiStore } from '@/stores'
 
 const authStore = useAuthStore()
 const uiStore = useUiStore()

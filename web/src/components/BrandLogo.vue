@@ -1,13 +1,13 @@
 <script lang="ts" setup>
-import {useId} from 'vue'
+import { useId } from 'vue'
 
 withDefaults(
 	defineProps<{
 		variant?: 'watermark' | 'brand'
 	}>(),
 	{
-		variant: 'watermark',
-	},
+		variant: 'watermark'
+	}
 )
 
 const gradId = useId()

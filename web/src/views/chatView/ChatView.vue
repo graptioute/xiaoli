@@ -1,14 +1,14 @@
 <script lang="ts" setup>
-import {storeToRefs} from 'pinia'
-import {onMounted} from 'vue'
+import { storeToRefs } from 'pinia'
+import { onMounted } from 'vue'
 import ChangePasswordModal from './components/ChangePasswordModal.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import CreateWorkspaceModal from './components/CreateWorkspaceModal.vue'
 import RenameSessionModal from './components/RenameSessionModal.vue'
 import SidebarPanel from './components/SidebarPanel.vue'
-import {SidebarInset, SidebarProvider} from '@/components/ui/sidebar'
-import {useSessionEvents} from '@/composables/useSessionEvents.ts'
-import {useAuthStore, useSessionStore} from '@/stores'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { useSessionEvents } from '@/composables/useSessionEvents.ts'
+import { useAuthStore, useSessionStore } from '@/stores'
 
 const authStore = useAuthStore()
 const sessionStore = useSessionStore()
@@ -25,7 +25,7 @@ const { connectionState, reconnect } = useSessionEvents(activeSessionId, {
 	onQueue: sessionStore.handleQueue,
 	onTitle: sessionStore.handleTitle,
 	onError: sessionStore.handleError,
-	onDone: sessionStore.handleDone,
+	onDone: sessionStore.handleDone
 })
 
 onMounted(async () => {

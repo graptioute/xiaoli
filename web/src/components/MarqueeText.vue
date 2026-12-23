@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import type {HTMLAttributes} from 'vue'
-import {computed, nextTick, onUnmounted, ref, watch} from 'vue'
-import {useResizeObserver} from '@vueuse/core'
-import {cn} from 'cn'
+import type { HTMLAttributes } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { cn } from 'cn'
 
 const props = withDefaults(
 	defineProps<{
@@ -19,8 +19,8 @@ const props = withDefaults(
 		speed: 36,
 		dwellMs: 200,
 		delayMs: 120,
-		leadingInset: true,
-	},
+		leadingInset: true
+	}
 )
 
 const viewportRef = ref<HTMLElement | null>(null)
@@ -82,7 +82,7 @@ watch(
 			reset()
 		}
 	},
-	{ immediate: true },
+	{ immediate: true }
 )
 
 watch(
@@ -94,7 +94,7 @@ watch(
 				scheduleMeasure()
 			})
 		}
-	},
+	}
 )
 
 useResizeObserver(viewportRef, () => {
@@ -119,7 +119,7 @@ onUnmounted(() => {
 const trackStyle = computed(() => ({
 	'--marquee-distance': `-${scrollDistance.value}px`,
 	'--marquee-duration': `${durationSec.value}s`,
-	'--marquee-delay': `${props.delayMs}ms`,
+	'--marquee-delay': `${props.delayMs}ms`
 }))
 </script>
 

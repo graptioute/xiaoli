@@ -1,5 +1,5 @@
-import {defineStore} from 'pinia'
-import {computed, ref} from 'vue'
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import * as sessionsApi from '@/api/sessions.ts'
 import type {
 	AssistantPart,
@@ -7,9 +7,9 @@ import type {
 	MessageBehavior,
 	QueueState,
 	SessionView,
-	SseSnapshotData,
+	SseSnapshotData
 } from '@/api/types.ts'
-import {useWorkspaceStore} from './workspace.ts'
+import { useWorkspaceStore } from './workspace.ts'
 
 const DEFAULT_HISTORY_LIMIT = 10
 
@@ -68,7 +68,7 @@ export const useSessionStore = defineStore('session', () => {
 			role: 'assistant',
 			createdAt: new Date().toISOString(),
 			parts: [],
-			streaming: true,
+			streaming: true
 		}
 		list.push(msg)
 		return msg
@@ -184,7 +184,7 @@ export const useSessionStore = defineStore('session', () => {
 	})
 
 	const activeSession = computed(
-		() => activeSessions.value.find((s) => s.id === activeSessionId.value) ?? null,
+		() => activeSessions.value.find((s) => s.id === activeSessionId.value) ?? null
 	)
 
 	const activeMessages = computed(() => {
@@ -205,15 +205,15 @@ export const useSessionStore = defineStore('session', () => {
 	})
 
 	const activeHasMore = computed(() =>
-		activeSessionId.value ? Boolean(hasMoreBySession.value[activeSessionId.value]) : false,
+		activeSessionId.value ? Boolean(hasMoreBySession.value[activeSessionId.value]) : false
 	)
 
 	const isActiveSessionLoaded = computed(() =>
-		activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false,
+		activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false
 	)
 
 	const loadingOlderMessages = computed(() =>
-		activeSessionId.value ? Boolean(loadingOlderMessagesBySession.value[activeSessionId.value]) : false,
+		activeSessionId.value ? Boolean(loadingOlderMessagesBySession.value[activeSessionId.value]) : false
 	)
 
 	const isActiveSessionBusy = computed(() => {
@@ -222,7 +222,7 @@ export const useSessionStore = defineStore('session', () => {
 	})
 
 	const hasActiveQueue = computed(
-		() => activeQueue.value.steering.length > 0 || activeQueue.value.followUp.length > 0,
+		() => activeQueue.value.steering.length > 0 || activeQueue.value.followUp.length > 0
 	)
 
 	function setUserContext(userId: string): void {
@@ -261,7 +261,7 @@ export const useSessionStore = defineStore('session', () => {
 
 	async function loadSessionMessages(
 		sessionId: string,
-		options?: { force?: boolean },
+		options?: { force?: boolean }
 	): Promise<void> {
 		if (!options?.force && loadedSessions.value[sessionId]) {
 			return
@@ -277,7 +277,7 @@ export const useSessionStore = defineStore('session', () => {
 
 		try {
 			const page = await sessionsApi.getSessionMessages(sessionId, {
-				limit: DEFAULT_HISTORY_LIMIT,
+				limit: DEFAULT_HISTORY_LIMIT
 			})
 			if (loadTokenBySession.get(sessionId) !== token) {
 				return
@@ -321,12 +321,12 @@ export const useSessionStore = defineStore('session', () => {
 
 		loadingOlderMessagesBySession.value = {
 			...loadingOlderMessagesBySession.value,
-			[sid]: true,
+			[sid]: true
 		}
 		try {
 			const page = await sessionsApi.getSessionMessages(sid, {
 				limit: DEFAULT_HISTORY_LIMIT,
-				before,
+				before
 			})
 			if (!loadedSessions.value[sid]) {
 				return false
@@ -348,7 +348,7 @@ export const useSessionStore = defineStore('session', () => {
 		} finally {
 			loadingOlderMessagesBySession.value = {
 				...loadingOlderMessagesBySession.value,
-				[sid]: false,
+				[sid]: false
 			}
 		}
 	}
@@ -356,18 +356,18 @@ export const useSessionStore = defineStore('session', () => {
 	async function loadSessionsForWorkspace(workspaceId: string): Promise<SessionView[]> {
 		loadingSessionsByWorkspace.value = {
 			...loadingSessionsByWorkspace.value,
-			[workspaceId]: true,
+			[workspaceId]: true
 		}
 		try {
 			const sessions = await sessionsApi.listSessions(workspaceId, {
-				archived: showArchived.value ? 'include' : 'exclude',
+				archived: showArchived.value ? 'include' : 'exclude'
 			})
 			sessionsByWorkspace.value[workspaceId] = sessions
 			return sessions
 		} finally {
 			loadingSessionsByWorkspace.value = {
 				...loadingSessionsByWorkspace.value,
-				[workspaceId]: false,
+				[workspaceId]: false
 			}
 		}
 	}
@@ -425,7 +425,7 @@ export const useSessionStore = defineStore('session', () => {
 		error.value = null
 		try {
 			const updated = await sessionsApi.updateSession(sessionId, {
-				pinned: !current.pinnedAt,
+				pinned: !current.pinnedAt
 			})
 			updateSessionInList(sessionId, () => updated)
 		} catch (err) {
@@ -493,7 +493,7 @@ export const useSessionStore = defineStore('session', () => {
 
 				const stillExists = list.some((w) => w.id === workspaceStore.activeWorkspaceId)
 				const firstWithSessions = list.find(
-					(w) => (sessionsByWorkspace.value[w.id]?.length ?? 0) > 0,
+					(w) => (sessionsByWorkspace.value[w.id]?.length ?? 0) > 0
 				)
 				const targetWsId = stillExists
 					? workspaceStore.activeWorkspaceId!
@@ -582,7 +582,7 @@ export const useSessionStore = defineStore('session', () => {
 
 	async function createSessionAndSend(
 		text: string,
-		workspaceId?: string,
+		workspaceId?: string
 	): Promise<SessionView | null> {
 		const trimmed = text.trim()
 		const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
@@ -615,7 +615,7 @@ export const useSessionStore = defineStore('session', () => {
 		const item: QueuedMessageItem = {
 			id: createId(),
 			text: trimmed,
-			createdAt: new Date().toISOString(),
+			createdAt: new Date().toISOString()
 		}
 		const prev = pendingQueueBySession.value[sid] ?? []
 		pendingQueueBySession.value[sid] = [...prev, item]
@@ -630,7 +630,7 @@ export const useSessionStore = defineStore('session', () => {
 		const prev = pendingQueueBySession.value[sid]
 		if (!prev) return
 		pendingQueueBySession.value[sid] = prev.map((item) =>
-			item.id === itemId ? { ...item, text: trimmed } : item,
+			item.id === itemId ? { ...item, text: trimmed } : item
 		)
 	}
 
@@ -662,7 +662,7 @@ export const useSessionStore = defineStore('session', () => {
 	async function sendMessage(
 		text: string,
 		behavior: MessageBehavior = 'new',
-		sessionId?: string,
+		sessionId?: string
 	): Promise<void> {
 		const session = sessionId ? findSessionById(sessionId) : activeSession.value
 		const trimmed = text.trim()
@@ -679,20 +679,20 @@ export const useSessionStore = defineStore('session', () => {
 			role: 'user',
 			createdAt: new Date().toISOString(),
 			text: trimmed,
-			behavior,
+			behavior
 		})
 
 		updateSessionInList(session.id, (s) => ({
 			...s,
 			status: s.status === 'running' ? 'running' : 'starting',
-			lastError: null,
+			lastError: null
 		}))
 
 		try {
 			await sessionsApi.sendMessage(session.id, {
 				text: trimmed,
 				behavior,
-				clientMessageId: createId(),
+				clientMessageId: createId()
 			})
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : '发送消息失败'
@@ -703,7 +703,7 @@ export const useSessionStore = defineStore('session', () => {
 			updateSessionInList(session.id, (s) => ({
 				...s,
 				status: 'failed',
-				lastError: msg,
+				lastError: msg
 			}))
 			throw err
 		} finally {
@@ -729,7 +729,7 @@ export const useSessionStore = defineStore('session', () => {
 			...s,
 			status: data.status,
 			model: data.model,
-			thinking: data.thinking,
+			thinking: data.thinking
 		}))
 		const prevSeq = lastSeqBySession.get(data.sessionId) ?? 0
 		if (data.latestSeq < prevSeq) {
@@ -751,7 +751,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 		updateSessionInList(data.sessionId, (s) => ({
 			...s,
-			status: data.state,
+			status: data.state
 		}))
 		if (data.state === 'idle' || data.state === 'interrupted' || data.state === 'failed') {
 			flushPendingDelta()
@@ -776,7 +776,7 @@ export const useSessionStore = defineStore('session', () => {
 	function handleToolStart(
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string; args: unknown },
+		payload: { call_id: string; name: string; args: unknown }
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
 		flushPendingDelta()
@@ -789,14 +789,14 @@ export const useSessionStore = defineStore('session', () => {
 			args: payload.args,
 			status: 'running',
 			durationMs: null,
-			result: null,
+			result: null
 		})
 	}
 
 	function handleToolUpdate(
 		sessionId: string,
 		seq: number,
-		_payload: { call_id: string; name: string },
+		_payload: { call_id: string; name: string }
 	): void {
 		acceptSeq(sessionId, seq)
 	}
@@ -810,7 +810,7 @@ export const useSessionStore = defineStore('session', () => {
 			is_error: boolean
 			duration_ms: number | null
 			result: unknown
-		},
+		}
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
 		flushPendingDelta()
@@ -820,7 +820,7 @@ export const useSessionStore = defineStore('session', () => {
 			.reverse()
 			.find(
 				(p): p is Extract<AssistantPart, { type: 'tool' }> =>
-					p.type === 'tool' && p.callId === payload.call_id,
+					p.type === 'tool' && p.callId === payload.call_id
 			)
 
 		if (target) {
@@ -835,7 +835,7 @@ export const useSessionStore = defineStore('session', () => {
 				args: null,
 				status: payload.is_error ? 'error' : 'done',
 				durationMs: payload.duration_ms,
-				result: payload.result,
+				result: payload.result
 			})
 		}
 	}
@@ -843,12 +843,12 @@ export const useSessionStore = defineStore('session', () => {
 	function handleQueue(
 		sessionId: string,
 		seq: number,
-		payload: { steering: string[]; follow_up: string[] },
+		payload: { steering: string[]; follow_up: string[] }
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
 		queueStateBySession.value[sessionId] = {
 			steering: payload.steering,
-			followUp: payload.follow_up,
+			followUp: payload.follow_up
 		}
 	}
 
@@ -862,7 +862,7 @@ export const useSessionStore = defineStore('session', () => {
 	function handleError(
 		sessionId: string,
 		seq: number,
-		payload: { message: string; retryable?: boolean },
+		payload: { message: string; retryable?: boolean }
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
 		flushPendingDelta()
@@ -872,7 +872,7 @@ export const useSessionStore = defineStore('session', () => {
 		updateSessionInList(sessionId, (s) => ({
 			...s,
 			status: 'failed',
-			lastError: payload.message,
+			lastError: payload.message
 		}))
 	}
 
@@ -890,7 +890,7 @@ export const useSessionStore = defineStore('session', () => {
 		queueStateBySession.value[sessionId] = { steering: [], followUp: [] }
 		updateSessionInList(sessionId, (s) => ({
 			...s,
-			status: 'idle',
+			status: 'idle'
 		}))
 
 		if (!payload.aborted) {
@@ -961,6 +961,6 @@ export const useSessionStore = defineStore('session', () => {
 		handleQueue,
 		handleTitle,
 		handleError,
-		handleDone,
+		handleDone
 	}
 })

@@ -1,17 +1,17 @@
 <script lang="ts" setup>
-import {computed, nextTick, ref} from 'vue'
-import {ArrowRightIcon, PlusIcon} from '@lucide/vue'
-import {Button} from '@/components/ui/button'
+import { computed, nextTick, ref } from 'vue'
+import { ArrowRightIcon, PlusIcon } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLabel,
-	DropdownMenuTrigger,
+	DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
-import {Spinner} from '@/components/ui/spinner'
-import {Textarea} from '@/components/ui/textarea'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
+import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 const draft = defineModel<string>({ default: '' })
 
@@ -30,8 +30,8 @@ const props = withDefaults(
 		submitting: false,
 		canSubmit: undefined,
 		submitLabel: '发送消息',
-		hideSubmit: false,
-	},
+		hideSubmit: false
+	}
 )
 
 const emit = defineEmits<{
@@ -43,7 +43,7 @@ const formRef = ref<HTMLFormElement | null>(null)
 const effectiveCanSubmit = computed(() =>
 	props.canSubmit !== undefined
 		? props.canSubmit
-		: Boolean(draft.value.trim() && !props.submitting),
+		: Boolean(draft.value.trim() && !props.submitting)
 )
 
 function focus(): void {

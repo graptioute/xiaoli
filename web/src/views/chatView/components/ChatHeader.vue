@@ -1,12 +1,12 @@
 <script lang="ts" setup>
-import {ArchiveIcon, FolderIcon, WifiOffIcon} from '@lucide/vue'
-import type {SseConnectionState} from '@/composables/useSessionEvents.ts'
-import {Button} from '@/components/ui/button'
-import {Separator} from '@/components/ui/separator'
-import {SidebarTrigger} from '@/components/ui/sidebar'
-import {Spinner} from '@/components/ui/spinner'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {useSessionStore, useWorkspaceStore} from '@/stores'
+import { ArchiveIcon, FolderIcon, WifiOffIcon } from '@lucide/vue'
+import type { SseConnectionState } from '@/composables/useSessionEvents.ts'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useSessionStore, useWorkspaceStore } from '@/stores'
 
 defineProps<{
 	connectionState: SseConnectionState

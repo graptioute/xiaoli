@@ -1,8 +1,8 @@
-import {defineStore} from 'pinia'
-import {computed, ref} from 'vue'
-import type {CreateWorkspaceInput} from '@/api/workspaces.ts'
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type { CreateWorkspaceInput } from '@/api/workspaces.ts'
 import * as workspacesApi from '@/api/workspaces.ts'
-import type {WorkspaceView} from '@/api/types.ts'
+import type { WorkspaceView } from '@/api/types.ts'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
 	const workspaces = ref<WorkspaceView[]>([])
@@ -10,7 +10,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 	const loadingWorkspaces = ref(false)
 
 	const activeWorkspace = computed(
-		() => workspaces.value.find((w) => w.id === activeWorkspaceId.value) ?? null,
+		() => workspaces.value.find((w) => w.id === activeWorkspaceId.value) ?? null
 	)
 
 	function setActiveWorkspace(workspaceId: string | null): void {
@@ -52,6 +52,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 		setActiveWorkspace,
 		loadWorkspaces,
 		createWorkspace,
-		reset,
+		reset
 	}
 })

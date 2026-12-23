@@ -1,4 +1,4 @@
-import {extend, type RequestOptionsInit, type ResponseError} from 'umi-request'
+import { extend, type RequestOptionsInit, type ResponseError } from 'umi-request'
 
 export class ApiError extends Error {
 	readonly status: number
@@ -46,7 +46,7 @@ export function refreshSession(): Promise<boolean> {
 	// 使用原生 fetch，避免与 umi-request 拦截器形成递归死锁
 	refreshPromise = fetch('/api/auth/refresh', {
 		method: 'POST',
-		credentials: 'include',
+		credentials: 'include'
 	})
 		.then((res) => {
 			lastRefreshUnauthorized = res.status === 401
@@ -77,7 +77,7 @@ function toApiError(error: unknown): ApiError {
 			status,
 			body.error.code ?? `http_${status || 'error'}`,
 			body.error.message ?? resErr?.response?.statusText ?? '请求失败',
-			body.error.details,
+			body.error.details
 		)
 	}
 
@@ -85,25 +85,25 @@ function toApiError(error: unknown): ApiError {
 		return new ApiError(
 			status,
 			`http_${status}`,
-			resErr?.response?.statusText || resErr?.message || '请求失败',
+			resErr?.response?.statusText || resErr?.message || '请求失败'
 		)
 	}
 
 	return new ApiError(
 		0,
 		'network_error',
-		error instanceof Error ? error.message : '网络异常，请检查连接',
+		error instanceof Error ? error.message : '网络异常，请检查连接'
 	)
 }
 
 const umiClient = extend({
 	credentials: 'include',
 	headers: {
-		Accept: 'application/json',
+		Accept: 'application/json'
 	},
 	errorHandler: (error: ResponseError) => {
 		throw toApiError(error)
-	},
+	}
 })
 
 umiClient.interceptors.request.use((url, options) => {
@@ -111,15 +111,15 @@ umiClient.interceptors.request.use((url, options) => {
 		url,
 		options: {
 			...options,
-			credentials: 'include',
-		},
+			credentials: 'include'
+		}
 	}
 })
 
 const NO_REFRESH_PATHS = new Set([
 	'/api/auth/login',
 	'/api/auth/refresh',
-	'/api/auth/logout',
+	'/api/auth/logout'
 ])
 
 export type ApiRequestOptions = RequestOptionsInit & {

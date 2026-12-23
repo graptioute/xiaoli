@@ -147,11 +147,13 @@
 	word-break: break-word;
 }
 
-.md-body > *:first-child {
+.md-body:not(.md-block) > *:first-child,
+.md-block:first-child > *:first-child {
 	margin-top: 0;
 }
 
-.md-body > *:last-child {
+.md-body:not(.md-block) > *:last-child,
+.md-block:last-child > *:last-child {
 	margin-bottom: 0;
 }
 

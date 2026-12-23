@@ -178,7 +178,7 @@ function handleViewportWheel(event: WheelEvent): void {
 						<div
 							v-if="sessionStore.activeSession"
 							aria-hidden="true"
-							class="pointer-events-none absolute inset-x-0 top-0 z-10 h-10 bg-gradient-to-b from-background via-background/80 to-transparent"
+							class="pointer-events-none absolute inset-x-0 top-0 z-10 h-10 bg-linear-to-b from-background via-background/80 to-transparent"
 						/>
 
 						<div
@@ -196,7 +196,7 @@ function handleViewportWheel(event: WheelEvent): void {
 							@scroll="handleViewportScroll"
 							@wheel="handleViewportWheel"
 						>
-							<MessageScrollerContent class="mx-auto w-full max-w-[var(--chat-max-width,56rem)] gap-6">
+							<MessageScrollerContent class="mx-auto w-full max-w-(--chat-max-width,56rem) gap-6">
 								<div
 									v-if="workspaceStore.loadingWorkspaces || sessionStore.loadingSessions"
 									class="max-w-xl mx-auto mt-16 flex items-center justify-center gap-2 text-sm text-muted-foreground"
@@ -256,7 +256,7 @@ function handleViewportWheel(event: WheelEvent): void {
 						<div
 							v-if="sessionStore.activeSession"
 							aria-hidden="true"
-							class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-background via-background/80 to-transparent"
+							class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-linear-to-t from-background via-background/80 to-transparent"
 						/>
 
 						<ChatQuickNav v-if="sessionStore.activeSession && sessionStore.isActiveSessionLoaded"/>

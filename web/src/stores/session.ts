@@ -1,5 +1,5 @@
-import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import {defineStore} from 'pinia'
+import {computed, ref} from 'vue'
 import * as sessionsApi from '@/api/sessions.ts'
 import type {
 	AssistantPart,
@@ -9,7 +9,7 @@ import type {
 	SessionView,
 	SseSnapshotData
 } from '@/api/types.ts'
-import { useWorkspaceStore } from './workspace.ts'
+import {useWorkspaceStore} from './workspace.ts'
 
 const DEFAULT_HISTORY_LIMIT = 10
 
@@ -288,8 +288,7 @@ export const useSessionStore = defineStore('session', () => {
 			const tail = existing[existing.length - 1]
 			if (tail && tail.role === 'assistant' && tail.streaming) {
 				const seenIds = new Set(page.messages.map((m) => m.id))
-				const nextList = seenIds.has(tail.id) ? [...page.messages] : [...page.messages, tail]
-				messagesBySession.value[sessionId] = nextList
+				messagesBySession.value[sessionId] = seenIds.has(tail.id) ? [...page.messages] : [...page.messages, tail]
 			} else {
 				messagesBySession.value[sessionId] = page.messages
 			}

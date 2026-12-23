@@ -88,7 +88,7 @@ async function handleSubmit(): Promise<void> {
 
 <template>
 	<Dialog :open="isOpen" @update:open="handleOpenChange">
-		<DialogContent class="gap-0 overflow-hidden p-0 sm:max-w-[440px]">
+		<DialogContent class="gap-0 overflow-hidden p-0 sm:max-w-110">
 			<DialogHeader class="border-b px-6 pt-5 pb-4 pr-12 text-left">
 				<div class="flex items-center gap-3.5">
 					<div

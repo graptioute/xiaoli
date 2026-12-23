@@ -32,7 +32,7 @@ export const useSessionStore = defineStore('session', () => {
 	const sessionsByWorkspace = ref<Record<string, SessionView[]>>({})
 	const activeSessionId = ref<string | null>(null)
 	const messagesBySession = ref<Record<string, ChatMessage[]>>({})
-	const lastSeqBySession = ref<Record<string, number>>({})
+	const lastSeqBySession = new Map<string, number>()
 	const queueStateBySession = ref<Record<string, QueueState>>({})
 	const pendingQueueBySession = ref<Record<string, QueuedMessageItem[]>>({})
 	const hasMoreBySession = ref<Record<string, boolean>>({})
@@ -89,12 +89,83 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	type PendingDelta = {
+		sessionId: string
+		kind: 'thinking' | 'text'
+		text: string
+	}
+	let pendingDelta: PendingDelta | null = null
+	let deltaFlushRaf: number | null = null
+
+	function cancelDeltaFlush(): void {
+		if (deltaFlushRaf !== null && typeof window !== 'undefined') {
+			window.cancelAnimationFrame(deltaFlushRaf)
+		}
+		deltaFlushRaf = null
+	}
+
+	function appendDeltaToStore(sessionId: string, kind: 'thinking' | 'text', text: string): void {
+		const msg = findOrCreateStreamingAssistant(sessionId)
+		const parts = msg.parts!
+		const tail = parts[parts.length - 1]
+		if (tail && tail.type === kind) {
+			tail.text += text
+		} else {
+			parts.push({ type: kind, text })
+		}
+	}
+
+	function flushPendingDelta(): void {
+		cancelDeltaFlush()
+		const delta = pendingDelta
+		if (!delta) return
+		pendingDelta = null
+		appendDeltaToStore(delta.sessionId, delta.kind, delta.text)
+	}
+
+	function scheduleDeltaFlush(): void {
+		if (deltaFlushRaf !== null) return
+		if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+			flushPendingDelta()
+			return
+		}
+		deltaFlushRaf = window.requestAnimationFrame(() => {
+			deltaFlushRaf = null
+			flushPendingDelta()
+		})
+	}
+
+	function queueDelta(sessionId: string, kind: 'thinking' | 'text', text: string): void {
+		if (!text) return
+		if (pendingDelta && (pendingDelta.sessionId !== sessionId || pendingDelta.kind !== kind)) {
+			flushPendingDelta()
+		}
+		// Apply the first chunk of a new part synchronously so UI responds with 0ms latency.
+		const list = messagesBySession.value[sessionId]
+		const last = list?.[list.length - 1]
+		const tail =
+			last && last.role === 'assistant' && last.streaming
+				? last.parts?.[last.parts.length - 1]
+				: undefined
+		if (!tail || tail.type !== kind) {
+			flushPendingDelta()
+			appendDeltaToStore(sessionId, kind, text)
+			return
+		}
+		if (pendingDelta) {
+			pendingDelta.text += text
+		} else {
+			pendingDelta = { sessionId, kind, text }
+		}
+		scheduleDeltaFlush()
+	}
+
 	function acceptSeq(sessionId: string, seq: number): boolean {
-		const prev = lastSeqBySession.value[sessionId] ?? 0
+		const prev = lastSeqBySession.get(sessionId) ?? 0
 		if (seq <= prev) {
 			return false
 		}
-		lastSeqBySession.value[sessionId] = seq
+		lastSeqBySession.set(sessionId, seq)
 		return true
 	}
 
@@ -171,8 +242,10 @@ export const useSessionStore = defineStore('session', () => {
 		loadingSessions.value = false
 		loadingSessionsByWorkspace.value = {}
 		showArchived.value = false
+		cancelDeltaFlush()
+		pendingDelta = null
 		messagesBySession.value = {}
-		lastSeqBySession.value = {}
+		lastSeqBySession.clear()
 		queueStateBySession.value = {}
 		pendingQueueBySession.value = {}
 		hasMoreBySession.value = {}
@@ -210,6 +283,7 @@ export const useSessionStore = defineStore('session', () => {
 				return
 			}
 
+			flushPendingDelta()
 			const existing = messagesBySession.value[sessionId] ?? []
 			const tail = existing[existing.length - 1]
 			if (tail && tail.role === 'assistant' && tail.streaming) {
@@ -597,6 +671,7 @@ export const useSessionStore = defineStore('session', () => {
 		error.value = null
 		sendingMessage.value = true
 
+		flushPendingDelta()
 		const list = messagesBySession.value[session.id] ?? []
 		messagesBySession.value[session.id] = list
 		list.push({
@@ -656,15 +731,16 @@ export const useSessionStore = defineStore('session', () => {
 			model: data.model,
 			thinking: data.thinking,
 		}))
-		const prevSeq = lastSeqBySession.value[data.sessionId] ?? 0
+		const prevSeq = lastSeqBySession.get(data.sessionId) ?? 0
 		if (data.latestSeq < prevSeq) {
-			lastSeqBySession.value[data.sessionId] = data.latestSeq
+			lastSeqBySession.set(data.sessionId, data.latestSeq)
 		}
 		if (
 			loadedSessions.value[data.sessionId] &&
 			data.latestSeq > prevSeq &&
 			data.status !== 'running'
 		) {
+			flushPendingDelta()
 			void loadSessionMessages(data.sessionId, { force: true })
 		}
 	}
@@ -678,6 +754,7 @@ export const useSessionStore = defineStore('session', () => {
 			status: data.state,
 		}))
 		if (data.state === 'idle' || data.state === 'interrupted' || data.state === 'failed') {
+			flushPendingDelta()
 			const list = messagesBySession.value[data.sessionId]
 			const last = list?.[list.length - 1]
 			if (last && last.role === 'assistant' && last.streaming) {
@@ -688,26 +765,12 @@ export const useSessionStore = defineStore('session', () => {
 
 	function handleAssistantDelta(sessionId: string, seq: number, text: string): void {
 		if (!acceptSeq(sessionId, seq)) return
-		const msg = findOrCreateStreamingAssistant(sessionId)
-		const parts = msg.parts!
-		const tail = parts[parts.length - 1]
-		if (tail && tail.type === 'text') {
-			tail.text += text
-		} else {
-			parts.push({ type: 'text', text })
-		}
+		queueDelta(sessionId, 'text', text)
 	}
 
 	function handleThinkingDelta(sessionId: string, seq: number, text: string): void {
 		if (!acceptSeq(sessionId, seq)) return
-		const msg = findOrCreateStreamingAssistant(sessionId)
-		const parts = msg.parts!
-		const tail = parts[parts.length - 1]
-		if (tail && tail.type === 'thinking') {
-			tail.text += text
-		} else {
-			parts.push({ type: 'thinking', text })
-		}
+		queueDelta(sessionId, 'thinking', text)
 	}
 
 	function handleToolStart(
@@ -716,6 +779,7 @@ export const useSessionStore = defineStore('session', () => {
 		payload: { call_id: string; name: string; args: unknown },
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
+		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
 		parts.push({
@@ -749,6 +813,7 @@ export const useSessionStore = defineStore('session', () => {
 		},
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
+		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
 		const target = [...parts]
@@ -800,6 +865,7 @@ export const useSessionStore = defineStore('session', () => {
 		payload: { message: string; retryable?: boolean },
 	): void {
 		if (!acceptSeq(sessionId, seq)) return
+		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		msg.parts!.push({ type: 'error', message: payload.message })
 		msg.streaming = false
@@ -812,6 +878,7 @@ export const useSessionStore = defineStore('session', () => {
 
 	function handleDone(sessionId: string, seq: number, payload: { aborted?: boolean }): void {
 		if (!acceptSeq(sessionId, seq)) return
+		flushPendingDelta()
 		const list = messagesBySession.value[sessionId]
 		const last = list?.[list.length - 1]
 		if (last && last.role === 'assistant') {

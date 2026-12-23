@@ -50,6 +50,7 @@ function singleLine(text: string): string {
 
 function toPlainPreview(markdown: string): string {
 	return markdown
+		.slice(0, 1000)
 		.replace(/```[\s\S]*?```/g, ' [代码] ')
 		.replace(/`([^`]+)`/g, '$1')
 		.replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
@@ -132,7 +133,10 @@ const turns = computed<ConversationTurn[]>(() => {
 		}
 
 		if (!current) continue
-		if (msg.streaming) assistantStreaming = true
+		if (msg.streaming) {
+			assistantStreaming = true
+			continue
+		}
 		for (const part of msg.parts ?? []) {
 			if (part.type === 'text' && part.text.trim()) {
 				assistantTexts.push(part.text)

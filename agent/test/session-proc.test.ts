@@ -1,75 +1,170 @@
-// session-proc 的协议契约测试
+// session-proc 的事件映射测试
 //
-// 不触网、不需要真实 key。验证两件容易出错的事：
-//   1. 平台帧的编解码（见 frames.test.ts）
-//   2. pi 事件到平台事件的映射（本文件）
-//
-// 完整的 prompt 流程需要真实模型，放在集成测试里跑。
+// 不触网、不需要真实 key。直接测试 src/session/event-mapper.ts 的真实实现，
+// 包括流式增量、工具调用、以及终端 stopReason（length / error）的兜底映射。
 
 import assert from 'node:assert/strict'
 import {describe, it} from 'node:test'
+import type {AgentSessionEvent} from '@earendil-works/pi-coding-agent'
+import {
+	createEventMapper,
+	DEFAULT_MODEL_ERROR_MESSAGE,
+	LENGTH_TRUNCATED_ERROR_MESSAGE,
+} from '../src/session/event-mapper.ts'
 
-/**
- * 与 session-proc.ts 中的 mapEvent 保持一致的映射规则。
- * 这里独立实现一份，任何一方改了另一方都会失败。
- */
-function mapEvent(event: { type: string; assistantMessageEvent?: { type: string; delta?: string } }): string | null {
-	switch (event.type) {
-		case 'agent_start':
-			return 'status'
-		case 'agent_settled':
-			return 'done'
-		case 'message_update':
-			if (event.assistantMessageEvent?.type === 'text_delta') return 'assistant_delta'
-			if (event.assistantMessageEvent?.type === 'thinking_delta') return 'thinking_delta'
-			return null
-		case 'tool_execution_start':
-			return 'tool_start'
-		case 'tool_execution_update':
-			return 'tool_update'
-		case 'tool_execution_end':
-			return 'tool_end'
-		case 'queue_update':
-			return 'queue'
-		default:
-			return null
-	}
+function asEvent(raw: Record<string, unknown>): AgentSessionEvent {
+	return raw as unknown as AgentSessionEvent
 }
 
 describe('pi 事件到平台事件的映射', () => {
 	it('文本增量映射为 assistant_delta', () => {
-		assert.equal(mapEvent({
-			type: 'message_update',
-			assistantMessageEvent: { type: 'text_delta', delta: '你' }
-		}), 'assistant_delta')
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({
+				type: 'message_update',
+				assistantMessageEvent: { type: 'text_delta', delta: '你' },
+			})),
+			[{ kind: 'assistant_delta', payload: { text: '你' } }],
+		)
 	})
 
 	it('思考增量映射为 thinking_delta', () => {
-		assert.equal(mapEvent({
-			type: 'message_update',
-			assistantMessageEvent: { type: 'thinking_delta' }
-		}), 'thinking_delta')
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({
+				type: 'message_update',
+				assistantMessageEvent: { type: 'thinking_delta', delta: '先想一下' },
+			})),
+			[{ kind: 'thinking_delta', payload: { text: '先想一下' } }],
+		)
 	})
 
-	it('消息开始/结束不产生平台事件', () => {
-		assert.equal(mapEvent({ type: 'message_start' }), null)
-		assert.equal(mapEvent({ type: 'message_end' }), null)
+	it('消息开始与正常结束不产生平台事件', () => {
+		const mapEvent = createEventMapper()
+		assert.deepEqual(mapEvent(asEvent({ type: 'message_start', message: { role: 'assistant' } })), [])
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } })),
+			[],
+		)
 	})
 
-	it('工具执行三阶段各有对应事件', () => {
-		assert.equal(mapEvent({ type: 'tool_execution_start' }), 'tool_start')
-		assert.equal(mapEvent({ type: 'tool_execution_update' }), 'tool_update')
-		assert.equal(mapEvent({ type: 'tool_execution_end' }), 'tool_end')
+	it('工具执行三阶段与队列更新各有对应事件', () => {
+		const mapEvent = createEventMapper()
+		assert.equal(
+			mapEvent(asEvent({ type: 'tool_execution_start', toolCallId: 'c1', toolName: 'bash', args: { command: 'ls' } }))[0]?.kind,
+			'tool_start',
+		)
+		assert.equal(
+			mapEvent(asEvent({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash' }))[0]?.kind,
+			'tool_update',
+		)
+		assert.equal(
+			mapEvent(asEvent({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'bash', isError: false, result: 'ok' }))[0]?.kind,
+			'tool_end',
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'queue_update', steering: ['s1'], followUp: ['f1'] })),
+			[{ kind: 'queue', payload: { steering: ['s1'], follow_up: ['f1'] } }],
+		)
 	})
 
-	it('agent_settled 映射为 done（不是 agent_end）', () => {
-		assert.equal(mapEvent({ type: 'agent_settled' }), 'done')
+	it('agent_start 与 agent_settled 正确映射，agent_end 不直接结束', () => {
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_start' })),
+			[{ kind: 'status', payload: { state: 'running' } }],
+		)
 		// agent_end 可能还有自动重试或排队任务，不能当作本轮结束
-		assert.equal(mapEvent({ type: 'agent_end' }), null)
+		assert.deepEqual(mapEvent(asEvent({ type: 'agent_end', messages: [], willRetry: false })), [])
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[{ kind: 'done', payload: { aborted: false } }],
+		)
 	})
 
 	it('未知事件不产生平台事件', () => {
-		assert.equal(mapEvent({ type: 'turn_start' }), null)
-		assert.equal(mapEvent({ type: 'something_new' }), null)
+		const mapEvent = createEventMapper()
+		assert.deepEqual(mapEvent(asEvent({ type: 'turn_start' })), [])
+		assert.deepEqual(mapEvent(asEvent({ type: 'something_new' })), [])
+	})
+
+	it('stopReason=length 在 agent_settled 前发出截断 error 事件', () => {
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'length' } })),
+			[],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[
+				{ kind: 'error', payload: { message: LENGTH_TRUNCATED_ERROR_MESSAGE, retryable: false } },
+				{ kind: 'done', payload: { aborted: false } },
+			],
+		)
+	})
+
+	it('stopReason=length 之后恢复为 stop 时不误报 error', () => {
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'length' } })),
+			[],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } })),
+			[],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[{ kind: 'done', payload: { aborted: false } }],
+		)
+	})
+
+	it('stopReason=error 在 agent_settled 前发出 error 事件（含默认文案兜底）', () => {
+		const mapEvent = createEventMapper()
+		assert.deepEqual(
+			mapEvent(asEvent({
+				type: 'message_end',
+				message: { role: 'assistant', stopReason: 'error', errorMessage: '  rate limited  ' },
+			})),
+			[],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[
+				{ kind: 'error', payload: { message: 'rate limited', retryable: false } },
+				{ kind: 'done', payload: { aborted: false } },
+			],
+		)
+
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'error' } })),
+			[],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[
+				{ kind: 'error', payload: { message: DEFAULT_MODEL_ERROR_MESSAGE, retryable: false } },
+				{ kind: 'done', payload: { aborted: false } },
+			],
+		)
+	})
+
+	it('stopReason=error 后自动重试成功时不误报 error', () => {
+		const mapEvent = createEventMapper()
+		mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '502' } }))
+		mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } }))
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[{ kind: 'done', payload: { aborted: false } }],
+		)
+	})
+
+	it('主动 abort 时即使此前出现 length 也不补发 error', () => {
+		const mapEvent = createEventMapper()
+		mapEvent(asEvent({ type: 'message_end', message: { role: 'assistant', stopReason: 'length' } }))
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: true })),
+			[{ kind: 'done', payload: { aborted: true } }],
+		)
 	})
 })

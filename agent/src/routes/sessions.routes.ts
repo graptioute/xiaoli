@@ -15,12 +15,14 @@ export async function registerSessionRoutes(app: FastifyInstance, { config, mana
 		const api = body.api ?? config.defaultModel.api
 		const baseUrl = body.base_url ?? config.defaultModel.baseUrl
 		const apiKey = body.api_key ?? config.defaultModel.apiKey
+		const maxTokens = body.max_tokens ?? config.defaultModel.maxTokens
 		const initConfig: Record<string, unknown> = {
 			provider,
 			model,
 			...(api ? { api } : {}),
 			...(baseUrl ? { base_url: baseUrl } : {}),
 			...(apiKey ? { api_key: apiKey } : {}),
+			...(maxTokens ? { max_tokens: maxTokens } : {}),
 			...(body.thinking_level ? { thinking_level: body.thinking_level } : {}),
 		}
 		const start: StartRequest = {

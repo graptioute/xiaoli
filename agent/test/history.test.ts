@@ -10,6 +10,7 @@ import type {AgentConfig} from '../src/config.ts'
 import {PathError} from '../src/paths.ts'
 import {registerSessionRoutes} from '../src/routes/sessions.routes.ts'
 import type {RouteContext} from '../src/routes/types.ts'
+import {LENGTH_TRUNCATED_ERROR_MESSAGE} from '../src/session/event-mapper.ts'
 import {parseHistoryMessages, readSessionMessages} from '../src/session/history.ts'
 import type {SessionManager} from '../src/session/sessionManager.ts'
 
@@ -388,6 +389,88 @@ describe('parseHistoryMessages', () => {
 		const unknown = parseHistoryMessages(content, { limit: 2, before: 'does-not-exist' })
 		assert.deepEqual(unknown, { messages: [], has_more: false, next_before: null })
 	})
+
+	it('appends truncation error for length stopReason without toolCall, and omits it when toolCall recovers', () => {
+		const content = jsonl(
+			{ type: 'session', version: 3, id: 'pi-len', timestamp: '2026-01-01T00:00:00.000Z', cwd: '/w' },
+			{
+				type: 'message',
+				id: 'u1',
+				parentId: null,
+				timestamp: '2026-01-01T00:00:01.000Z',
+				message: { role: 'user', content: 'write game', timestamp: 1 },
+			},
+			{
+				type: 'message',
+				id: 'a1',
+				parentId: 'u1',
+				timestamp: '2026-01-01T00:00:02.000Z',
+				message: {
+					role: 'assistant',
+					content: [{ type: 'thinking', thinking: 'thinking too long...' }],
+					stopReason: 'length',
+					timestamp: 2,
+				},
+			},
+			{
+				type: 'message',
+				id: 'u2',
+				parentId: 'a1',
+				timestamp: '2026-01-01T00:00:03.000Z',
+				message: { role: 'user', content: 'try again', timestamp: 3 },
+			},
+			{
+				type: 'message',
+				id: 'a2',
+				parentId: 'u2',
+				timestamp: '2026-01-01T00:00:04.000Z',
+				message: {
+					role: 'assistant',
+					content: [{ type: 'toolCall', id: 'call-trunc', name: 'write', arguments: { path: 'a.py' } }],
+					stopReason: 'length',
+					timestamp: 4,
+				},
+			},
+			{
+				type: 'message',
+				id: 'tr-trunc',
+				parentId: 'a2',
+				timestamp: '2026-01-01T00:00:05.000Z',
+				message: {
+					role: 'toolResult',
+					toolCallId: 'call-trunc',
+					toolName: 'write',
+					content: [{ type: 'text', text: 'truncated' }],
+					isError: true,
+					timestamp: 5,
+				},
+			},
+			{
+				type: 'message',
+				id: 'a3',
+				parentId: 'tr-trunc',
+				timestamp: '2026-01-01T00:00:06.000Z',
+				message: {
+					role: 'assistant',
+					content: [{ type: 'text', text: 'done' }],
+					stopReason: 'stop',
+					timestamp: 6,
+				},
+			},
+		)
+
+		const res = parseHistoryMessages(content)
+		assert.equal(res.messages.length, 4)
+		assert.deepEqual(res.messages[1]?.parts, [
+			{ type: 'thinking', text: 'thinking too long...' },
+			{ type: 'error', message: LENGTH_TRUNCATED_ERROR_MESSAGE },
+		])
+		const recoveredParts = res.messages[3]?.parts ?? []
+		assert.equal(
+			recoveredParts.some((p) => p.type === 'error' && p.message === LENGTH_TRUNCATED_ERROR_MESSAGE),
+			false,
+		)
+	})
 })
 
 describe('readSessionMessages, HTTP route & pi SessionManager round-trip', () => {
@@ -518,7 +601,7 @@ describe('readSessionMessages, HTTP route & pi SessionManager round-trip', () =>
 			sharedRoot: usersRoot,
 			joinToken: '',
 			maxSessions: 5,
-			defaultModel: { provider: 'deepseek', model: 'deepseek-chat', api: null, baseUrl: null, apiKey: null },
+			defaultModel: { provider: 'deepseek', model: 'deepseek-chat', api: null, baseUrl: null, apiKey: null, maxTokens: null },
 		}
 		const ctx: RouteContext = {
 			config,

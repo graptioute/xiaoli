@@ -105,7 +105,7 @@ async function createTestApp(joinToken: string | null = 'secret-token'): Promise
 		sharedRoot: '/tmp',
 		joinToken: joinToken ?? '',
 		maxSessions: 10,
-		defaultModel: { provider: 'deepseek', model: 'deepseek-chat', api: null, baseUrl: null, apiKey: null },
+		defaultModel: { provider: 'deepseek', model: 'deepseek-chat', api: null, baseUrl: null, apiKey: null, maxTokens: null },
 	}
 	const ctx: RouteContext = {
 		config,

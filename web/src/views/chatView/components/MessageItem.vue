@@ -1,17 +1,17 @@
 <script lang="ts" setup>
-import {computed, onUnmounted, ref} from 'vue'
-import {AlertCircleIcon, CheckIcon, CopyIcon} from '@lucide/vue'
-import type {ChatMessage} from '@/api/types.ts'
+import { computed, onUnmounted, ref } from 'vue'
+import { AlertCircleIcon, CheckIcon, CopyIcon } from '@lucide/vue'
+import type { AssistantPart, ChatMessage } from '@/api/types.ts'
 import StreamingMarkdown from '@/components/StreamingMarkdown.vue'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Avatar, AvatarFallback} from '@/components/ui/avatar'
-import {Badge} from '@/components/ui/badge'
-import {Bubble, BubbleContent} from '@/components/ui/bubble'
-import {Button} from '@/components/ui/button'
-import {Message, MessageAvatar, MessageContent, MessageFooter,} from '@/components/ui/message'
-import {Spinner} from '@/components/ui/spinner'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import AssistantActivityGroup, {type ActivityPart} from './AssistantActivityGroup.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { Button } from '@/components/ui/button'
+import { Message, MessageAvatar, MessageContent, MessageFooter, } from '@/components/ui/message'
+import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import AssistantActivityGroup, { type ActivityPart } from './AssistantActivityGroup.vue'
 
 const props = defineProps<{
 	message: ChatMessage
@@ -27,9 +27,13 @@ onUnmounted(() => {
 })
 
 type DisplayBlock =
-	| { type: 'activity'; key: string; parts: ActivityPart[]; hasRunningTool: boolean }
-	| { type: 'text'; key: string; text: string }
-	| { type: 'error'; key: string; message: string }
+	| { type: 'activity'; key: string; parts: ActivityPart[] }
+	| { type: 'text'; key: string; part: Extract<AssistantPart, { type: 'text' }> }
+	| { type: 'error'; key: string; part: Extract<AssistantPart, { type: 'error' }> }
+
+function hasRunningTool(parts: ActivityPart[]): boolean {
+	return parts.some((p) => p.type === 'tool' && p.status === 'running')
+}
 
 const displayBlocks = computed<DisplayBlock[]>(() => {
 	const blocks: DisplayBlock[] = []
@@ -43,28 +47,24 @@ const displayBlocks = computed<DisplayBlock[]>(() => {
 			const prev = blocks[blocks.length - 1]
 			if (prev && prev.type === 'activity') {
 				prev.parts.push(part)
-				if (part.type === 'tool' && part.status === 'running') {
-					prev.hasRunningTool = true
-				}
 			} else {
 				blocks.push({
 					type: 'activity',
 					key: `activity-${i}`,
 					parts: [part],
-					hasRunningTool: part.type === 'tool' && part.status === 'running',
 				})
 			}
 		} else if (part.type === 'text') {
 			blocks.push({
 				type: 'text',
 				key: `text-${i}`,
-				text: part.text,
+				part,
 			})
 		} else if (part.type === 'error') {
 			blocks.push({
 				type: 'error',
 				key: `error-${i}`,
-				message: part.message,
+				part,
 			})
 		}
 	}
@@ -126,19 +126,19 @@ function copyAssistantText(): void {
 							<AssistantActivityGroup
 								v-if="block.type === 'activity'"
 								:parts="block.parts"
-								:active="block.hasRunningTool || (Boolean(message.streaming) && blockIdx === displayBlocks.length - 1)"
+								:active="hasRunningTool(block.parts) || (Boolean(message.streaming) && blockIdx === displayBlocks.length - 1)"
 								:has-following-content="blockIdx < displayBlocks.length - 1"
 							/>
 
 							<StreamingMarkdown
 								v-else-if="block.type === 'text'"
-								:content="block.text"
+								:content="block.part.text"
 								:streaming="Boolean(message.streaming) && blockIdx === displayBlocks.length - 1"
 							/>
 
 							<Alert v-else-if="block.type === 'error'" variant="destructive">
 								<AlertCircleIcon/>
-								<AlertDescription>{{ block.message }}</AlertDescription>
+								<AlertDescription>{{ block.part.message }}</AlertDescription>
 							</Alert>
 						</template>
 
@@ -168,23 +168,23 @@ function copyAssistantText(): void {
 						已停止生成
 					</Badge>
 
-          <Tooltip v-if="!message.streaming && fullAssistantText">
-            <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                :aria-label="copied ? '已复制' : '复制回复'"
-                @click="copyAssistantText"
-              >
-                <CheckIcon v-if="copied" class="text-emerald-600" />
-                <CopyIcon v-else />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{{ copied ? '已复制' : '复制完整回复' }}</TooltipContent>
-          </Tooltip>
-        </MessageFooter>
-      </MessageContent>
-    </template>
-  </Message>
+					<Tooltip v-if="!message.streaming && fullAssistantText">
+						<TooltipTrigger as-child>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								type="button"
+								:aria-label="copied ? '已复制' : '复制回复'"
+								@click="copyAssistantText"
+							>
+								<CheckIcon v-if="copied" class="text-emerald-600"/>
+								<CopyIcon v-else/>
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>{{ copied ? '已复制' : '复制完整回复' }}</TooltipContent>
+					</Tooltip>
+				</MessageFooter>
+			</MessageContent>
+		</template>
+	</Message>
 </template>

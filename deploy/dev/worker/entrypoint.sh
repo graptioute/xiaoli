@@ -19,6 +19,44 @@ if [ "$(id -u)" = "0" ]; then
       chown -R xiaoli:xiaoli /opt/xiaoli/app-src/node_modules
     fi
   fi
+
+  # 容器重建会丢失 /etc/passwd 中手工创建的 xiaoli-u-* 账号；
+  # 这里按 /srv/xiaoli/users 下的持久化目录自动恢复，确保 sudo -u 可用
+  if [ -d /srv/xiaoli/users ]; then
+    # 第一遍：优先复用目录原本的非系统 UID，避免自动分配抢占其他目录的 UID
+    for dir in /srv/xiaoli/users/*; do
+      [ -d "$dir" ] || continue
+      base="$(basename "$dir")"
+      suffix="$(printf '%s' "$base" | tr -d '-' | cut -c1-8 | tr '[:upper:]' '[:lower:]')"
+      case "$suffix" in
+        [a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]) ;;
+        *) continue ;;
+      esac
+      os_user="xiaoli-u-$suffix"
+      if id "$os_user" >/dev/null 2>&1; then
+        continue
+      fi
+      owner_uid="$(stat -c '%u' "$dir")"
+      if [ "$owner_uid" -ge 1000 ] && ! getent passwd "$owner_uid" >/dev/null 2>&1; then
+        useradd -M -u "$owner_uid" -g xiaoli-workers -G xiaoli -d "$dir" -s /bin/bash "$os_user"
+      fi
+    done
+
+    # 第二遍：补齐其余有效用户目录（UID < 1000 或原 UID 已被占用）
+    for dir in /srv/xiaoli/users/*; do
+      [ -d "$dir" ] || continue
+      base="$(basename "$dir")"
+      suffix="$(printf '%s' "$base" | tr -d '-' | cut -c1-8 | tr '[:upper:]' '[:lower:]')"
+      case "$suffix" in
+        [a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]) ;;
+        *) continue ;;
+      esac
+      os_user="xiaoli-u-$suffix"
+      if ! id "$os_user" >/dev/null 2>&1; then
+        useradd -M -g xiaoli-workers -G xiaoli -d "$dir" -s /bin/bash "$os_user"
+      fi
+    done
+  fi
 fi
 
 export XIAOLI_WORKER_MODE=sudo

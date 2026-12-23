@@ -95,11 +95,10 @@ export const useSessionStore = defineStore('session', () => {
 	}
 
 	type PendingDelta = {
-		sessionId: string
 		kind: 'thinking' | 'text'
 		text: string
 	}
-	let pendingDelta: PendingDelta | null = null
+	const pendingDeltas = new Map<string, PendingDelta>()
 	let deltaFlushRaf: number | null = null
 
 	function cancelDeltaFlush(): void {
@@ -120,12 +119,24 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
-	function flushPendingDelta(): void {
+	function flushPendingDelta(sessionId?: string): void {
+		if (sessionId !== undefined) {
+			const delta = pendingDeltas.get(sessionId)
+			if (!delta) return
+			pendingDeltas.delete(sessionId)
+			if (pendingDeltas.size === 0) {
+				cancelDeltaFlush()
+			}
+			appendDeltaToStore(sessionId, delta.kind, delta.text)
+			return
+		}
 		cancelDeltaFlush()
-		const delta = pendingDelta
-		if (!delta) return
-		pendingDelta = null
-		appendDeltaToStore(delta.sessionId, delta.kind, delta.text)
+		if (pendingDeltas.size === 0) return
+		const batch = [...pendingDeltas.entries()]
+		pendingDeltas.clear()
+		for (const [sid, delta] of batch) {
+			appendDeltaToStore(sid, delta.kind, delta.text)
+		}
 	}
 
 	function scheduleDeltaFlush(): void {
@@ -142,8 +153,9 @@ export const useSessionStore = defineStore('session', () => {
 
 	function queueDelta(sessionId: string, kind: 'thinking' | 'text', text: string): void {
 		if (!text) return
-		if (pendingDelta && (pendingDelta.sessionId !== sessionId || pendingDelta.kind !== kind)) {
-			flushPendingDelta()
+		const existing = pendingDeltas.get(sessionId)
+		if (existing && existing.kind !== kind) {
+			flushPendingDelta(sessionId)
 		}
 		// Apply the first chunk of a new part synchronously so UI responds with 0ms latency.
 		const list = messagesBySession.value[sessionId]
@@ -153,14 +165,15 @@ export const useSessionStore = defineStore('session', () => {
 				? last.parts?.[last.parts.length - 1]
 				: undefined
 		if (!tail || tail.type !== kind) {
-			flushPendingDelta()
+			flushPendingDelta(sessionId)
 			appendDeltaToStore(sessionId, kind, text)
 			return
 		}
-		if (pendingDelta) {
-			pendingDelta.text += text
+		const current = pendingDeltas.get(sessionId)
+		if (current) {
+			current.text += text
 		} else {
-			pendingDelta = { sessionId, kind, text }
+			pendingDeltas.set(sessionId, { kind, text })
 		}
 		scheduleDeltaFlush()
 	}
@@ -169,10 +182,15 @@ export const useSessionStore = defineStore('session', () => {
 		return status === 'running' || status === 'starting'
 	}
 
-	function stopStreamingTail(sessionId: string): boolean {
-		if (pendingDelta?.sessionId === sessionId) {
-			flushPendingDelta()
+	function shouldKeepStreamAlive(sessionId: string): boolean {
+		if (sendingMessageBySession.value[sessionId]) {
+			return true
 		}
+		return isRunningStatus(findSessionById(sessionId)?.status)
+	}
+
+	function stopStreamingTail(sessionId: string): boolean {
+		flushPendingDelta(sessionId)
 		const list = messagesBySession.value[sessionId]
 		const last = list?.[list.length - 1]
 		if (last && last.role === 'assistant' && last.streaming) {
@@ -208,7 +226,7 @@ export const useSessionStore = defineStore('session', () => {
 
 	function flushNextQueuedMessage(
 		sessionId: string,
-		opts?: { background?: boolean; boundaryEpoch?: string | null; boundarySeq?: number }
+		opts?: { markStale?: boolean; boundaryEpoch?: string | null; boundarySeq?: number }
 	): void {
 		const pending = pendingQueueBySession.value[sessionId]
 		if (!pending || pending.length === 0) return
@@ -217,7 +235,7 @@ export const useSessionStore = defineStore('session', () => {
 		pendingQueueBySession.value[sessionId] = rest
 		if (!next) return
 
-		if (opts?.background) {
+		if (opts?.markStale) {
 			staleSessions.add(sessionId)
 			if (opts.boundaryEpoch && typeof opts.boundarySeq === 'number') {
 				streamCursorBySession.set(sessionId, {
@@ -309,7 +327,7 @@ export const useSessionStore = defineStore('session', () => {
 		loadingSessionsByWorkspace.value = {}
 		showArchived.value = false
 		cancelDeltaFlush()
-		pendingDelta = null
+		pendingDeltas.clear()
 		messagesBySession.value = {}
 		streamCursorBySession.clear()
 		processedDoneKeyBySession.clear()
@@ -352,7 +370,7 @@ export const useSessionStore = defineStore('session', () => {
 				return
 			}
 
-			flushPendingDelta()
+			flushPendingDelta(sessionId)
 			const existing = messagesBySession.value[sessionId] ?? []
 			const tail = existing[existing.length - 1]
 			const canPreserveStreaming =
@@ -769,7 +787,7 @@ export const useSessionStore = defineStore('session', () => {
 
 		const isStale = staleSessions.has(session.id)
 		if (!isStale) {
-			flushPendingDelta()
+			flushPendingDelta(session.id)
 			const list = messagesBySession.value[session.id] ?? []
 			messagesBySession.value[session.id] = list
 			list.push({
@@ -938,7 +956,7 @@ export const useSessionStore = defineStore('session', () => {
 		epoch?: string
 	): void {
 		if (!acceptSeq(sessionId, seq, epoch)) return
-		flushPendingDelta()
+		flushPendingDelta(sessionId)
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
 		parts.push({
@@ -974,7 +992,7 @@ export const useSessionStore = defineStore('session', () => {
 		epoch?: string
 	): void {
 		if (!acceptSeq(sessionId, seq, epoch)) return
-		flushPendingDelta()
+		flushPendingDelta(sessionId)
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
 		const target = [...parts]
@@ -1033,7 +1051,7 @@ export const useSessionStore = defineStore('session', () => {
 		epoch?: string
 	): void {
 		if (!acceptSeq(sessionId, seq, epoch)) return
-		flushPendingDelta()
+		flushPendingDelta(sessionId)
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		msg.parts!.push({ type: 'error', message: payload.message })
 		msg.streaming = false
@@ -1055,7 +1073,7 @@ export const useSessionStore = defineStore('session', () => {
 		const alreadyFlushed = processedDoneKeyBySession.get(sessionId) === doneKey
 		processedDoneKeyBySession.set(sessionId, doneKey)
 
-		flushPendingDelta()
+		flushPendingDelta(sessionId)
 		const list = messagesBySession.value[sessionId]
 		const last = list?.[list.length - 1]
 		if (last && last.role === 'assistant') {
@@ -1076,18 +1094,16 @@ export const useSessionStore = defineStore('session', () => {
 
 		if (!payload.aborted && !alreadyFlushed) {
 			flushNextQueuedMessage(sessionId, {
-				background: sessionId !== activeSessionId.value,
-				boundaryEpoch: epoch ?? streamCursorBySession.get(sessionId)?.epoch ?? null,
-				boundarySeq: seq
+				markStale: false
 			})
 		}
 	}
 
 	function handleUserSessionStatus(
 		data: UserSessionStatusEvent,
-		options?: { activeStreamOpen?: boolean }
+		options?: { hasOpenStream?: boolean }
 	): void {
-		if (data.sessionId === activeSessionId.value && options?.activeStreamOpen) {
+		if (options?.hasOpenStream) {
 			return
 		}
 		if (
@@ -1118,7 +1134,7 @@ export const useSessionStore = defineStore('session', () => {
 			}
 			if (!data.aborted && !alreadyFlushed) {
 				flushNextQueuedMessage(data.sessionId, {
-					background: true,
+					markStale: true,
 					boundaryEpoch: data.epoch ?? null,
 					boundarySeq: data.seq
 				})
@@ -1135,11 +1151,16 @@ export const useSessionStore = defineStore('session', () => {
 		}))
 	}
 
-	async function refreshWorkspacesWithActiveRuns(): Promise<void> {
+	async function refreshWorkspacesWithActiveRuns(
+		isStreamOpen?: (sessionId: string) => boolean
+	): Promise<void> {
 		const wsIds = new Set<string>()
 		for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
 			if (
-				list.some((s) => s.id !== activeSessionId.value && isRunningStatus(s.status))
+				list.some((s) => {
+					if (!isRunningStatus(s.status)) return false
+					return isStreamOpen ? !isStreamOpen(s.id) : s.id !== activeSessionId.value
+				})
 			) {
 				wsIds.add(wsId)
 			}
@@ -1194,6 +1215,7 @@ export const useSessionStore = defineStore('session', () => {
 		sendMessage,
 		abortActiveSession,
 		getResumeCursor,
+		shouldKeepStreamAlive,
 		handleSnapshot,
 		handleStatus,
 		handleAssistantDelta,

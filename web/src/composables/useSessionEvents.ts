@@ -6,6 +6,7 @@ export type SseConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting'
 
 export type SessionEventHandlers = {
 	getResumeCursor?: (sessionId: string) => { epoch: string; seq: number } | null
+	shouldKeepAliveInBackground?: (sessionId: string) => boolean
 	onSnapshot?: (data: SseSnapshotData) => void
 	onStatus?: (data: {
 		sessionId: string
@@ -66,8 +67,18 @@ export type SessionEventHandlers = {
 	) => void
 }
 
+type StreamEntry = {
+	sessionId: string
+	source: EventSource | null
+	reconnectTimer: ReturnType<typeof setTimeout> | null
+	retryCount: number
+	state: SseConnectionState
+	lastTouchedAt: number
+}
+
 const BACKOFF_DELAYS_MS = [1000, 2000, 5000, 5000, 5000]
 const MAX_CONSECUTIVE_FAILURES = 5
+const MAX_BACKGROUND_STREAMS = 2
 
 function safeParseJson<T>(raw: string): T | null {
 	try {
@@ -83,43 +94,122 @@ export function useSessionEvents(
 ) {
 	const connectionState = ref<SseConnectionState>('idle')
 	const lastHeartbeatAt = ref<string | null>(null)
-	const retryCount = ref(0)
+	const backgroundIds = ref<string[]>([])
 
-	let source: EventSource | null = null
-	let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-	let currentTargetId: string | null = null
+	const streams = new Map<string, StreamEntry>()
 	let disposed = false
 
-	function clearTimer(): void {
-		if (reconnectTimer !== null) {
-			clearTimeout(reconnectTimer)
-			reconnectTimer = null
+	function syncBackgroundIds(): void {
+		const activeId = sessionId.value
+		const next: string[] = []
+		for (const id of streams.keys()) {
+			if (id !== activeId) {
+				next.push(id)
+			}
+		}
+		backgroundIds.value = next
+	}
+
+	function syncActiveConnectionState(): void {
+		const activeId = sessionId.value
+		if (!activeId) {
+			connectionState.value = 'idle'
+			return
+		}
+		connectionState.value = streams.get(activeId)?.state ?? 'idle'
+	}
+
+	function clearEntryTimer(entry: StreamEntry): void {
+		if (entry.reconnectTimer !== null) {
+			clearTimeout(entry.reconnectTimer)
+			entry.reconnectTimer = null
 		}
 	}
 
-	function closeSource(): void {
-		clearTimer()
-		if (source) {
-			source.close()
-			source = null
+	function closeEntrySource(entry: StreamEntry): void {
+		clearEntryTimer(entry)
+		if (entry.source) {
+			entry.source.close()
+			entry.source = null
 		}
+	}
+
+	function closeEntry(targetId: string): void {
+		const entry = streams.get(targetId)
+		if (!entry) return
+		closeEntrySource(entry)
+		streams.delete(targetId)
+		syncBackgroundIds()
+		syncActiveConnectionState()
+	}
+
+	function maybeReleaseBackgroundStream(targetId: string): void {
+		if (targetId === sessionId.value) return
+		if (!handlers.shouldKeepAliveInBackground?.(targetId)) {
+			closeEntry(targetId)
+		}
+	}
+
+	function evictExcessBackgroundStreams(activeId: string | null): void {
+		for (const entry of [...streams.values()]) {
+			if (entry.sessionId !== activeId && !handlers.shouldKeepAliveInBackground?.(entry.sessionId)) {
+				closeEntry(entry.sessionId)
+			}
+		}
+
+		const backgroundEntries = [...streams.values()]
+			.filter((entry) => entry.sessionId !== activeId)
+			.sort((a, b) => a.lastTouchedAt - b.lastTouchedAt)
+
+		while (backgroundEntries.length > MAX_BACKGROUND_STREAMS) {
+			const oldest = backgroundEntries.shift()
+			if (oldest) {
+				closeEntry(oldest.sessionId)
+			}
+		}
+	}
+
+	function isSessionStreamOpen(targetId: string): boolean {
+		return streams.get(targetId)?.state === 'open'
 	}
 
 	function disconnect(): void {
-		closeSource()
-		currentTargetId = null
-		retryCount.value = 0
-		connectionState.value = 'idle'
+		for (const entry of streams.values()) {
+			closeEntrySource(entry)
+		}
+		streams.clear()
+		syncBackgroundIds()
+		syncActiveConnectionState()
 	}
 
-	function openStream(targetId: string): void {
-		closeSource()
+	function openStream(targetId: string, options?: { resetRetry?: boolean }): void {
 		if (disposed || !targetId) {
 			return
 		}
 
-		currentTargetId = targetId
-		connectionState.value = retryCount.value > 0 ? 'reconnecting' : 'connecting'
+		let entry = streams.get(targetId)
+		if (!entry) {
+			entry = {
+				sessionId: targetId,
+				source: null,
+				reconnectTimer: null,
+				retryCount: 0,
+				state: 'idle',
+				lastTouchedAt: Date.now()
+			}
+			streams.set(targetId, entry)
+		} else {
+			closeEntrySource(entry)
+		}
+
+		if (options?.resetRetry) {
+			entry.retryCount = 0
+		}
+
+		entry.lastTouchedAt = Date.now()
+		entry.state = entry.retryCount > 0 ? 'reconnecting' : 'connecting'
+		syncBackgroundIds()
+		syncActiveConnectionState()
 
 		const qs = new URLSearchParams()
 		const cursor = handlers.getResumeCursor?.(targetId)
@@ -130,27 +220,31 @@ export function useSessionEvents(
 		const query = qs.toString()
 		const url = `/api/sessions/${encodeURIComponent(targetId)}/events${query ? `?${query}` : ''}`
 		const es = new EventSource(url, { withCredentials: true })
-		source = es
+		entry.source = es
 
 		// 使用 addEventListener 而非 es.onopen/onerror 属性赋值，
 		// 避免浏览器扩展 Proxy 劫持 EventSource 时 Reflect.set 触发 Illegal invocation
 		es.addEventListener('open', () => {
-			if (source !== es) return
-			retryCount.value = 0
-			connectionState.value = 'open'
+			if (entry.source !== es) return
+			entry.retryCount = 0
+			entry.state = 'open'
+			syncActiveConnectionState()
 		})
 
 		es.addEventListener('heartbeat', (event) => {
-			if (source !== es) return
-			const data = safeParseJson<{ at?: string }>(event.data)
-			lastHeartbeatAt.value = data?.at ?? new Date().toISOString()
+			if (entry.source !== es) return
+			if (targetId === sessionId.value) {
+				const data = safeParseJson<{ at?: string }>(event.data)
+				lastHeartbeatAt.value = data?.at ?? new Date().toISOString()
+			}
 		})
 
 		es.addEventListener('snapshot', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const data = safeParseJson<SseSnapshotData>(event.data)
 			if (data) {
 				handlers.onSnapshot?.(data)
+				maybeReleaseBackgroundStream(targetId)
 			}
 		})
 
@@ -158,7 +252,7 @@ export function useSessionEvents(
 		// 1) 普通 agent 事件：{ sessionId, epoch, seq, kind: 'status', payload: { state } }
 		// 2) worker_exited 通过 publishRaw 发送：{ sessionId, state }
 		es.addEventListener('status', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const data = safeParseJson<{
 				sessionId?: string
 				epoch?: string
@@ -175,10 +269,11 @@ export function useSessionEvents(
 				seq: data.seq,
 				state
 			})
+			maybeReleaseBackgroundStream(targetId)
 		})
 
 		es.addEventListener('assistant_delta', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ text?: string }>>(event.data)
 			if (env && typeof env.payload?.text === 'string') {
 				handlers.onAssistantDelta?.(env.sessionId, env.seq, env.payload.text, env.epoch)
@@ -186,7 +281,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('thinking_delta', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ text?: string }>>(event.data)
 			if (env && typeof env.payload?.text === 'string') {
 				handlers.onThinkingDelta?.(env.sessionId, env.seq, env.payload.text, env.epoch)
@@ -194,7 +289,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('tool_start', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env =
 				safeParseJson<SseEventEnvelope<{ call_id: string; name: string; args: unknown }>>(
 					event.data
@@ -205,7 +300,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('tool_update', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ call_id: string; name: string }>>(event.data)
 			if (env && env.payload) {
 				handlers.onToolUpdate?.(env.sessionId, env.seq, env.payload, env.epoch)
@@ -213,7 +308,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('tool_end', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<
 				SseEventEnvelope<{
 					call_id: string
@@ -229,7 +324,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('queue', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env =
 				safeParseJson<SseEventEnvelope<{ steering?: string[]; follow_up?: string[] }>>(event.data)
 			if (env && env.payload) {
@@ -246,7 +341,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('title', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ title?: string }>>(event.data)
 			if (env && env.payload) {
 				handlers.onTitle?.(env.sessionId, env.seq, env.payload, env.epoch)
@@ -254,7 +349,7 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('usage', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<unknown>>(event.data)
 			if (env) {
 				handlers.onUsage?.(env.sessionId, env.seq, env.payload, env.epoch)
@@ -265,7 +360,7 @@ export function useSessionEvents(
 		// 1) 服务端推送的命名事件 `event: error`（MessageEvent，带 JSON data）
 		// 2) 连接级错误（普通 Event，例如 401 / 断网），触发自动刷新与重连
 		es.addEventListener('error', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			if (event instanceof MessageEvent) {
 				if (typeof event.data !== 'string') {
 					return
@@ -287,9 +382,14 @@ export function useSessionEvents(
 			}
 
 			es.close()
-			source = null
+			entry.source = null
 
-			if (disposed || currentTargetId !== targetId) {
+			if (disposed || streams.get(targetId) !== entry) {
+				return
+			}
+
+			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
+				closeEntry(targetId)
 				return
 			}
 
@@ -297,68 +397,135 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('done', (event) => {
-			if (source !== es) return
+			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
 			if (env) {
 				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {}, env.epoch)
+				maybeReleaseBackgroundStream(targetId)
 			}
 		})
 	}
 
 	async function handleReconnect(targetId: string): Promise<void> {
-		connectionState.value = 'reconnecting'
+		const entry = streams.get(targetId)
+		if (!entry || disposed) {
+			return
+		}
+
+		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
+			closeEntry(targetId)
+			return
+		}
+
+		entry.state = 'reconnecting'
+		syncActiveConnectionState()
 
 		const refreshed = await refreshSession()
-		if (disposed || currentTargetId !== targetId) {
+		if (disposed || streams.get(targetId) !== entry) {
+			return
+		}
+
+		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
+			closeEntry(targetId)
 			return
 		}
 
 		if (!refreshed && wasRefreshUnauthorized()) {
-			connectionState.value = 'error'
+			entry.state = 'error'
+			syncActiveConnectionState()
 			triggerUnauthorized()
+			if (targetId !== sessionId.value) {
+				closeEntry(targetId)
+			}
 			return
 		}
 
 		if (refreshed) {
-			retryCount.value = 0
-			openStream(targetId)
+			entry.retryCount = 0
+			openStream(targetId, { resetRetry: true })
 			return
 		}
 
-		retryCount.value += 1
-		if (retryCount.value > MAX_CONSECUTIVE_FAILURES) {
-			connectionState.value = 'error'
+		entry.retryCount += 1
+		if (entry.retryCount > MAX_CONSECUTIVE_FAILURES) {
+			if (targetId !== sessionId.value) {
+				closeEntry(targetId)
+			} else {
+				entry.state = 'error'
+				syncActiveConnectionState()
+			}
 			return
 		}
 
 		const delay =
-			BACKOFF_DELAYS_MS[Math.min(retryCount.value - 1, BACKOFF_DELAYS_MS.length - 1)] ?? 5000
-		clearTimer()
-		reconnectTimer = setTimeout(() => {
-			reconnectTimer = null
-			if (!disposed && currentTargetId === targetId) {
-				openStream(targetId)
+			BACKOFF_DELAYS_MS[Math.min(entry.retryCount - 1, BACKOFF_DELAYS_MS.length - 1)] ?? 5000
+		clearEntryTimer(entry)
+		entry.reconnectTimer = setTimeout(() => {
+			entry.reconnectTimer = null
+			if (disposed || streams.get(targetId) !== entry) {
+				return
 			}
+			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
+				closeEntry(targetId)
+				return
+			}
+			openStream(targetId)
 		}, delay)
 	}
 
 	function reconnect(): void {
 		if (!sessionId.value) return
-		retryCount.value = 0
-		openStream(sessionId.value)
+		openStream(sessionId.value, { resetRetry: true })
 	}
 
 	watch(
 		sessionId,
-		(nextId) => {
-			if (!nextId) {
-				disconnect()
-			} else {
-				retryCount.value = 0
-				openStream(nextId)
+		(nextId, prevId) => {
+			if (prevId && prevId !== nextId) {
+				const prevEntry = streams.get(prevId)
+				if (prevEntry) {
+					if (handlers.shouldKeepAliveInBackground?.(prevId)) {
+						prevEntry.lastTouchedAt = Date.now()
+					} else {
+						closeEntry(prevId)
+					}
+				}
 			}
+
+			if (!nextId) {
+				evictExcessBackgroundStreams(null)
+				syncBackgroundIds()
+				syncActiveConnectionState()
+				return
+			}
+
+			const existing = streams.get(nextId)
+			if (existing && existing.state !== 'error' && existing.state !== 'idle') {
+				existing.lastTouchedAt = Date.now()
+			} else {
+				openStream(nextId, { resetRetry: true })
+			}
+
+			evictExcessBackgroundStreams(nextId)
+			syncBackgroundIds()
+			syncActiveConnectionState()
 		},
 		{ immediate: true }
+	)
+
+	watch(
+		() =>
+			backgroundIds.value.map((id) => ({
+				id,
+				keep: Boolean(handlers.shouldKeepAliveInBackground?.(id))
+			})),
+		(items) => {
+			for (const item of items) {
+				if (!item.keep && item.id !== sessionId.value) {
+					closeEntry(item.id)
+				}
+			}
+		}
 	)
 
 	onUnmounted(() => {
@@ -370,6 +537,7 @@ export function useSessionEvents(
 		connectionState,
 		lastHeartbeatAt,
 		reconnect,
-		disconnect
+		disconnect,
+		isSessionStreamOpen
 	}
 }

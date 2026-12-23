@@ -15,8 +15,9 @@ const authStore = useAuthStore()
 const sessionStore = useSessionStore()
 const { activeSessionId } = storeToRefs(sessionStore)
 
-const { connectionState, reconnect } = useSessionEvents(activeSessionId, {
+const { connectionState, reconnect, isSessionStreamOpen } = useSessionEvents(activeSessionId, {
 	getResumeCursor: sessionStore.getResumeCursor,
+	shouldKeepAliveInBackground: sessionStore.shouldKeepStreamAlive,
 	onSnapshot: sessionStore.handleSnapshot,
 	onStatus: sessionStore.handleStatus,
 	onAssistantDelta: sessionStore.handleAssistantDelta,
@@ -35,11 +36,11 @@ useUserEvents(
 	{
 		onSessionStatus: (data) =>
 			sessionStore.handleUserSessionStatus(data, {
-				activeStreamOpen: connectionState.value === 'open'
+				hasOpenStream: isSessionStreamOpen(data.sessionId)
 			}),
 		onSessionTitle: sessionStore.handleUserSessionTitle,
 		onReconnected: () => {
-			void sessionStore.refreshWorkspacesWithActiveRuns()
+			void sessionStore.refreshWorkspacesWithActiveRuns(isSessionStreamOpen)
 		}
 	}
 )

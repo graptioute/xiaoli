@@ -108,11 +108,13 @@ export function useSessionEvents(
 		const es = new EventSource(url, { withCredentials: true })
 		source = es
 
-		es.onopen = () => {
+		// 使用 addEventListener 而非 es.onopen/onerror 属性赋值，
+		// 避免浏览器扩展 Proxy 劫持 EventSource 时 Reflect.set 触发 Illegal invocation
+		es.addEventListener('open', () => {
 			if (source !== es) return
 			retryCount.value = 0
 			connectionState.value = 'open'
-		}
+		})
 
 		es.addEventListener('heartbeat', (event) => {
 			const data = safeParseJson<{ at?: string }>(event.data)
@@ -217,28 +219,25 @@ export function useSessionEvents(
 			}
 		})
 
+		// error 事件有两种来源：
+		// 1) 服务端推送的命名事件 `event: error`（MessageEvent，带 JSON data）
+		// 2) 连接级错误（普通 Event，例如 401 / 断网），触发自动刷新与重连
 		es.addEventListener('error', (event) => {
-			if (!(event instanceof MessageEvent) || typeof event.data !== 'string') {
+			if (event instanceof MessageEvent) {
+				if (typeof event.data !== 'string') {
+					return
+				}
+				const env =
+					safeParseJson<SseEventEnvelope<{ message?: string; retryable?: boolean }>>(event.data)
+				if (env && env.payload) {
+					handlers.onError?.(env.sessionId, env.seq, {
+						message: env.payload.message ?? '未知错误',
+						retryable: env.payload.retryable,
+					})
+				}
 				return
 			}
-			const env =
-				safeParseJson<SseEventEnvelope<{ message?: string; retryable?: boolean }>>(event.data)
-			if (env && env.payload) {
-				handlers.onError?.(env.sessionId, env.seq, {
-					message: env.payload.message ?? '未知错误',
-					retryable: env.payload.retryable,
-				})
-			}
-		})
 
-		es.addEventListener('done', (event) => {
-			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
-			if (env) {
-				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {})
-			}
-		})
-
-		es.onerror = () => {
 			if (source !== es) return
 			es.close()
 			source = null
@@ -248,7 +247,14 @@ export function useSessionEvents(
 			}
 
 			void handleReconnect(targetId)
-		}
+		})
+
+		es.addEventListener('done', (event) => {
+			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
+			if (env) {
+				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {})
+			}
+		})
 	}
 
 	async function handleReconnect(targetId: string): Promise<void> {

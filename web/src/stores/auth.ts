@@ -1,7 +1,7 @@
-import {defineStore} from 'pinia'
-import {computed, ref} from 'vue'
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import * as authApi from '@/api/auth.ts'
-import type {PublicUser} from '@/api/types.ts'
+import type { PublicUser } from '@/api/types.ts'
 
 export const useAuthStore = defineStore('auth', () => {
 	const user = ref<PublicUser | null>(null)
@@ -78,6 +78,6 @@ export const useAuthStore = defineStore('auth', () => {
 		login,
 		logout,
 		changePassword,
-		clearUser,
+		clearUser
 	}
 })

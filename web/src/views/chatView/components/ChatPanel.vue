@@ -1,26 +1,26 @@
 <script lang="ts" setup>
-import {computed, watch} from 'vue'
-import {AlertCircleIcon, FolderPlusIcon, XIcon,} from '@lucide/vue'
-import type {SseConnectionState} from '@/composables/useSessionEvents.ts'
+import { computed, watch } from 'vue'
+import { AlertCircleIcon, FolderPlusIcon, XIcon } from '@lucide/vue'
+import type { SseConnectionState } from '@/composables/useSessionEvents.ts'
 import ChatComposer from './ChatComposer.vue'
 import ChatHeader from './ChatHeader.vue'
 import ChatQuickNav from './ChatQuickNav.vue'
 import ChatWidthRails from './ChatWidthRails.vue'
 import MessageItem from './MessageItem.vue'
 import NewSessionPanel from './NewSessionPanel.vue'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Button} from '@/components/ui/button'
-import {Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle,} from '@/components/ui/empty'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import {
 	MessageScroller,
 	MessageScrollerButton,
 	MessageScrollerContent,
 	MessageScrollerItem,
 	MessageScrollerProvider,
-	MessageScrollerViewport,
+	MessageScrollerViewport
 } from '@/components/ui/message-scroller'
-import {Spinner} from '@/components/ui/spinner'
-import {useSessionStore, useUiStore, useWorkspaceStore} from '@/stores'
+import { Spinner } from '@/components/ui/spinner'
+import { useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
 
 defineProps<{
 	connectionState: SseConnectionState
@@ -42,7 +42,7 @@ const isNewSessionMode = computed(
 		!workspaceStore.loadingWorkspaces &&
 		!sessionStore.loadingSessions &&
 		workspaceStore.workspaces.length > 0 &&
-		!sessionStore.activeSession,
+		!sessionStore.activeSession
 )
 
 let lastScrollTop: number | null = null
@@ -53,7 +53,7 @@ watch(
 	() => {
 		lastScrollTop = null
 		blockedAtTopSessionId = null
-	},
+	}
 )
 
 async function triggerLoadOlder(sessionId: string): Promise<void> {
@@ -261,7 +261,8 @@ function handleViewportWheel(event: WheelEvent): void {
 
 						<ChatQuickNav v-if="sessionStore.activeSession && sessionStore.isActiveSessionLoaded"/>
 
-						<MessageScrollerButton class="z-20 rounded-full border shadow-sm data-[direction=end]:bottom-2"/>
+						<MessageScrollerButton
+							class="z-20 rounded-full border shadow-sm data-[direction=end]:bottom-2"/>
 					</MessageScroller>
 				</MessageScrollerProvider>
 			</div>

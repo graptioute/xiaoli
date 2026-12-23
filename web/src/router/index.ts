@@ -1,5 +1,5 @@
-import {createRouter, createWebHistory} from 'vue-router'
-import {useAuthStore} from '@/stores/auth.ts'
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth.ts'
 import ChatView from '../views/chatView/ChatView.vue'
 import LoginView from '../views/LoginView.vue'
 
@@ -10,19 +10,19 @@ export const router = createRouter({
 			path: '/login',
 			name: 'login',
 			component: LoginView,
-			meta: { guestOnly: true },
+			meta: { guestOnly: true }
 		},
 		{
 			path: '/',
 			name: 'chat',
 			component: ChatView,
-			meta: { requiresAuth: true },
+			meta: { requiresAuth: true }
 		},
 		{
 			path: '/:pathMatch(.*)*',
-			redirect: '/',
-		},
-	],
+			redirect: '/'
+		}
+	]
 })
 
 router.beforeEach(async (to) => {

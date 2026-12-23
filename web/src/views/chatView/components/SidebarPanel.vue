@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import {useEventListener} from '@vueuse/core'
-import {computed, nextTick, ref} from 'vue'
-import {useRouter} from 'vue-router'
+import { useEventListener } from '@vueuse/core'
+import { computed, nextTick, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -20,25 +20,25 @@ import {
 	PlusCircleIcon,
 	SearchIcon,
 	SlidersHorizontalIcon,
-	XIcon,
+	XIcon
 } from '@lucide/vue'
-import type {PublicUser, SessionView} from '@/api/types.ts'
+import type { PublicUser, SessionView } from '@/api/types.ts'
 import MarqueeText from '@/components/MarqueeText.vue'
-import {Avatar, AvatarFallback} from '@/components/ui/avatar'
-import {Badge} from '@/components/ui/badge'
-import {Button} from '@/components/ui/button'
-import {Collapsible, CollapsibleContent, CollapsibleTrigger,} from '@/components/ui/collapsible'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
-	DropdownMenuTrigger,
+	DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
-import {Empty, EmptyDescription, EmptyHeader} from '@/components/ui/empty'
-import {Input} from '@/components/ui/input'
-import {InputGroup, InputGroupButton,} from '@/components/ui/input-group'
+import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
+import { Input } from '@/components/ui/input'
+import { InputGroup, InputGroupButton } from '@/components/ui/input-group'
 import {
 	Sidebar,
 	SidebarContent,
@@ -53,10 +53,10 @@ import {
 	SidebarMenuSkeleton,
 	SidebarRail,
 	SidebarTrigger,
-	useSidebar,
+	useSidebar
 } from '@/components/ui/sidebar'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {resetAllStores, useAuthStore, useSessionStore, useUiStore, useWorkspaceStore,} from '@/stores'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { resetAllStores, useAuthStore, useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
 
 const DEFAULT_VISIBLE_SESSIONS = 5
 
@@ -153,7 +153,7 @@ const filteredWorkspaces = computed(() => {
 	if (!q) {
 		return workspaceStore.workspaces.map((ws) => ({
 			workspace: ws,
-			sessions: getSortedSessions(ws.id),
+			sessions: getSortedSessions(ws.id)
 		}))
 	}
 
@@ -179,7 +179,7 @@ function isWorkspaceExpanded(workspaceId: string): boolean {
 function setWorkspaceExpanded(workspaceId: string, nextOpen: boolean): void {
 	collapsedWorkspaces.value = {
 		...collapsedWorkspaces.value,
-		[workspaceId]: !nextOpen,
+		[workspaceId]: !nextOpen
 	}
 }
 
@@ -201,7 +201,7 @@ function getDisplayedSessions(workspaceId: string, sessions: SessionView[]): Ses
 function toggleExpandSessionList(workspaceId: string): void {
 	expandedSessionLists.value = {
 		...expandedSessionLists.value,
-		[workspaceId]: !expandedSessionLists.value[workspaceId],
+		[workspaceId]: !expandedSessionLists.value[workspaceId]
 	}
 }
 

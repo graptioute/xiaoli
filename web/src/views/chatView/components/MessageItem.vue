@@ -8,7 +8,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
-import { Message, MessageAvatar, MessageContent, MessageFooter, } from '@/components/ui/message'
+import { Message, MessageAvatar, MessageContent, MessageFooter } from '@/components/ui/message'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import AssistantActivityGroup, { type ActivityPart } from './AssistantActivityGroup.vue'
@@ -51,20 +51,20 @@ const displayBlocks = computed<DisplayBlock[]>(() => {
 				blocks.push({
 					type: 'activity',
 					key: `activity-${i}`,
-					parts: [part],
+					parts: [part]
 				})
 			}
 		} else if (part.type === 'text') {
 			blocks.push({
 				type: 'text',
 				key: `text-${i}`,
-				part,
+				part
 			})
 		} else if (part.type === 'error') {
 			blocks.push({
 				type: 'error',
 				key: `error-${i}`,
-				part,
+				part
 			})
 		}
 	}
@@ -83,7 +83,7 @@ const fullAssistantText = computed(() =>
 		.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
 		.map((p) => p.text)
 		.join('\n\n')
-		.trim(),
+		.trim()
 )
 
 function copyAssistantText(): void {
@@ -125,9 +125,9 @@ function copyAssistantText(): void {
 						<template v-for="(block, blockIdx) in displayBlocks" :key="block.key">
 							<AssistantActivityGroup
 								v-if="block.type === 'activity'"
-								:parts="block.parts"
 								:active="hasRunningTool(block.parts) || (Boolean(message.streaming) && blockIdx === displayBlocks.length - 1)"
 								:has-following-content="blockIdx < displayBlocks.length - 1"
+								:parts="block.parts"
 							/>
 
 							<StreamingMarkdown
@@ -171,10 +171,10 @@ function copyAssistantText(): void {
 					<Tooltip v-if="!message.streaming && fullAssistantText">
 						<TooltipTrigger as-child>
 							<Button
-								variant="ghost"
+								:aria-label="copied ? '已复制' : '复制回复'"
 								size="icon-xs"
 								type="button"
-								:aria-label="copied ? '已复制' : '复制回复'"
+								variant="ghost"
 								@click="copyAssistantText"
 							>
 								<CheckIcon v-if="copied" class="text-emerald-600"/>

@@ -1,15 +1,15 @@
 <script lang="ts" setup>
-import {ref} from 'vue'
-import {useRouter} from 'vue-router'
-import {AlertCircleIcon} from '@lucide/vue'
-import {ApiError} from '@/api/http.ts'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Button} from '@/components/ui/button'
-import {Card, CardContent, CardDescription, CardHeader, CardTitle,} from '@/components/ui/card'
-import {Field, FieldGroup, FieldLabel} from '@/components/ui/field'
-import {Input} from '@/components/ui/input'
-import {Spinner} from '@/components/ui/spinner'
-import {useAuthStore} from '@/stores/auth.ts'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { AlertCircleIcon } from '@lucide/vue'
+import { ApiError } from '@/api/http.ts'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useAuthStore } from '@/stores/auth.ts'
 
 const router = useRouter()
 const authStore = useAuthStore()

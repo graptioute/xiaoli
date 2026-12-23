@@ -1,4 +1,4 @@
-import {onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref} from 'vue'
+import { type MaybeRefOrGetter, onScopeDispose, ref, type Ref, toValue, watch } from 'vue'
 
 export type UseSmoothStreamOptions = {
 	source: MaybeRefOrGetter<string>
@@ -58,7 +58,7 @@ export function useSmoothStream(options: UseSmoothStreamOptions): Readonly<Ref<s
 		}
 
 		const dt =
-			lastFrameTime !== null ? Math.min	(64, Math.max(8, now - lastFrameTime)) : FRAME_MS
+			lastFrameTime !== null ? Math.min(64, Math.max(8, now - lastFrameTime)) : FRAME_MS
 		lastFrameTime = now
 
 		const catchUp = backlog * CATCH_UP_RATIO

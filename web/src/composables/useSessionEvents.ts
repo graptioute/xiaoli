@@ -1,6 +1,6 @@
-import {onUnmounted, ref, type Ref, watch} from 'vue'
-import {refreshSession, triggerUnauthorized, wasRefreshUnauthorized} from '../api/http.ts'
-import type {SseEventEnvelope, SseSnapshotData} from '../api/types.ts'
+import { onUnmounted, ref, type Ref, watch } from 'vue'
+import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '../api/http.ts'
+import type { SseEventEnvelope, SseSnapshotData } from '../api/types.ts'
 
 export type SseConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'
 
@@ -16,12 +16,12 @@ export type SessionEventHandlers = {
 	onToolStart?: (
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string; args: unknown },
+		payload: { call_id: string; name: string; args: unknown }
 	) => void
 	onToolUpdate?: (
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string },
+		payload: { call_id: string; name: string }
 	) => void
 	onToolEnd?: (
 		sessionId: string,
@@ -32,19 +32,19 @@ export type SessionEventHandlers = {
 			is_error: boolean
 			duration_ms: number | null
 			result: unknown
-		},
+		}
 	) => void
 	onQueue?: (
 		sessionId: string,
 		seq: number,
-		payload: { steering: string[]; follow_up: string[] },
+		payload: { steering: string[]; follow_up: string[] }
 	) => void
 	onTitle?: (sessionId: string, seq: number, payload: { title?: string }) => void
 	onUsage?: (sessionId: string, seq: number, payload: unknown) => void
 	onError?: (
 		sessionId: string,
 		seq: number,
-		payload: { message: string; retryable?: boolean },
+		payload: { message: string; retryable?: boolean }
 	) => void
 	onDone?: (sessionId: string, seq: number, payload: { aborted?: boolean }) => void
 }
@@ -62,7 +62,7 @@ function safeParseJson<T>(raw: string): T | null {
 
 export function useSessionEvents(
 	sessionId: Ref<string | null>,
-	handlers: SessionEventHandlers,
+	handlers: SessionEventHandlers
 ) {
 	const connectionState = ref<SseConnectionState>('idle')
 	const lastHeartbeatAt = ref<string | null>(null)
@@ -144,7 +144,7 @@ export function useSessionEvents(
 			handlers.onStatus?.({
 				sessionId: data.sessionId ?? targetId,
 				seq: data.seq,
-				state,
+				state
 			})
 		})
 
@@ -165,7 +165,7 @@ export function useSessionEvents(
 		es.addEventListener('tool_start', (event) => {
 			const env =
 				safeParseJson<SseEventEnvelope<{ call_id: string; name: string; args: unknown }>>(
-					event.data,
+					event.data
 				)
 			if (env && env.payload) {
 				handlers.onToolStart?.(env.sessionId, env.seq, env.payload)
@@ -200,7 +200,7 @@ export function useSessionEvents(
 			if (env && env.payload) {
 				handlers.onQueue?.(env.sessionId, env.seq, {
 					steering: env.payload.steering ?? [],
-					follow_up: env.payload.follow_up ?? [],
+					follow_up: env.payload.follow_up ?? []
 				})
 			}
 		})
@@ -232,7 +232,7 @@ export function useSessionEvents(
 				if (env && env.payload) {
 					handlers.onError?.(env.sessionId, env.seq, {
 						message: env.payload.message ?? '未知错误',
-						retryable: env.payload.retryable,
+						retryable: env.payload.retryable
 					})
 				}
 				return
@@ -310,7 +310,7 @@ export function useSessionEvents(
 				openStream(nextId)
 			}
 		},
-		{ immediate: true },
+		{ immediate: true }
 	)
 
 	onUnmounted(() => {
@@ -322,6 +322,6 @@ export function useSessionEvents(
 		connectionState,
 		lastHeartbeatAt,
 		reconnect,
-		disconnect,
+		disconnect
 	}
 }

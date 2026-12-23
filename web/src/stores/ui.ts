@@ -1,5 +1,5 @@
-import {defineStore} from 'pinia'
-import {ref} from 'vue'
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
 
 export const CHAT_WIDTH_STORAGE_KEY = 'xiaoli_chat_width'
 export const CHAT_WIDTH_DEFAULT = 896
@@ -106,6 +106,6 @@ export const useUiStore = defineStore('ui', () => {
 		setIsResizingChatWidth,
 		persistChatWidth,
 		resetChatWidth,
-		reset,
+		reset
 	}
 })

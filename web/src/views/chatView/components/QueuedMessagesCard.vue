@@ -1,11 +1,11 @@
 <script lang="ts" setup>
-import {nextTick, ref, watch} from 'vue'
-import {ArrowRightIcon, CheckIcon, ChevronDownIcon, PencilIcon, Trash2Icon, XIcon,} from '@lucide/vue'
-import {Button} from '@/components/ui/button'
-import {Collapsible, CollapsibleContent, CollapsibleTrigger,} from '@/components/ui/collapsible'
-import {Input} from '@/components/ui/input'
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {type QueuedMessageItem, useSessionStore} from '@/stores'
+import { nextTick, ref, watch } from 'vue'
+import { ArrowRightIcon, CheckIcon, ChevronDownIcon, PencilIcon, Trash2Icon, XIcon } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { type QueuedMessageItem, useSessionStore } from '@/stores'
 
 const sessionStore = useSessionStore()
 
@@ -19,7 +19,7 @@ watch(
 		if (nextLen > prevLen) {
 			isOpen.value = true
 		}
-	},
+	}
 )
 
 watch(
@@ -29,7 +29,7 @@ watch(
 			editingId.value = null
 			editingText.value = ''
 		}
-	},
+	}
 )
 
 function startEdit(item: QueuedMessageItem): void {

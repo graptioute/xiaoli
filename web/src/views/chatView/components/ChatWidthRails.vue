@@ -1,6 +1,6 @@
 <script lang="ts" setup>
-import {onUnmounted, ref, useTemplateRef} from 'vue'
-import {CHAT_WIDTH_MAX, CHAT_WIDTH_MIN, useUiStore} from '@/stores/ui.ts'
+import { onUnmounted, ref, useTemplateRef } from 'vue'
+import { CHAT_WIDTH_MAX, CHAT_WIDTH_MIN, useUiStore } from '@/stores/ui.ts'
 
 const uiStore = useUiStore()
 const overlayRef = useTemplateRef<HTMLElement>('overlay')

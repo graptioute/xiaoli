@@ -1,18 +1,18 @@
 <script lang="ts" setup>
-import {computed, onMounted, ref, watch} from 'vue'
-import {CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon} from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon } from '@lucide/vue'
 import BrandLogo from '@/components/BrandLogo.vue'
-import {Button} from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
-	DropdownMenuTrigger,
+	DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
-import {SidebarTrigger} from '@/components/ui/sidebar'
-import {useAuthStore, useSessionStore, useUiStore, useWorkspaceStore} from '@/stores'
+import { SidebarTrigger } from '@/components/ui/sidebar'
+import { useAuthStore, useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 
 const authStore = useAuthStore()
@@ -25,7 +25,7 @@ const composerRef = ref<InstanceType<typeof MessageComposerBox> | null>(null)
 
 const isSubmitting = computed(() => sessionStore.creatingSession || sessionStore.sendingMessage)
 const canSubmit = computed(() =>
-	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value),
+	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value)
 )
 const greetingName = computed(() => authStore.user?.displayName || authStore.user?.username || '朋友')
 
@@ -41,7 +41,7 @@ watch(
 	() => sessionStore.newSessionFocusTick,
 	() => {
 		focusInput()
-	},
+	}
 )
 
 function handleSelectWorkspace(workspaceId: string): void {

@@ -1,5 +1,5 @@
-import {apiRequest} from './http.ts'
-import type {SendMessageInput, SendMessageResult, SessionMessagesPage, SessionView,} from './types.ts'
+import { apiRequest } from './http.ts'
+import type { SendMessageInput, SendMessageResult, SessionMessagesPage, SessionView } from './types.ts'
 
 export type SessionArchiveFilter = 'exclude' | 'include' | 'only'
 
@@ -11,25 +11,25 @@ export type UpdateSessionInput = {
 
 export async function listSessions(
 	workspaceId: string,
-	options?: { archived?: SessionArchiveFilter },
+	options?: { archived?: SessionArchiveFilter }
 ): Promise<SessionView[]> {
 	const query = options?.archived ? `?archived=${encodeURIComponent(options.archived)}` : ''
 	const res = await apiRequest<{ sessions: SessionView[] }>(
-		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions${query}`,
+		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions${query}`
 	)
 	return res.sessions
 }
 
 export async function updateSession(
 	sessionId: string,
-	input: UpdateSessionInput,
+	input: UpdateSessionInput
 ): Promise<SessionView> {
 	const res = await apiRequest<{ session: SessionView }>(
 		`/api/sessions/${encodeURIComponent(sessionId)}`,
 		{
 			method: 'PATCH',
-			data: input,
-		},
+			data: input
+		}
 	)
 	return res.session
 }
@@ -39,22 +39,22 @@ export async function createSession(workspaceId: string, title?: string): Promis
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
 		{
 			method: 'POST',
-			data: title ? { title } : {},
-		},
+			data: title ? { title } : {}
+		}
 	)
 	return res.session
 }
 
 export async function getSession(sessionId: string): Promise<SessionView> {
 	const res = await apiRequest<{ session: SessionView }>(
-		`/api/sessions/${encodeURIComponent(sessionId)}`,
+		`/api/sessions/${encodeURIComponent(sessionId)}`
 	)
 	return res.session
 }
 
 export async function getSessionMessages(
 	sessionId: string,
-	params?: { limit?: number; before?: string },
+	params?: { limit?: number; before?: string }
 ): Promise<SessionMessagesPage> {
 	const qs = new URLSearchParams()
 	if (params?.limit !== undefined) {
@@ -65,25 +65,25 @@ export async function getSessionMessages(
 	}
 	const query = qs.toString()
 	return apiRequest<SessionMessagesPage>(
-		`/api/sessions/${encodeURIComponent(sessionId)}/messages${query ? `?${query}` : ''}`,
+		`/api/sessions/${encodeURIComponent(sessionId)}/messages${query ? `?${query}` : ''}`
 	)
 }
 
 export async function sendMessage(
 	sessionId: string,
-	input: SendMessageInput,
+	input: SendMessageInput
 ): Promise<SendMessageResult> {
 	return apiRequest<SendMessageResult>(
 		`/api/sessions/${encodeURIComponent(sessionId)}/messages`,
 		{
 			method: 'POST',
-			data: input,
-		},
+			data: input
+		}
 	)
 }
 
 export async function abortSession(sessionId: string): Promise<void> {
 	await apiRequest<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
-		method: 'POST',
+		method: 'POST'
 	})
 }

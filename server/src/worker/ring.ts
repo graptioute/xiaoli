@@ -1,7 +1,7 @@
 import type {Seq, UpstreamEvent} from '../protocol/protocol.ts'
 
 
-export const RING_CAPACITY = 2000
+export const RING_CAPACITY = 10_000
 
 export class SessionEventRing {
 	private readonly capacity: number

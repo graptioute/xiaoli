@@ -7,7 +7,9 @@ import type {
 	MessageBehavior,
 	QueueState,
 	SessionView,
-	SseSnapshotData
+	SseSnapshotData,
+	UserSessionStatusEvent,
+	UserSessionTitleEvent
 } from '@/api/types.ts'
 import {useWorkspaceStore} from './workspace.ts'
 
@@ -32,7 +34,10 @@ export const useSessionStore = defineStore('session', () => {
 	const sessionsByWorkspace = ref<Record<string, SessionView[]>>({})
 	const activeSessionId = ref<string | null>(null)
 	const messagesBySession = ref<Record<string, ChatMessage[]>>({})
-	const lastSeqBySession = new Map<string, number>()
+	const streamCursorBySession = new Map<string, { epoch: string | null; seq: number }>()
+	const processedDoneKeyBySession = new Map<string, string>()
+	const staleSessions = new Set<string>()
+	const needsHistorySyncOnDone = new Set<string>()
 	const queueStateBySession = ref<Record<string, QueueState>>({})
 	const pendingQueueBySession = ref<Record<string, QueuedMessageItem[]>>({})
 	const hasMoreBySession = ref<Record<string, boolean>>({})
@@ -45,7 +50,7 @@ export const useSessionStore = defineStore('session', () => {
 	const loadingMessages = ref(false)
 	const loadingOlderMessagesBySession = ref<Record<string, boolean>>({})
 	const creatingSession = ref(false)
-	const sendingMessage = ref(false)
+	const sendingMessageBySession = ref<Record<string, boolean>>({})
 	const newSessionFocusTick = ref(0)
 	const error = ref<string | null>(null)
 
@@ -160,13 +165,73 @@ export const useSessionStore = defineStore('session', () => {
 		scheduleDeltaFlush()
 	}
 
-	function acceptSeq(sessionId: string, seq: number): boolean {
-		const prev = lastSeqBySession.get(sessionId) ?? 0
-		if (seq <= prev) {
+	function isRunningStatus(status: string | null | undefined): boolean {
+		return status === 'running' || status === 'starting'
+	}
+
+	function stopStreamingTail(sessionId: string): boolean {
+		if (pendingDelta?.sessionId === sessionId) {
+			flushPendingDelta()
+		}
+		const list = messagesBySession.value[sessionId]
+		const last = list?.[list.length - 1]
+		if (last && last.role === 'assistant' && last.streaming) {
+			last.streaming = false
+			return true
+		}
+		return false
+	}
+
+	function acceptSeq(sessionId: string, seq: number, epoch?: string | null): boolean {
+		const prev = streamCursorBySession.get(sessionId)
+		if (epoch && prev?.epoch && epoch !== prev.epoch) {
+			streamCursorBySession.set(sessionId, { epoch, seq })
+			return true
+		}
+		if (prev && seq <= prev.seq) {
 			return false
 		}
-		lastSeqBySession.set(sessionId, seq)
+		streamCursorBySession.set(sessionId, { epoch: epoch ?? prev?.epoch ?? null, seq })
 		return true
+	}
+
+	function getResumeCursor(sessionId: string): { epoch: string; seq: number } | null {
+		if (staleSessions.has(sessionId) && !isRunningStatus(findSessionById(sessionId)?.status)) {
+			return null
+		}
+		const cursor = streamCursorBySession.get(sessionId)
+		if (cursor && cursor.epoch && cursor.seq >= 0) {
+			return { epoch: cursor.epoch, seq: cursor.seq }
+		}
+		return null
+	}
+
+	function flushNextQueuedMessage(
+		sessionId: string,
+		opts?: { background?: boolean; boundaryEpoch?: string | null; boundarySeq?: number }
+	): void {
+		const pending = pendingQueueBySession.value[sessionId]
+		if (!pending || pending.length === 0) return
+
+		const [next, ...rest] = pending
+		pendingQueueBySession.value[sessionId] = rest
+		if (!next) return
+
+		if (opts?.background) {
+			staleSessions.add(sessionId)
+			if (opts.boundaryEpoch && typeof opts.boundarySeq === 'number') {
+				streamCursorBySession.set(sessionId, {
+					epoch: opts.boundaryEpoch,
+					seq: opts.boundarySeq
+				})
+			} else {
+				streamCursorBySession.delete(sessionId)
+			}
+		}
+
+		void sendMessage(next.text, 'new', sessionId).catch(() => {
+			// 错误状态已由 sendMessage 写入 error
+		})
 	}
 
 	function findWorkspaceIdForSession(sessionId: string): string | null {
@@ -216,10 +281,11 @@ export const useSessionStore = defineStore('session', () => {
 		activeSessionId.value ? Boolean(loadingOlderMessagesBySession.value[activeSessionId.value]) : false
 	)
 
-	const isActiveSessionBusy = computed(() => {
-		const status = activeSession.value?.status
-		return status === 'running' || status === 'starting'
-	})
+	const sendingMessage = computed(() =>
+		activeSessionId.value ? Boolean(sendingMessageBySession.value[activeSessionId.value]) : false
+	)
+
+	const isActiveSessionBusy = computed(() => isRunningStatus(activeSession.value?.status))
 
 	const hasActiveQueue = computed(
 		() => activeQueue.value.steering.length > 0 || activeQueue.value.followUp.length > 0
@@ -245,7 +311,10 @@ export const useSessionStore = defineStore('session', () => {
 		cancelDeltaFlush()
 		pendingDelta = null
 		messagesBySession.value = {}
-		lastSeqBySession.clear()
+		streamCursorBySession.clear()
+		processedDoneKeyBySession.clear()
+		staleSessions.clear()
+		needsHistorySyncOnDone.clear()
 		queueStateBySession.value = {}
 		pendingQueueBySession.value = {}
 		hasMoreBySession.value = {}
@@ -254,14 +323,14 @@ export const useSessionStore = defineStore('session', () => {
 		loadingMessages.value = false
 		loadingOlderMessagesBySession.value = {}
 		creatingSession.value = false
-		sendingMessage.value = false
+		sendingMessageBySession.value = {}
 		newSessionFocusTick.value = 0
 		error.value = null
 	}
 
 	async function loadSessionMessages(
 		sessionId: string,
-		options?: { force?: boolean }
+		options?: { force?: boolean; preserveStreaming?: boolean }
 	): Promise<void> {
 		if (!options?.force && loadedSessions.value[sessionId]) {
 			return
@@ -286,9 +355,13 @@ export const useSessionStore = defineStore('session', () => {
 			flushPendingDelta()
 			const existing = messagesBySession.value[sessionId] ?? []
 			const tail = existing[existing.length - 1]
-			if (tail && tail.role === 'assistant' && tail.streaming) {
+			const canPreserveStreaming =
+				options?.preserveStreaming !== false && isRunningStatus(findSessionById(sessionId)?.status)
+			if (canPreserveStreaming && tail && tail.role === 'assistant' && tail.streaming) {
 				const seenIds = new Set(page.messages.map((m) => m.id))
-				messagesBySession.value[sessionId] = seenIds.has(tail.id) ? [...page.messages] : [...page.messages, tail]
+				messagesBySession.value[sessionId] = seenIds.has(tail.id)
+					? [...page.messages]
+					: [...page.messages, tail]
 			} else {
 				messagesBySession.value[sessionId] = page.messages
 			}
@@ -536,9 +609,26 @@ export const useSessionStore = defineStore('session', () => {
 	}
 
 	function selectSession(sessionId: string, workspaceId?: string): void {
+		flushPendingDelta()
 		const resolvedWsId = workspaceId ?? findWorkspaceIdForSession(sessionId)
 		if (resolvedWsId && resolvedWsId !== workspaceStore.activeWorkspaceId) {
 			workspaceStore.setActiveWorkspace(resolvedWsId)
+		}
+		if (staleSessions.has(sessionId)) {
+			staleSessions.delete(sessionId)
+			const running = isRunningStatus(findSessionById(sessionId)?.status)
+			messagesBySession.value[sessionId] = []
+			loadedSessions.value[sessionId] = false
+			if (!running) {
+				streamCursorBySession.delete(sessionId)
+			} else {
+				needsHistorySyncOnDone.add(sessionId)
+			}
+			activeSessionId.value = sessionId
+			error.value = null
+			loadingMessages.value = true
+			void loadSessionMessages(sessionId, { force: true, preserveStreaming: running })
+			return
 		}
 		activeSessionId.value = sessionId
 		error.value = null
@@ -547,6 +637,7 @@ export const useSessionStore = defineStore('session', () => {
 	}
 
 	function startNewSession(workspaceId?: string): void {
+		flushPendingDelta()
 		if (workspaceId) {
 			workspaceStore.setActiveWorkspace(workspaceId)
 		} else if (!workspaceStore.activeWorkspaceId && workspaceStore.workspaces.length > 0) {
@@ -585,7 +676,7 @@ export const useSessionStore = defineStore('session', () => {
 	): Promise<SessionView | null> {
 		const trimmed = text.trim()
 		const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
-		if (!trimmed || !wsId || creatingSession.value || sendingMessage.value) {
+		if (!trimmed || !wsId || creatingSession.value) {
 			return null
 		}
 
@@ -665,21 +756,30 @@ export const useSessionStore = defineStore('session', () => {
 	): Promise<void> {
 		const session = sessionId ? findSessionById(sessionId) : activeSession.value
 		const trimmed = text.trim()
-		if (!session || !trimmed) return
+		if (!session || !trimmed || sendingMessageBySession.value[session.id]) return
 
-		error.value = null
-		sendingMessage.value = true
+		const isActive = activeSessionId.value === session.id
+		if (isActive) {
+			error.value = null
+		}
+		sendingMessageBySession.value = {
+			...sendingMessageBySession.value,
+			[session.id]: true
+		}
 
-		flushPendingDelta()
-		const list = messagesBySession.value[session.id] ?? []
-		messagesBySession.value[session.id] = list
-		list.push({
-			id: createId(),
-			role: 'user',
-			createdAt: new Date().toISOString(),
-			text: trimmed,
-			behavior
-		})
+		const isStale = staleSessions.has(session.id)
+		if (!isStale) {
+			flushPendingDelta()
+			const list = messagesBySession.value[session.id] ?? []
+			messagesBySession.value[session.id] = list
+			list.push({
+				id: createId(),
+				role: 'user',
+				createdAt: new Date().toISOString(),
+				text: trimmed,
+				behavior
+			})
+		}
 
 		updateSessionInList(session.id, (s) => ({
 			...s,
@@ -695,10 +795,14 @@ export const useSessionStore = defineStore('session', () => {
 			})
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : '发送消息失败'
-			error.value = msg
-			const assistant = findOrCreateStreamingAssistant(session.id)
-			assistant.parts?.push({ type: 'error', message: msg })
-			assistant.streaming = false
+			if (activeSessionId.value === session.id) {
+				error.value = msg
+			}
+			if (!staleSessions.has(session.id)) {
+				const assistant = findOrCreateStreamingAssistant(session.id)
+				assistant.parts?.push({ type: 'error', message: msg })
+				assistant.streaming = false
+			}
 			updateSessionInList(session.id, (s) => ({
 				...s,
 				status: 'failed',
@@ -706,7 +810,9 @@ export const useSessionStore = defineStore('session', () => {
 			}))
 			throw err
 		} finally {
-			sendingMessage.value = false
+			const next = { ...sendingMessageBySession.value }
+			delete next[session.id]
+			sendingMessageBySession.value = next
 		}
 	}
 
@@ -724,60 +830,114 @@ export const useSessionStore = defineStore('session', () => {
 	// ---- SSE event handlers ----
 
 	function handleSnapshot(data: SseSnapshotData): void {
+		const prevSession = findSessionById(data.sessionId)
+		const prevCursor = streamCursorBySession.get(data.sessionId)
+		const effectiveStatus =
+			sendingMessageBySession.value[data.sessionId] &&
+			data.status === 'idle' &&
+			data.latestSeq === 0
+				? 'starting'
+				: data.status
+
 		updateSessionInList(data.sessionId, (s) => ({
 			...s,
-			status: data.status,
+			status: effectiveStatus,
 			model: data.model,
 			thinking: data.thinking
 		}))
-		const prevSeq = lastSeqBySession.get(data.sessionId) ?? 0
-		if (data.latestSeq < prevSeq) {
-			lastSeqBySession.set(data.sessionId, data.latestSeq)
+
+		const list = messagesBySession.value[data.sessionId]
+		const last = list?.[list.length - 1]
+		const hadActiveStreaming = Boolean(last && last.role === 'assistant' && last.streaming)
+
+		if (!isRunningStatus(effectiveStatus)) {
+			stopStreamingTail(data.sessionId)
 		}
-		if (
-			loadedSessions.value[data.sessionId] &&
-			data.latestSeq > prevSeq &&
-			data.status !== 'running'
-		) {
-			flushPendingDelta()
-			void loadSessionMessages(data.sessionId, { force: true })
+
+		const epochChanged = Boolean(
+			data.epoch && prevCursor?.epoch && data.epoch !== prevCursor.epoch
+		)
+		const wasBusyLocally = isRunningStatus(prevSession?.status)
+
+		if (data.epoch) {
+			streamCursorBySession.set(data.sessionId, {
+				epoch: data.epoch,
+				seq: data.latestSeq
+			})
+		} else if (!data.resumed) {
+			streamCursorBySession.delete(data.sessionId)
+		}
+
+		if (!data.resumed && loadedSessions.value[data.sessionId]) {
+			if (!isRunningStatus(effectiveStatus)) {
+				if (
+					epochChanged ||
+					data.latestSeq !== (prevCursor?.seq ?? 0) ||
+					hadActiveStreaming ||
+					wasBusyLocally
+				) {
+					needsHistorySyncOnDone.delete(data.sessionId)
+					void loadSessionMessages(data.sessionId, { force: true, preserveStreaming: false })
+				}
+			} else if (
+				epochChanged ||
+				(prevCursor && data.latestSeq > prevCursor.seq) ||
+				hadActiveStreaming ||
+				(wasBusyLocally && data.latestSeq > 0)
+			) {
+				needsHistorySyncOnDone.add(data.sessionId)
+			}
 		}
 	}
 
-	function handleStatus(data: { sessionId: string; seq?: number; state: string }): void {
-		if (typeof data.seq === 'number' && !acceptSeq(data.sessionId, data.seq)) {
+	function handleStatus(data: {
+		sessionId: string
+		epoch?: string
+		seq?: number
+		state: string
+	}): void {
+		if (typeof data.seq === 'number' && !acceptSeq(data.sessionId, data.seq, data.epoch)) {
 			return
 		}
 		updateSessionInList(data.sessionId, (s) => ({
 			...s,
 			status: data.state
 		}))
-		if (data.state === 'idle' || data.state === 'interrupted' || data.state === 'failed') {
-			flushPendingDelta()
-			const list = messagesBySession.value[data.sessionId]
-			const last = list?.[list.length - 1]
-			if (last && last.role === 'assistant' && last.streaming) {
-				last.streaming = false
+		if (!isRunningStatus(data.state)) {
+			stopStreamingTail(data.sessionId)
+			if (needsHistorySyncOnDone.delete(data.sessionId)) {
+				void loadSessionMessages(data.sessionId, { force: true, preserveStreaming: false })
 			}
 		}
 	}
 
-	function handleAssistantDelta(sessionId: string, seq: number, text: string): void {
-		if (!acceptSeq(sessionId, seq)) return
+	function handleAssistantDelta(
+		sessionId: string,
+		seq: number,
+		text: string,
+		epoch?: string
+	): void {
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		queueDelta(sessionId, 'text', text)
 	}
 
-	function handleThinkingDelta(sessionId: string, seq: number, text: string): void {
-		if (!acceptSeq(sessionId, seq)) return
+	function handleThinkingDelta(
+		sessionId: string,
+		seq: number,
+		text: string,
+		epoch?: string
+	): void {
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		queueDelta(sessionId, 'thinking', text)
 	}
 
 	function handleToolStart(
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string; args: unknown }
+		payload: { call_id: string; name: string; args: unknown },
+		epoch?: string
 	): void {
-		if (!acceptSeq(sessionId, seq)) return
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
@@ -795,9 +955,10 @@ export const useSessionStore = defineStore('session', () => {
 	function handleToolUpdate(
 		sessionId: string,
 		seq: number,
-		_payload: { call_id: string; name: string }
+		_payload: { call_id: string; name: string },
+		epoch?: string
 	): void {
-		acceptSeq(sessionId, seq)
+		acceptSeq(sessionId, seq, epoch)
 	}
 
 	function handleToolEnd(
@@ -809,9 +970,10 @@ export const useSessionStore = defineStore('session', () => {
 			is_error: boolean
 			duration_ms: number | null
 			result: unknown
-		}
+		},
+		epoch?: string
 	): void {
-		if (!acceptSeq(sessionId, seq)) return
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
@@ -842,17 +1004,23 @@ export const useSessionStore = defineStore('session', () => {
 	function handleQueue(
 		sessionId: string,
 		seq: number,
-		payload: { steering: string[]; follow_up: string[] }
+		payload: { steering: string[]; follow_up: string[] },
+		epoch?: string
 	): void {
-		if (!acceptSeq(sessionId, seq)) return
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		queueStateBySession.value[sessionId] = {
 			steering: payload.steering,
 			followUp: payload.follow_up
 		}
 	}
 
-	function handleTitle(sessionId: string, seq: number, payload: { title?: string }): void {
-		if (!acceptSeq(sessionId, seq)) return
+	function handleTitle(
+		sessionId: string,
+		seq: number,
+		payload: { title?: string },
+		epoch?: string
+	): void {
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		if (payload.title) {
 			updateSessionInList(sessionId, (s) => ({ ...s, title: payload.title! }))
 		}
@@ -861,9 +1029,10 @@ export const useSessionStore = defineStore('session', () => {
 	function handleError(
 		sessionId: string,
 		seq: number,
-		payload: { message: string; retryable?: boolean }
+		payload: { message: string; retryable?: boolean },
+		epoch?: string
 	): void {
-		if (!acceptSeq(sessionId, seq)) return
+		if (!acceptSeq(sessionId, seq, epoch)) return
 		flushPendingDelta()
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		msg.parts!.push({ type: 'error', message: payload.message })
@@ -875,8 +1044,17 @@ export const useSessionStore = defineStore('session', () => {
 		}))
 	}
 
-	function handleDone(sessionId: string, seq: number, payload: { aborted?: boolean }): void {
-		if (!acceptSeq(sessionId, seq)) return
+	function handleDone(
+		sessionId: string,
+		seq: number,
+		payload: { aborted?: boolean },
+		epoch?: string
+	): void {
+		if (!acceptSeq(sessionId, seq, epoch)) return
+		const doneKey = epoch ? `${epoch}:${seq}` : `seq:${seq}`
+		const alreadyFlushed = processedDoneKeyBySession.get(sessionId) === doneKey
+		processedDoneKeyBySession.set(sessionId, doneKey)
+
 		flushPendingDelta()
 		const list = messagesBySession.value[sessionId]
 		const last = list?.[list.length - 1]
@@ -892,18 +1070,82 @@ export const useSessionStore = defineStore('session', () => {
 			status: 'idle'
 		}))
 
-		if (!payload.aborted) {
-			const pending = pendingQueueBySession.value[sessionId]
-			if (pending && pending.length > 0) {
-				const [next, ...rest] = pending
-				pendingQueueBySession.value[sessionId] = rest
-				if (next) {
-					void sendMessage(next.text, 'new', sessionId).catch(() => {
-						// 错误状态已由 sendMessage 写入 error
-					})
-				}
+		if (needsHistorySyncOnDone.delete(sessionId)) {
+			void loadSessionMessages(sessionId, { force: true, preserveStreaming: false })
+		}
+
+		if (!payload.aborted && !alreadyFlushed) {
+			flushNextQueuedMessage(sessionId, {
+				background: sessionId !== activeSessionId.value,
+				boundaryEpoch: epoch ?? streamCursorBySession.get(sessionId)?.epoch ?? null,
+				boundarySeq: seq
+			})
+		}
+	}
+
+	function handleUserSessionStatus(
+		data: UserSessionStatusEvent,
+		options?: { activeStreamOpen?: boolean }
+	): void {
+		if (data.sessionId === activeSessionId.value && options?.activeStreamOpen) {
+			return
+		}
+		if (
+			sendingMessageBySession.value[data.sessionId] &&
+			data.status === 'idle' &&
+			data.kind !== 'done'
+		) {
+			return
+		}
+		updateSessionInList(data.sessionId, (s) => ({
+			...s,
+			status: data.status,
+			...(data.lastError !== undefined ? { lastError: data.lastError } : {}),
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {})
+		}))
+
+		if (data.kind === 'done') {
+			const doneKey =
+				typeof data.seq === 'number'
+					? data.epoch
+						? `${data.epoch}:${data.seq}`
+						: `seq:${data.seq}`
+					: null
+			const alreadyFlushed =
+				doneKey !== null && processedDoneKeyBySession.get(data.sessionId) === doneKey
+			if (doneKey !== null) {
+				processedDoneKeyBySession.set(data.sessionId, doneKey)
+			}
+			if (!data.aborted && !alreadyFlushed) {
+				flushNextQueuedMessage(data.sessionId, {
+					background: true,
+					boundaryEpoch: data.epoch ?? null,
+					boundarySeq: data.seq
+				})
 			}
 		}
+	}
+
+	function handleUserSessionTitle(data: UserSessionTitleEvent): void {
+		if (!data.title) return
+		updateSessionInList(data.sessionId, (s) => ({
+			...s,
+			title: data.title,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {})
+		}))
+	}
+
+	async function refreshWorkspacesWithActiveRuns(): Promise<void> {
+		const wsIds = new Set<string>()
+		for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
+			if (
+				list.some((s) => s.id !== activeSessionId.value && isRunningStatus(s.status))
+			) {
+				wsIds.add(wsId)
+			}
+		}
+		if (wsIds.size === 0) return
+		await Promise.allSettled([...wsIds].map((wsId) => loadSessionsForWorkspace(wsId)))
 	}
 
 	return {
@@ -925,6 +1167,7 @@ export const useSessionStore = defineStore('session', () => {
 		loadingOlderMessages,
 		creatingSession,
 		sendingMessage,
+		sendingMessageBySession,
 		newSessionFocusTick,
 		error,
 		setUserContext,
@@ -950,6 +1193,7 @@ export const useSessionStore = defineStore('session', () => {
 		sendQueuedNow,
 		sendMessage,
 		abortActiveSession,
+		getResumeCursor,
 		handleSnapshot,
 		handleStatus,
 		handleAssistantDelta,
@@ -960,6 +1204,9 @@ export const useSessionStore = defineStore('session', () => {
 		handleQueue,
 		handleTitle,
 		handleError,
-		handleDone
+		handleDone,
+		handleUserSessionStatus,
+		handleUserSessionTitle,
+		refreshWorkspacesWithActiveRuns
 	}
 })

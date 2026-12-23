@@ -37,6 +37,11 @@ const SendMessageBody = Type.Object({
 	clientMessageId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 })
 
+const SessionEventsQuery = Type.Object({
+	after_seq: Type.Optional(Type.Integer({ minimum: 0 })),
+	epoch: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+})
+
 export async function registerSessionRoutes(
 	app: AppInstance,
 	{ sessionsService, workerManager }: RouteContext,
@@ -122,10 +127,33 @@ export async function registerSessionRoutes(
 	)
 
 	app.get(
+		'/api/events',
+		{ preHandler: [requireAuth] },
+		async (request, reply) => {
+			const userId = getAuth(request).userId
+
+			await reply.hijack()
+			const raw = reply.raw
+			raw.writeHead(200, {
+				'Content-Type': 'text/event-stream; charset=utf-8',
+				'Cache-Control': 'no-cache, no-transform',
+				Connection: 'keep-alive',
+				'X-Accel-Buffering': 'no',
+			})
+
+			const unsubscribe = workerManager.sse.subscribeUser(userId, raw)
+			request.raw.on('close', unsubscribe)
+
+			raw.write(formatSse('connected', { at: new Date().toISOString() }))
+		},
+	)
+
+	app.get(
 		'/api/sessions/:id/events',
-		{ preHandler: [requireAuth], schema: { params: IdParams } },
+		{ preHandler: [requireAuth], schema: { params: IdParams, querystring: SessionEventsQuery } },
 		async (request, reply) => {
 			const session = await sessionsService.getOwned(getAuth(request).userId, request.params.id)
+			workerManager.registerSessionOwner(session.id, session.user_id)
 
 			await reply.hijack()
 			const raw = reply.raw
@@ -141,30 +169,56 @@ export async function registerSessionRoutes(
 			request.raw.on('close', unsubscribe)
 
 			const lastEventIdHeader = request.headers['last-event-id']
-			const lastSeq = typeof lastEventIdHeader === 'string' ? Number(lastEventIdHeader) : NaN
-			const ring = workerManager.getRing(session.id)
+			const headerSeq =
+				typeof lastEventIdHeader === 'string' && lastEventIdHeader.trim() !== ''
+					? Number(lastEventIdHeader)
+					: NaN
+			const lastSeq =
+				Number.isInteger(headerSeq) && headerSeq >= 0
+					? headerSeq
+					: typeof request.query.after_seq === 'number'
+						? request.query.after_seq
+						: null
 
-			if (Number.isInteger(lastSeq) && lastSeq >= 0 && ring.has(lastSeq + 1)) {
+			const ring = workerManager.getRing(session.id)
+			const queryEpoch = request.query.epoch
+			const epochMatches =
+				ring.epoch !== null && (queryEpoch === undefined || queryEpoch === ring.epoch)
+			const canResume =
+				lastSeq !== null &&
+				epochMatches &&
+				lastSeq <= ring.latestSeq &&
+				ring.has(lastSeq + 1)
+
+			if (canResume) {
 				for (const frame of ring.since(lastSeq + 1)) {
 					raw.write(
 						formatSse(
 							frame.kind,
-							{ sessionId: frame.session_id, seq: frame.seq, kind: frame.kind, payload: frame.payload },
+							{
+								sessionId: frame.session_id,
+								epoch: frame.epoch,
+								seq: frame.seq,
+								kind: frame.kind,
+								payload: frame.payload,
+							},
 							frame.seq,
 						),
 					)
 				}
-			} else {
-				raw.write(
-					formatSse('snapshot', {
-						sessionId: session.id,
-						status: session.status,
-						model: session.model,
-						thinking: session.thinking,
-						latestSeq: ring.latestSeq,
-					}),
-				)
 			}
+
+			raw.write(
+				formatSse('snapshot', {
+					sessionId: session.id,
+					status: session.status,
+					model: session.model,
+					thinking: session.thinking,
+					epoch: ring.epoch,
+					latestSeq: ring.latestSeq,
+					resumed: canResume,
+				}),
+			)
 		},
 	)
 }

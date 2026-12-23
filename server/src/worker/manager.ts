@@ -18,6 +18,7 @@ export class WorkerManager {
 	private readonly db: AppDb
 	private readonly log: FastifyBaseLogger
 	private readonly rings = new Map<string, SessionEventRing>()
+	private readonly sessionOwners = new Map<string, string>()
 	private readonly statusPollMs: number
 	private readonly offlineThresholdMs: number
 
@@ -70,6 +71,26 @@ export class WorkerManager {
 		return ring
 	}
 
+	registerSessionOwner(sessionId: string, userId: string): void {
+		this.sessionOwners.set(sessionId, userId)
+	}
+
+	notifySessionStatus(
+		userId: string,
+		sessionId: string,
+		status: string,
+		extra?: { lastError?: string | null },
+	): void {
+		this.registerSessionOwner(sessionId, userId)
+		this.sse.publishUser(userId, 'session_status', {
+			sessionId,
+			status,
+			kind: 'status',
+			...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {}),
+			updatedAt: new Date().toISOString(),
+		})
+	}
+
 	async sendMessage(input: {
 		sessionId: string,
 		userId: string,
@@ -79,6 +100,7 @@ export class WorkerManager {
 		behaviour?: 'new' | 'steer' | 'follow_up',
 		clientMessageId?: string
 	}): Promise<{ reqId: string, sessionFile: string, piSessionId: string }> {
+		this.registerSessionOwner(input.sessionId, input.userId)
 		const ensured = await this.client.ensureSession({
 			req_id: uuidv7(),
 			session_id: input.sessionId,
@@ -128,6 +150,44 @@ export class WorkerManager {
 		await this.client.shutdownSession(sessionId).catch(() => undefined)
 		this.streams.closeSession(sessionId)
 		this.rings.delete(sessionId)
+		this.sessionOwners.delete(sessionId)
+	}
+
+	private publishUserSessionStatus(
+		sessionId: string,
+		payload: {
+			status: string,
+			kind: 'status' | 'done' | 'error' | 'worker_exited' | 'agent_offline',
+			aborted?: boolean,
+			lastError?: string | null,
+			seq?: number,
+			epoch?: string,
+		},
+	): void {
+		const userId = this.sessionOwners.get(sessionId)
+		if (!userId) {
+			return
+		}
+		this.sse.publishUser(userId, 'session_status', {
+			sessionId,
+			...payload,
+			updatedAt: new Date().toISOString(),
+		})
+	}
+
+	private publishUserSessionTitle(
+		sessionId: string,
+		payload: { title: string, seq?: number, epoch?: string },
+	): void {
+		const userId = this.sessionOwners.get(sessionId)
+		if (!userId) {
+			return
+		}
+		this.sse.publishUser(userId, 'session_title', {
+			sessionId,
+			...payload,
+			updatedAt: new Date().toISOString(),
+		})
 	}
 
 	private async pollAgentStatus(): Promise<void> {
@@ -137,6 +197,7 @@ export class WorkerManager {
 			this.agentOffline = false
 
 			for (const s of status.sessions) {
+				this.registerSessionOwner(s.session_id, s.user_id)
 				if (s.state !== 'failed') {
 					this.streams.attachIfNeeded(s.session_id, s.epoch)
 				}
@@ -159,6 +220,11 @@ export class WorkerManager {
 						sessionId: sid,
 						state: 'interrupted',
 					})
+					this.publishUserSessionStatus(sid, {
+						status: 'interrupted',
+						kind: 'agent_offline',
+						lastError: 'worker agent unreachable',
+					})
 				}
 			}
 		}
@@ -171,6 +237,7 @@ export class WorkerManager {
 		}
 
 		if (frame.type === 'session_snapshot') {
+			this.registerSessionOwner(frame.session_id, frame.summary.user_id)
 			this.getRing(frame.session_id).syncEpoch(frame.epoch, frame.latest_seq)
 			return
 		}
@@ -188,8 +255,12 @@ export class WorkerManager {
 
 		if (frame.type === 'worker_exited') {
 			const nextStatus = frame.exit_code === 0 ? 'idle' : 'interrupted'
+			const lastError =
+				frame.exit_code === 0
+					? null
+					: `worker exited (${frame.exit_code ?? frame.signal ?? 'unknown'})`
 			void updateSessionStatus(this.db, frame.session_id, nextStatus, {
-				lastError: frame.exit_code === 0 ? null : `worker exited (${frame.exit_code ?? frame.signal ?? 'unknown'})`
+				lastError
 			}).catch(err => {
 				this.log.error({ err }, 'failed to sync worker_exited status')
 			})
@@ -197,6 +268,11 @@ export class WorkerManager {
 			this.sse.publishRaw(frame.session_id, 'status', {
 				sessionId: frame.session_id,
 				state: nextStatus,
+			})
+			this.publishUserSessionStatus(frame.session_id, {
+				status: nextStatus,
+				kind: 'worker_exited',
+				lastError,
 			})
 		}
 	}
@@ -211,17 +287,48 @@ export class WorkerManager {
 			}).catch(err => {
 				this.log.error({ err }, 'failed, to mark session running')
 			})
+			this.publishUserSessionStatus(frame.session_id, {
+				status: 'running',
+				kind: 'status',
+				seq: frame.seq,
+				epoch: frame.epoch,
+			})
 		} else if (frame.kind === 'done') {
+			const aborted = Boolean((frame.payload as { aborted?: boolean } | null)?.aborted)
 			void updateSessionStatus(this.db, frame.session_id, 'idle', { lastError: null })
 				.catch((err) => {
 					this.log.error({ err }, 'failed to mark session idle')
 				})
+			this.publishUserSessionStatus(frame.session_id, {
+				status: 'idle',
+				kind: 'done',
+				aborted,
+				lastError: null,
+				seq: frame.seq,
+				epoch: frame.epoch,
+			})
 		} else if (frame.kind === 'error') {
 			const msg = (frame.payload as { message?: string } | null)?.message ?? 'unknown error'
 			void updateSessionStatus(this.db, frame.session_id, 'failed', { lastError: msg })
 				.catch(err => {
 					this.log.error({ err }, 'failed to mark session failed')
 				})
+			this.publishUserSessionStatus(frame.session_id, {
+				status: 'failed',
+				kind: 'error',
+				lastError: msg,
+				seq: frame.seq,
+				epoch: frame.epoch,
+			})
+		} else if (frame.kind === 'title') {
+			const title = (frame.payload as { title?: string } | null)?.title
+			if (typeof title === 'string' && title.length > 0) {
+				this.publishUserSessionTitle(frame.session_id, {
+					title,
+					seq: frame.seq,
+					epoch: frame.epoch,
+				})
+			}
 		}
 	}
 }

@@ -64,14 +64,36 @@ export type SseSnapshotData = {
 	status: string
 	model: string | null
 	thinking: string | null
+	epoch?: string | null
 	latestSeq: number
+	resumed?: boolean
 }
 
 export type SseEventEnvelope<T = unknown> = {
 	sessionId: string
+	epoch?: string
 	seq: number
 	kind: SseEventKind
 	payload: T
+}
+
+export type UserSessionStatusEvent = {
+	sessionId: string
+	status: string
+	kind: 'status' | 'done' | 'error' | 'worker_exited' | 'agent_offline'
+	aborted?: boolean
+	lastError?: string | null
+	seq?: number
+	epoch?: string
+	updatedAt?: string
+}
+
+export type UserSessionTitleEvent = {
+	sessionId: string
+	title: string
+	seq?: number
+	epoch?: string
+	updatedAt?: string
 }
 
 export type ToolCallPart = {

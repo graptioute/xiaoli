@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { storeToRefs } from 'pinia'
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import ChangePasswordModal from './components/modal/ChangePasswordModal.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import CreateWorkspaceModal from './components/modal/CreateWorkspaceModal.vue'
@@ -8,6 +8,7 @@ import RenameSessionModal from './components/modal/RenameSessionModal.vue'
 import SidebarPanel from './components/SidebarPanel.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useSessionEvents } from '@/composables/useSessionEvents.ts'
+import { useUserEvents } from '@/composables/useUserEvents.ts'
 import { useAuthStore, useSessionStore } from '@/stores'
 
 const authStore = useAuthStore()
@@ -15,6 +16,7 @@ const sessionStore = useSessionStore()
 const { activeSessionId } = storeToRefs(sessionStore)
 
 const { connectionState, reconnect } = useSessionEvents(activeSessionId, {
+	getResumeCursor: sessionStore.getResumeCursor,
 	onSnapshot: sessionStore.handleSnapshot,
 	onStatus: sessionStore.handleStatus,
 	onAssistantDelta: sessionStore.handleAssistantDelta,
@@ -27,6 +29,20 @@ const { connectionState, reconnect } = useSessionEvents(activeSessionId, {
 	onError: sessionStore.handleError,
 	onDone: sessionStore.handleDone
 })
+
+useUserEvents(
+	computed(() => Boolean(authStore.user)),
+	{
+		onSessionStatus: (data) =>
+			sessionStore.handleUserSessionStatus(data, {
+				activeStreamOpen: connectionState.value === 'open'
+			}),
+		onSessionTitle: sessionStore.handleUserSessionTitle,
+		onReconnected: () => {
+			void sessionStore.refreshWorkspacesWithActiveRuns()
+		}
+	}
+)
 
 onMounted(async () => {
 	if (authStore.user) {

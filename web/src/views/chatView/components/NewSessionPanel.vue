@@ -23,7 +23,7 @@ const uiStore = useUiStore()
 const draftText = ref('')
 const composerRef = ref<InstanceType<typeof MessageComposerBox> | null>(null)
 
-const isSubmitting = computed(() => sessionStore.creatingSession || sessionStore.sendingMessage)
+const isSubmitting = computed(() => sessionStore.creatingSession)
 const canSubmit = computed(() =>
 	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value)
 )

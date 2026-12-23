@@ -226,6 +226,7 @@ export class SessionService {
 		}
 
 		await updateSessionStatus(this.db, session.id, 'starting')
+		this.workers.notifySessionStatus(session.user_id, session.id, 'starting', { lastError: null })
 
 		const expectedSessionFile = session.session_file ?? defaultSessionFile(session.workspace_id, session.id)
 		const { reqId, sessionFile, piSessionId } = await this.workers.sendMessage({

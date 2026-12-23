@@ -5,23 +5,27 @@ import type { SseEventEnvelope, SseSnapshotData } from '../api/types.ts'
 export type SseConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'
 
 export type SessionEventHandlers = {
+	getResumeCursor?: (sessionId: string) => { epoch: string; seq: number } | null
 	onSnapshot?: (data: SseSnapshotData) => void
 	onStatus?: (data: {
 		sessionId: string
+		epoch?: string
 		seq?: number
 		state: string
 	}) => void
-	onAssistantDelta?: (sessionId: string, seq: number, text: string) => void
-	onThinkingDelta?: (sessionId: string, seq: number, text: string) => void
+	onAssistantDelta?: (sessionId: string, seq: number, text: string, epoch?: string) => void
+	onThinkingDelta?: (sessionId: string, seq: number, text: string, epoch?: string) => void
 	onToolStart?: (
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string; args: unknown }
+		payload: { call_id: string; name: string; args: unknown },
+		epoch?: string
 	) => void
 	onToolUpdate?: (
 		sessionId: string,
 		seq: number,
-		payload: { call_id: string; name: string }
+		payload: { call_id: string; name: string },
+		epoch?: string
 	) => void
 	onToolEnd?: (
 		sessionId: string,
@@ -32,21 +36,34 @@ export type SessionEventHandlers = {
 			is_error: boolean
 			duration_ms: number | null
 			result: unknown
-		}
+		},
+		epoch?: string
 	) => void
 	onQueue?: (
 		sessionId: string,
 		seq: number,
-		payload: { steering: string[]; follow_up: string[] }
+		payload: { steering: string[]; follow_up: string[] },
+		epoch?: string
 	) => void
-	onTitle?: (sessionId: string, seq: number, payload: { title?: string }) => void
-	onUsage?: (sessionId: string, seq: number, payload: unknown) => void
+	onTitle?: (
+		sessionId: string,
+		seq: number,
+		payload: { title?: string },
+		epoch?: string
+	) => void
+	onUsage?: (sessionId: string, seq: number, payload: unknown, epoch?: string) => void
 	onError?: (
 		sessionId: string,
 		seq: number,
-		payload: { message: string; retryable?: boolean }
+		payload: { message: string; retryable?: boolean },
+		epoch?: string
 	) => void
-	onDone?: (sessionId: string, seq: number, payload: { aborted?: boolean }) => void
+	onDone?: (
+		sessionId: string,
+		seq: number,
+		payload: { aborted?: boolean },
+		epoch?: string
+	) => void
 }
 
 const BACKOFF_DELAYS_MS = [1000, 2000, 5000, 5000, 5000]
@@ -104,7 +121,14 @@ export function useSessionEvents(
 		currentTargetId = targetId
 		connectionState.value = retryCount.value > 0 ? 'reconnecting' : 'connecting'
 
-		const url = `/api/sessions/${encodeURIComponent(targetId)}/events`
+		const qs = new URLSearchParams()
+		const cursor = handlers.getResumeCursor?.(targetId)
+		if (cursor && cursor.epoch && cursor.seq >= 0) {
+			qs.set('after_seq', String(cursor.seq))
+			qs.set('epoch', cursor.epoch)
+		}
+		const query = qs.toString()
+		const url = `/api/sessions/${encodeURIComponent(targetId)}/events${query ? `?${query}` : ''}`
 		const es = new EventSource(url, { withCredentials: true })
 		source = es
 
@@ -117,11 +141,13 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('heartbeat', (event) => {
+			if (source !== es) return
 			const data = safeParseJson<{ at?: string }>(event.data)
 			lastHeartbeatAt.value = data?.at ?? new Date().toISOString()
 		})
 
 		es.addEventListener('snapshot', (event) => {
+			if (source !== es) return
 			const data = safeParseJson<SseSnapshotData>(event.data)
 			if (data) {
 				handlers.onSnapshot?.(data)
@@ -129,11 +155,13 @@ export function useSessionEvents(
 		})
 
 		// status 事件兼容两种格式：
-		// 1) 普通 agent 事件：{ sessionId, seq, kind: 'status', payload: { state } }
+		// 1) 普通 agent 事件：{ sessionId, epoch, seq, kind: 'status', payload: { state } }
 		// 2) worker_exited 通过 publishRaw 发送：{ sessionId, state }
 		es.addEventListener('status', (event) => {
+			if (source !== es) return
 			const data = safeParseJson<{
 				sessionId?: string
+				epoch?: string
 				seq?: number
 				payload?: { state?: string }
 				state?: string
@@ -143,43 +171,49 @@ export function useSessionEvents(
 			if (!state) return
 			handlers.onStatus?.({
 				sessionId: data.sessionId ?? targetId,
+				epoch: data.epoch,
 				seq: data.seq,
 				state
 			})
 		})
 
 		es.addEventListener('assistant_delta', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ text?: string }>>(event.data)
 			if (env && typeof env.payload?.text === 'string') {
-				handlers.onAssistantDelta?.(env.sessionId, env.seq, env.payload.text)
+				handlers.onAssistantDelta?.(env.sessionId, env.seq, env.payload.text, env.epoch)
 			}
 		})
 
 		es.addEventListener('thinking_delta', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ text?: string }>>(event.data)
 			if (env && typeof env.payload?.text === 'string') {
-				handlers.onThinkingDelta?.(env.sessionId, env.seq, env.payload.text)
+				handlers.onThinkingDelta?.(env.sessionId, env.seq, env.payload.text, env.epoch)
 			}
 		})
 
 		es.addEventListener('tool_start', (event) => {
+			if (source !== es) return
 			const env =
 				safeParseJson<SseEventEnvelope<{ call_id: string; name: string; args: unknown }>>(
 					event.data
 				)
 			if (env && env.payload) {
-				handlers.onToolStart?.(env.sessionId, env.seq, env.payload)
+				handlers.onToolStart?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 
 		es.addEventListener('tool_update', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ call_id: string; name: string }>>(event.data)
 			if (env && env.payload) {
-				handlers.onToolUpdate?.(env.sessionId, env.seq, env.payload)
+				handlers.onToolUpdate?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 
 		es.addEventListener('tool_end', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<
 				SseEventEnvelope<{
 					call_id: string
@@ -190,32 +224,40 @@ export function useSessionEvents(
 				}>
 			>(event.data)
 			if (env && env.payload) {
-				handlers.onToolEnd?.(env.sessionId, env.seq, env.payload)
+				handlers.onToolEnd?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 
 		es.addEventListener('queue', (event) => {
+			if (source !== es) return
 			const env =
 				safeParseJson<SseEventEnvelope<{ steering?: string[]; follow_up?: string[] }>>(event.data)
 			if (env && env.payload) {
-				handlers.onQueue?.(env.sessionId, env.seq, {
-					steering: env.payload.steering ?? [],
-					follow_up: env.payload.follow_up ?? []
-				})
+				handlers.onQueue?.(
+					env.sessionId,
+					env.seq,
+					{
+						steering: env.payload.steering ?? [],
+						follow_up: env.payload.follow_up ?? []
+					},
+					env.epoch
+				)
 			}
 		})
 
 		es.addEventListener('title', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ title?: string }>>(event.data)
 			if (env && env.payload) {
-				handlers.onTitle?.(env.sessionId, env.seq, env.payload)
+				handlers.onTitle?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 
 		es.addEventListener('usage', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<unknown>>(event.data)
 			if (env) {
-				handlers.onUsage?.(env.sessionId, env.seq, env.payload)
+				handlers.onUsage?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 
@@ -223,6 +265,7 @@ export function useSessionEvents(
 		// 1) 服务端推送的命名事件 `event: error`（MessageEvent，带 JSON data）
 		// 2) 连接级错误（普通 Event，例如 401 / 断网），触发自动刷新与重连
 		es.addEventListener('error', (event) => {
+			if (source !== es) return
 			if (event instanceof MessageEvent) {
 				if (typeof event.data !== 'string') {
 					return
@@ -230,15 +273,19 @@ export function useSessionEvents(
 				const env =
 					safeParseJson<SseEventEnvelope<{ message?: string; retryable?: boolean }>>(event.data)
 				if (env && env.payload) {
-					handlers.onError?.(env.sessionId, env.seq, {
-						message: env.payload.message ?? '未知错误',
-						retryable: env.payload.retryable
-					})
+					handlers.onError?.(
+						env.sessionId,
+						env.seq,
+						{
+							message: env.payload.message ?? '未知错误',
+							retryable: env.payload.retryable
+						},
+						env.epoch
+					)
 				}
 				return
 			}
 
-			if (source !== es) return
 			es.close()
 			source = null
 
@@ -250,9 +297,10 @@ export function useSessionEvents(
 		})
 
 		es.addEventListener('done', (event) => {
+			if (source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
 			if (env) {
-				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {})
+				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {}, env.epoch)
 			}
 		})
 	}

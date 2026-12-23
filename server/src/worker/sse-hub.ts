@@ -19,6 +19,7 @@ export function formatSse(event: string, date: unknown, id?: number) {
 
 export class SseHub {
 	private readonly clients = new Map<string, Set<ServerResponse>>()
+	private readonly userClients = new Map<string, Set<ServerResponse>>()
 	private readonly heartbeatTimer: NodeJS.Timeout
 
 	constructor() {
@@ -30,7 +31,13 @@ export class SseHub {
 					this.safeWrite(res, chunk, set)
 				}
 			}
+			for (const set of this.userClients.values()) {
+				for (const res of set) {
+					this.safeWrite(res, chunk, set)
+				}
+			}
 		}, HEARTBEAT_MS)
+		this.heartbeatTimer.unref()
 	}
 
 	subscribe(sessionId: string, res: ServerResponse) {
@@ -50,6 +57,23 @@ export class SseHub {
 		}
 	}
 
+	subscribeUser(userId: string, res: ServerResponse) {
+		let set = this.userClients.get(userId)
+		if (!set) {
+			set = new Set()
+			this.userClients.set(userId, set)
+		}
+
+		set.add(res)
+
+		return () => {
+			set.delete(res)
+			if (set.size === 0) {
+				this.userClients.delete(userId)
+			}
+		}
+	}
+
 	publishEvent(frame: UpstreamEvent) {
 		const set = this.clients.get(frame.session_id)
 		if (!set || set.size === 0) {
@@ -58,7 +82,13 @@ export class SseHub {
 
 		const chunk = formatSse(
 			frame.kind,
-			{ sessionId: frame.session_id, seq: frame.seq, kind: frame.kind, payload: frame.payload },
+			{
+				sessionId: frame.session_id,
+				epoch: frame.epoch,
+				seq: frame.seq,
+				kind: frame.kind,
+				payload: frame.payload,
+			},
 			frame.seq
 		)
 
@@ -80,15 +110,32 @@ export class SseHub {
 		}
 	}
 
+	publishUser(userId: string, event: string, payload: unknown): void {
+		const set = this.userClients.get(userId)
+		if (!set || set.size === 0) {
+			return
+		}
+
+		const chunk = formatSse(event, payload)
+		for (const res of set) {
+			this.safeWrite(res, chunk, set)
+		}
+	}
+
 	close(): void {
 		clearInterval(this.heartbeatTimer)
 		for (const set of this.clients.values()) {
 			for (const res of set) {
 				res.end()
-				res.end()
 			}
 		}
 		this.clients.clear()
+		for (const set of this.userClients.values()) {
+			for (const res of set) {
+				res.end()
+			}
+		}
+		this.userClients.clear()
 	}
 
 

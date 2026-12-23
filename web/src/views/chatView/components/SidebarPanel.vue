@@ -384,7 +384,7 @@ function userInitial(u: PublicUser | null): string {
 				<div
 					:class="[
             'flex shrink-0 items-center justify-end gap-0.5 overflow-hidden transition-[width,opacity,margin] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
-            searchOpen ? 'pointer-events-none ml-0 w-0 opacity-0' : 'ml-0.5 w-[54px] opacity-100',
+            searchOpen ? 'pointer-events-none ml-0 w-0 opacity-0' : 'ml-0.5 w-13.5 opacity-100',
           ]"
 				>
 					<DropdownMenu>
@@ -506,7 +506,7 @@ function userInitial(u: PublicUser | null): string {
                               ? 'text-primary'
                               : 'text-muted-foreground'
                           "
-													class="size-4 transition-opacity group-hover/ws:opacity-0 group-has-[:focus-visible]/ws:opacity-0"
+													class="size-4 transition-opacity group-hover/ws:opacity-0 group-has-focus-visible/ws:opacity-0"
 												/>
                         <FolderIcon
 													v-else
@@ -515,11 +515,11 @@ function userInitial(u: PublicUser | null): string {
                               ? 'text-primary'
                               : 'text-muted-foreground'
                           "
-													class="size-4 transition-opacity group-hover/ws:opacity-0 group-has-[:focus-visible]/ws:opacity-0"
+													class="size-4 transition-opacity group-hover/ws:opacity-0 group-has-focus-visible/ws:opacity-0"
 												/>
                         <PlayIcon
 													:class="isWorkspaceExpanded(ws.id) ? 'rotate-90' : 'rotate-0'"
-													class="absolute size-2.5 fill-current text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 group-hover/ws:opacity-100 group-has-[:focus-visible]/ws:opacity-100"
+													class="absolute size-2.5 fill-current text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 group-hover/ws:opacity-100 group-has-focus-visible/ws:opacity-100"
 												/>
                       </span>
 											<span class="truncate">{{ ws.name }}</span>
@@ -570,11 +570,11 @@ function userInitial(u: PublicUser | null): string {
 											<SidebarMenuButton
 												:class="
                           !session.archivedAt
-                            ? 'group-hover/session:pr-20 group-has-[[data-state=open]]/session:pr-20 group-has-[:focus-visible]/session:pr-20'
-                            : 'group-hover/session:pr-14 group-has-[[data-state=open]]/session:pr-14 group-has-[:focus-visible]/session:pr-14'
+                            ? 'group-hover/session:pr-20 group-has-data-[state=open]/session:pr-20 group-has-focus-visible/session:pr-20'
+                            : 'group-hover/session:pr-14 group-has-data-[state=open]/session:pr-14 group-has-focus-visible/session:pr-14'
                         "
 												:is-active="session.id === sessionStore.activeSessionId"
-												class="h-8 justify-between gap-2 rounded-lg px-2.5 text-[13px] font-normal transition-[padding,background-color] group-hover/session:gap-0 group-has-[[data-state=open]]/session:gap-0 group-has-[:focus-visible]/session:gap-0 data-[active=true]:font-medium"
+												class="h-8 justify-between gap-2 rounded-lg px-2.5 text-[13px] font-normal transition-[padding,background-color] group-hover/session:gap-0 group-has-data-[state=open]/session:gap-0 group-has-focus-visible/session:gap-0 data-[active=true]:font-medium"
 												@click="handleSelectSession(session.id, ws.id)"
 											>
                         <span class="flex min-w-0 flex-1 items-center gap-1.5">
@@ -594,7 +594,7 @@ function userInitial(u: PublicUser | null): string {
 													/>
                         </span>
 												<span
-													class="flex max-w-16 shrink-0 items-center gap-1 overflow-hidden transition-[max-width,opacity] duration-150 group-hover/session:max-w-0 group-hover/session:opacity-0 group-has-[[data-state=open]]/session:max-w-0 group-has-[[data-state=open]]/session:opacity-0 group-has-[:focus-visible]/session:max-w-0 group-has-[:focus-visible]/session:opacity-0"
+													class="flex max-w-16 shrink-0 items-center gap-1 overflow-hidden transition-[max-width,opacity] duration-150 group-hover/session:max-w-0 group-hover/session:opacity-0 group-has-data-[state=open]/session:max-w-0 group-has-data-[state=open]/session:opacity-0 group-has-focus-visible/session:max-w-0 group-has-focus-visible/session:opacity-0"
 												>
                           <span
 														v-if="isSessionRunning(session.status)"

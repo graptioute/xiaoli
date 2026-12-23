@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
-import ChangePasswordModal from './components/ChangePasswordModal.vue'
+import ChangePasswordModal from './components/modal/ChangePasswordModal.vue'
 import ChatPanel from './components/ChatPanel.vue'
-import CreateWorkspaceModal from './components/CreateWorkspaceModal.vue'
-import RenameSessionModal from './components/RenameSessionModal.vue'
+import CreateWorkspaceModal from './components/modal/CreateWorkspaceModal.vue'
+import RenameSessionModal from './components/modal/RenameSessionModal.vue'
 import SidebarPanel from './components/SidebarPanel.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useSessionEvents } from '@/composables/useSessionEvents.ts'

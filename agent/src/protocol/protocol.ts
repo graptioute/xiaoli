@@ -121,6 +121,7 @@ export type EnsureSessionBody = {
 	api?: string;
 	base_url?: string;
 	api_key?: string;
+	max_tokens?: number;
 	thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'max';
 };
 

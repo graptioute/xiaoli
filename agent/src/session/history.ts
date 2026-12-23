@@ -10,6 +10,7 @@ import type {
 	HistoryToolCallPart,
 	SessionMessagesResponse,
 } from '../protocol/protocol.ts'
+import {DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE} from './event-mapper.ts'
 import {summarizeValue} from './utils.ts'
 
 /** 历史文件最大读取限制，防止异常超大文件撑爆 Agent 内存 */
@@ -185,6 +186,7 @@ export function parseHistoryMessages(
 			const assistant = ensureAssistant(entry)
 			const parts = assistant.parts ?? (assistant.parts = [])
 			const blocks = Array.isArray(rawMsg.content) ? rawMsg.content : []
+			let hasToolCall = false
 
 			for (const block of blocks) {
 				if (typeof block !== 'object' || block === null) {
@@ -212,6 +214,7 @@ export function parseHistoryMessages(
 				}
 
 				if (b.type === 'toolCall' && typeof b.id === 'string' && typeof b.name === 'string') {
+					hasToolCall = true
 					const toolPart: HistoryToolCallPart = {
 						type: 'tool',
 						callId: b.id,
@@ -233,8 +236,15 @@ export function parseHistoryMessages(
 				const errText =
 					typeof rawMsg.errorMessage === 'string' && rawMsg.errorMessage.trim().length > 0
 						? rawMsg.errorMessage
-						: '模型调用失败'
+						: DEFAULT_MODEL_ERROR_MESSAGE
 				const errPart: HistoryAssistantPart = { type: 'error', message: errText }
+				parts.push(errPart)
+			}
+			if (rawMsg.stopReason === 'length' && !hasToolCall) {
+				const errPart: HistoryAssistantPart = {
+					type: 'error',
+					message: LENGTH_TRUNCATED_ERROR_MESSAGE,
+				}
 				parts.push(errPart)
 			}
 			continue

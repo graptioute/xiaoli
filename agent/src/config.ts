@@ -29,8 +29,20 @@ export type AgentConfig = {
 		api: string | null;
 		baseUrl: string | null;
 		apiKey: string | null;
+		maxTokens: number | null;
 	};
 };
+
+function parseOptionalPositiveInt(raw: string | undefined): number | null {
+	if (!raw) {
+		return null
+	}
+	const n = Number(raw)
+	if (!Number.isFinite(n) || n <= 0) {
+		return null
+	}
+	return Math.floor(n)
+}
 
 /**
  * 从环境变量读取配置。
@@ -56,6 +68,7 @@ export function loadConfig(): AgentConfig {
 			api: process.env.XIAOLI_MODEL_API ?? 'anthropic-messages',
 			baseUrl: process.env.XIAOLI_MODEL_BASE_URL ?? 'https://api.deepseek.com/anthropic',
 			apiKey: process.env.XIAOLI_MODEL_API_KEY ?? process.env.DEEPSEEK_API_KEY ?? null,
+			maxTokens: parseOptionalPositiveInt(process.env.XIAOLI_MODEL_MAX_TOKENS),
 		},
 	}
 }

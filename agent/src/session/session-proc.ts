@@ -13,7 +13,6 @@ import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {
 	type AgentSession,
-	type AgentSessionEvent,
 	createAgentSession,
 	ModelRuntime,
 	SessionManager,
@@ -21,7 +20,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import type {DownFrame, UpFrame} from '../protocol/frames.ts'
 import {encodeFrame, readFrames} from '../protocol/frames.ts'
-import {summarizeValue} from './utils.ts'
+import {createEventMapper} from './event-mapper.ts'
 
 /** init 帧里携带的配置，字段对应 docs/design.md §8.3.2 */
 type InitConfig = {
@@ -39,6 +38,8 @@ type InitConfig = {
 	base_url?: string;
 	/** 思考级别 */
 	thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'max';
+	/** 最大输出 token 上限（可选覆盖） */
+	max_tokens?: number;
 	/** 模型密钥；只在内存里，不落盘 */
 	api_key?: string;
 };
@@ -46,58 +47,6 @@ type InitConfig = {
 /** 写一行上行帧到 stdout */
 function send(frame: UpFrame): void {
 	process.stdout.write(encodeFrame(frame))
-}
-
-/** 把 pi 的事件翻译成平台事件 */
-function mapEvent(event: AgentSessionEvent): { kind: string; payload: unknown } | null {
-	switch (event.type) {
-		case 'agent_start':
-			return { kind: 'status', payload: { state: 'running' } }
-
-		case 'agent_settled':
-			return { kind: 'done', payload: { aborted: event.aborted } }
-
-		case 'message_update': {
-			const inner = event.assistantMessageEvent
-			if (inner.type === 'text_delta') {
-				return { kind: 'assistant_delta', payload: { text: inner.delta } }
-			}
-			if (inner.type === 'thinking_delta') {
-				return { kind: 'thinking_delta', payload: { text: inner.delta } }
-			}
-			return null
-		}
-
-		case 'tool_execution_start':
-			return {
-				kind: 'tool_start',
-				payload: { call_id: event.toolCallId, name: event.toolName, args: summarizeValue(event.args) },
-			}
-
-		case 'tool_execution_update':
-			return {
-				kind: 'tool_update',
-				payload: { call_id: event.toolCallId, name: event.toolName },
-			}
-
-		case 'tool_execution_end':
-			return {
-				kind: 'tool_end',
-				payload: {
-					call_id: event.toolCallId,
-					name: event.toolName,
-					is_error: event.isError,
-					duration_ms: event.durationMs ?? null,
-					result: summarizeValue(event.result),
-				},
-			}
-
-		case 'queue_update':
-			return { kind: 'queue', payload: { steering: event.steering, follow_up: event.followUp } }
-
-		default:
-			return null
-	}
 }
 
 /** 初始化 pi 会话 */
@@ -116,16 +65,28 @@ async function createSession(config: InitConfig): Promise<{ session: AgentSessio
 			? modelRuntime.getModel(config.provider, config.model)
 			: undefined
 
-	if (config.provider && config.model && (!selectedModel || config.base_url || (config.api && selectedModel.api !== config.api))) {
+	const explicitMaxTokens =
+		typeof config.max_tokens === 'number' && Number.isFinite(config.max_tokens) && config.max_tokens > 0
+			? Math.floor(config.max_tokens)
+			: undefined
+	const needsMaxTokensOverride = explicitMaxTokens !== undefined && selectedModel?.maxTokens !== explicitMaxTokens
+	const needsFullRegister = !selectedModel || Boolean(config.api && selectedModel.api !== config.api) || needsMaxTokensOverride
+
+	if (config.provider && config.model && (needsFullRegister || config.base_url)) {
 		const effectiveApi = config.api ?? selectedModel?.api ?? 'openai-completions'
 		const effectiveBaseUrl =
 			config.base_url ??
 			selectedModel?.baseUrl ??
 			(config.provider === 'deepseek' ? 'https://api.deepseek.com' : undefined)
 
-		if (!selectedModel || (config.api && selectedModel.api !== config.api)) {
+		if (needsFullRegister) {
+			const modelLower = config.model.toLowerCase()
 			const isReasoning =
-				selectedModel?.reasoning ?? (config.model.includes('reasoner') || config.model.includes('r1'))
+				selectedModel?.reasoning ??
+				(modelLower.includes('reasoner') ||
+					modelLower.includes('r1') ||
+					modelLower.includes('deepseek-flash') ||
+					modelLower.includes('deepseek-v4'))
 			modelRuntime.registerProvider(config.provider, {
 				baseUrl: effectiveBaseUrl,
 				api: effectiveApi,
@@ -138,7 +99,7 @@ async function createSession(config: InitConfig): Promise<{ session: AgentSessio
 						input: [...(selectedModel?.input ?? ['text'])],
 						cost: selectedModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 						contextWindow: selectedModel?.contextWindow ?? 128_000,
-						maxTokens: selectedModel?.maxTokens ?? 8192,
+						maxTokens: explicitMaxTokens ?? selectedModel?.maxTokens ?? 65_536,
 						...(effectiveApi === 'openai-completions'
 							? {
 								compat: {
@@ -195,12 +156,11 @@ for await (const frame of readFrames<DownFrame>(process.stdin)) {
 		try {
 			const created = await createSession(config)
 			session = created.session
+			const mapEvent = createEventMapper()
 			session.subscribe((event) => {
-				const mapped = mapEvent(event)
-				if (!mapped) {
-					return
+				for (const mapped of mapEvent(event)) {
+					send({ type: 'event', kind: mapped.kind, seq: seq++, payload: mapped.payload })
 				}
-				send({ type: 'event', kind: mapped.kind, seq: seq++, payload: mapped.payload })
 			})
 
 			send({

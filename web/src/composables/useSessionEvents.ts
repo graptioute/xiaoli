@@ -1,33 +1,61 @@
+/**
+ * 会话级 SSE 多流连接池 composable。
+ *
+ * 维护 1 条当前活跃会话流，以及最多 `MAX_BACKGROUND_STREAMS` 条后台运行中会话的保活流：
+ * - 切走运行中会话时保留连接，输出结束（或不再需要保活）后自动关闭释放
+ * - 超出后台上限时按 LRU 淘汰最久未访问的流，降级到用户级 SSE + `after_seq`/`epoch` 断点续传
+ * - 切回仍在池中的非错误流时直接复用，避免无意义重连
+ */
 import { onUnmounted, ref, type Ref, watch } from 'vue'
 import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '../api/http.ts'
 import type { SseEventEnvelope, SseSnapshotData } from '../api/types.ts'
 
+/**
+ * 单条 SSE 连接的状态：
+ * - `idle`：未建立连接（无活跃会话、尚未连接或已主动断开）
+ * - `connecting`：首次发起连接中（`retryCount === 0`）
+ * - `open`：连接已建立，正常接收服务端事件
+ * - `reconnecting`：连接异常断开，正在刷新凭证或按退避间隔重连中
+ * - `error`：重连失败达到上限或鉴权失效（前台保留以供手动点击重连，后台流会直接释放）
+ */
 export type SseConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'
 
+/**
+ * 会话事件回调与连接池策略钩子。
+ */
 export type SessionEventHandlers = {
+	/** 返回指定会话的断点续传游标；无可用游标时返回 null（建立全新连接） */
 	getResumeCursor?: (sessionId: string) => { epoch: string; seq: number } | null
+	/** 判断非活跃会话是否仍需在后台保持 SSE 连接（如正在输出或发送中） */
 	shouldKeepAliveInBackground?: (sessionId: string) => boolean
+	/** 收到服务端初始/补发后快照时触发 */
 	onSnapshot?: (data: SseSnapshotData) => void
+	/** 收到会话状态变化时触发（兼容普通事件与 worker_exited 原始事件） */
 	onStatus?: (data: {
 		sessionId: string
 		epoch?: string
 		seq?: number
 		state: string
 	}) => void
+	/** 收到助手回复文本增量 */
 	onAssistantDelta?: (sessionId: string, seq: number, text: string, epoch?: string) => void
+	/** 收到思考过程文本增量 */
 	onThinkingDelta?: (sessionId: string, seq: number, text: string, epoch?: string) => void
+	/** 收到工具开始执行事件 */
 	onToolStart?: (
 		sessionId: string,
 		seq: number,
 		payload: { call_id: string; name: string; args: unknown },
 		epoch?: string
 	) => void
+	/** 收到工具执行中间状态更新事件 */
 	onToolUpdate?: (
 		sessionId: string,
 		seq: number,
 		payload: { call_id: string; name: string },
 		epoch?: string
 	) => void
+	/** 收到工具执行结束事件 */
 	onToolEnd?: (
 		sessionId: string,
 		seq: number,
@@ -40,25 +68,30 @@ export type SessionEventHandlers = {
 		},
 		epoch?: string
 	) => void
+	/** 收到服务端待处理 steering / follow_up 队列快照 */
 	onQueue?: (
 		sessionId: string,
 		seq: number,
 		payload: { steering: string[]; follow_up: string[] },
 		epoch?: string
 	) => void
+	/** 收到会话标题更新事件 */
 	onTitle?: (
 		sessionId: string,
 		seq: number,
 		payload: { title?: string },
 		epoch?: string
 	) => void
+	/** 收到用量统计事件 */
 	onUsage?: (sessionId: string, seq: number, payload: unknown, epoch?: string) => void
+	/** 收到业务级错误事件（`event: error` 且为 MessageEvent） */
 	onError?: (
 		sessionId: string,
 		seq: number,
 		payload: { message: string; retryable?: boolean },
 		epoch?: string
 	) => void
+	/** 收到本轮运行结束事件 */
 	onDone?: (
 		sessionId: string,
 		seq: number,
@@ -67,19 +100,25 @@ export type SessionEventHandlers = {
 	) => void
 }
 
+/** 连接池中单条会话流的运行时状态 */
 type StreamEntry = {
 	sessionId: string
 	source: EventSource | null
 	reconnectTimer: ReturnType<typeof setTimeout> | null
 	retryCount: number
 	state: SseConnectionState
+	/** 最近一次打开/激活/切走的时间戳，用于后台超限时 LRU 淘汰 */
 	lastTouchedAt: number
 }
 
+/** 断线重连退避间隔（毫秒） */
 const BACKOFF_DELAYS_MS = [1000, 2000, 5000, 5000, 5000]
+/** 连续重连失败上限；超出后前台标为 error，后台直接关闭释放 */
 const MAX_CONSECUTIVE_FAILURES = 5
+/** 允许同时保活的后台非活跃会话流上限（避免占满 HTTP/1.1 同源 6 连接池） */
 const MAX_BACKGROUND_STREAMS = 2
 
+/** 安全解析 JSON 载荷，失败时返回 null */
 function safeParseJson<T>(raw: string): T | null {
 	try {
 		return JSON.parse(raw) as T
@@ -88,17 +127,30 @@ function safeParseJson<T>(raw: string): T | null {
 	}
 }
 
+/**
+ * 订阅并管理会话级 SSE 事件流（支持多条后台 running 流保活与断点续传）。
+ *
+ * @param sessionId 当前活跃会话 ID（为 null 时仅维护已有后台保活流）
+ * @param handlers 各类事件回调、断点游标与后台保活策略钩子
+ * @returns 当前活跃连接状态、最近心跳时间、手动重连/全部断开及单会话连接检查方法
+ */
 export function useSessionEvents(
 	sessionId: Ref<string | null>,
 	handlers: SessionEventHandlers
 ) {
+	/** 当前活跃会话的连接状态 */
 	const connectionState = ref<SseConnectionState>('idle')
+	/** 当前活跃会话最近一次收到 heartbeat 的时间戳 */
 	const lastHeartbeatAt = ref<string | null>(null)
+	/** 当前处于后台保活池中的非活跃会话 ID 列表（供响应式 watch 监听） */
 	const backgroundIds = ref<string[]>([])
 
+	/** 所有已打开/待重连会话流的索引表（sessionId -> StreamEntry） */
 	const streams = new Map<string, StreamEntry>()
+	/** 组件卸载标记，避免异步回调在卸载后继续创建连接 */
 	let disposed = false
 
+	/** 将 streams 中除当前活跃会话外的 ID 同步到 backgroundIds */
 	function syncBackgroundIds(): void {
 		const activeId = sessionId.value
 		const next: string[] = []
@@ -110,6 +162,7 @@ export function useSessionEvents(
 		backgroundIds.value = next
 	}
 
+	/** 将当前活跃会话的连接状态同步到 connectionState */
 	function syncActiveConnectionState(): void {
 		const activeId = sessionId.value
 		if (!activeId) {
@@ -119,6 +172,7 @@ export function useSessionEvents(
 		connectionState.value = streams.get(activeId)?.state ?? 'idle'
 	}
 
+	/** 清除单条流上的重连定时器 */
 	function clearEntryTimer(entry: StreamEntry): void {
 		if (entry.reconnectTimer !== null) {
 			clearTimeout(entry.reconnectTimer)
@@ -126,6 +180,7 @@ export function useSessionEvents(
 		}
 	}
 
+	/** 关闭单条流的 EventSource 并清理其重连定时器（保留池中条目） */
 	function closeEntrySource(entry: StreamEntry): void {
 		clearEntryTimer(entry)
 		if (entry.source) {
@@ -134,6 +189,7 @@ export function useSessionEvents(
 		}
 	}
 
+	/** 完全关闭并从连接池中移除指定会话的流条目 */
 	function closeEntry(targetId: string): void {
 		const entry = streams.get(targetId)
 		if (!entry) return
@@ -143,6 +199,7 @@ export function useSessionEvents(
 		syncActiveConnectionState()
 	}
 
+	/** 若指定会话不是当前活跃会话且不再需要保活，则关闭并释放其后台流 */
 	function maybeReleaseBackgroundStream(targetId: string): void {
 		if (targetId === sessionId.value) return
 		if (!handlers.shouldKeepAliveInBackground?.(targetId)) {
@@ -150,6 +207,11 @@ export function useSessionEvents(
 		}
 	}
 
+	/**
+	 * 清理多余的后台流：先关闭不再需要保活的非活跃流；
+	 * 若仍超过 `MAX_BACKGROUND_STREAMS`，按 `lastTouchedAt` 淘汰最久未访问的流
+	 * （被淘汰的会话由 `/api/events` 兜底，切回时走 `after_seq`/`epoch` 续传）。
+	 */
 	function evictExcessBackgroundStreams(activeId: string | null): void {
 		for (const entry of [...streams.values()]) {
 			if (entry.sessionId !== activeId && !handlers.shouldKeepAliveInBackground?.(entry.sessionId)) {
@@ -169,10 +231,12 @@ export function useSessionEvents(
 		}
 	}
 
+	/** 判断指定会话（无论前台或后台）当前是否持有已打开的 SSE 连接 */
 	function isSessionStreamOpen(targetId: string): boolean {
 		return streams.get(targetId)?.state === 'open'
 	}
 
+	/** 关闭连接池中的全部 SSE 连接并清空状态 */
 	function disconnect(): void {
 		for (const entry of streams.values()) {
 			closeEntrySource(entry)
@@ -182,6 +246,13 @@ export function useSessionEvents(
 		syncActiveConnectionState()
 	}
 
+	/**
+	 * 为指定会话建立（或重建）SSE 连接：
+	 * 1. 创建或复用 `streams` 中的条目，关闭旧连接，更新 `lastTouchedAt` 与状态（`connecting` / `reconnecting`）。
+	 * 2. 若 `getResumeCursor` 返回有效游标，附加 `after_seq` / `epoch` 查询参数请求服务端断点补发。
+	 * 3. 统一用 `addEventListener` 绑定事件，并通过 `entry.source !== es` 防止已关闭的旧连接误触发。
+	 * 4. 在 `snapshot` / `status` / `done` 后按需释放后台流；连接级 `error` 交给 `handleReconnect` 处理。
+	 */
 	function openStream(targetId: string, options?: { resetRetry?: boolean }): void {
 		if (disposed || !targetId) {
 			return
@@ -211,6 +282,7 @@ export function useSessionEvents(
 		syncBackgroundIds()
 		syncActiveConnectionState()
 
+		// 拼接断点续传查询参数（服务端仍会优先使用 Last-Event-ID 请求头）
 		const qs = new URLSearchParams()
 		const cursor = handlers.getResumeCursor?.(targetId)
 		if (cursor && cursor.epoch && cursor.seq >= 0) {
@@ -224,6 +296,7 @@ export function useSessionEvents(
 
 		// 使用 addEventListener 而非 es.onopen/onerror 属性赋值，
 		// 避免浏览器扩展 Proxy 劫持 EventSource 时 Reflect.set 触发 Illegal invocation
+		// 以下每个监听器首行均校验 `entry.source !== es`，防止已关闭的旧连接误触发回调
 		es.addEventListener('open', () => {
 			if (entry.source !== es) return
 			entry.retryCount = 0
@@ -233,6 +306,7 @@ export function useSessionEvents(
 
 		es.addEventListener('heartbeat', (event) => {
 			if (entry.source !== es) return
+			// 仅记录当前活跃会话的心跳时间
 			if (targetId === sessionId.value) {
 				const data = safeParseJson<{ at?: string }>(event.data)
 				lastHeartbeatAt.value = data?.at ?? new Date().toISOString()
@@ -244,6 +318,7 @@ export function useSessionEvents(
 			const data = safeParseJson<SseSnapshotData>(event.data)
 			if (data) {
 				handlers.onSnapshot?.(data)
+				// 先交由 store 同步状态，再决定后台流是否可立即释放
 				maybeReleaseBackgroundStream(targetId)
 			}
 		})
@@ -269,6 +344,7 @@ export function useSessionEvents(
 				seq: data.seq,
 				state
 			})
+			// 非运行终态时立即尝试释放后台流
 			maybeReleaseBackgroundStream(targetId)
 		})
 
@@ -381,6 +457,7 @@ export function useSessionEvents(
 				return
 			}
 
+			// 连接级错误：关闭当前实例，防止浏览器 EventSource 自带无限重试
 			es.close()
 			entry.source = null
 
@@ -388,6 +465,7 @@ export function useSessionEvents(
 				return
 			}
 
+			// 后台流已无需保活时直接释放，不再发起重连
 			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
 				closeEntry(targetId)
 				return
@@ -400,12 +478,18 @@ export function useSessionEvents(
 			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
 			if (env) {
+				// onDone 会先同步处理待发队列；若下一轮被触发，下面的保活判断会继续保留连接
 				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {}, env.epoch)
 				maybeReleaseBackgroundStream(targetId)
 			}
 		})
 	}
 
+	/**
+	 * 处理连接级断线重连：先尝试刷新登录态，再按退避间隔重建 SSE 连接。
+	 *
+	 * 若是后台流，遇到未授权、无需保活或超过最大重试次数时会直接关闭释放。
+	 */
 	async function handleReconnect(targetId: string): Promise<void> {
 		const entry = streams.get(targetId)
 		if (!entry || disposed) {
@@ -420,6 +504,7 @@ export function useSessionEvents(
 		entry.state = 'reconnecting'
 		syncActiveConnectionState()
 
+		// 先尝试刷新会话凭证（区分 token 过期与临时网络波动）
 		const refreshed = await refreshSession()
 		if (disposed || streams.get(targetId) !== entry) {
 			return
@@ -430,6 +515,7 @@ export function useSessionEvents(
 			return
 		}
 
+		// 刷新明确返回未授权：通知全局登出并释放后台流
 		if (!refreshed && wasRefreshUnauthorized()) {
 			entry.state = 'error'
 			syncActiveConnectionState()
@@ -448,6 +534,7 @@ export function useSessionEvents(
 
 		entry.retryCount += 1
 		if (entry.retryCount > MAX_CONSECUTIVE_FAILURES) {
+			// 后台流超过重试上限直接释放；前台流保留 error 状态供用户手动点击重连
 			if (targetId !== sessionId.value) {
 				closeEntry(targetId)
 			} else {
@@ -473,11 +560,22 @@ export function useSessionEvents(
 		}, delay)
 	}
 
+	/** 手动重连当前活跃会话的 SSE 流（重置重试计数） */
 	function reconnect(): void {
 		if (!sessionId.value) return
 		openStream(sessionId.value, { resetRetry: true })
 	}
 
+	/**
+	 * 监听活跃会话切换（`sessionId` 变化，且通过 `immediate: true` 在首次挂载时立即执行）：
+	 * 1. 处理切走的旧会话（`prevId`）：若仍在运行或发送中（`shouldKeepAliveInBackground` 为真），
+	 *    保留其 SSE 连接转入后台保活池并刷新 `lastTouchedAt`；否则立即关闭释放。
+	 * 2. 若切到无会话态（`nextId` 为 `null`，例如新建会话页）：仅整理后台保活池并同步响应式状态。
+	 * 3. 处理切入的新会话（`nextId`）：若已在连接池中且状态为 `open` / `connecting` / `reconnecting`，
+	 *    直接复用并刷新 `lastTouchedAt`（避免断开重连闪烁）；否则新建或重建连接并重置重试计数。
+	 * 4. 整理后台保活池（清理无需保活的条目，超出 `MAX_BACKGROUND_STREAMS` 时按 LRU 淘汰最久未访问的流），
+	 *    最后同步 `backgroundIds` 与当前活跃连接状态 `connectionState`。
+	 */
 	watch(
 		sessionId,
 		(nextId, prevId) => {
@@ -513,6 +611,16 @@ export function useSessionEvents(
 		{ immediate: true }
 	)
 
+	/**
+	 * 监听后台保活流的响应式状态变化（兜底自动释放）：
+	 * 1. `streams` 是普通 `Map` 不具备响应性，因此通过响应式 `backgroundIds` 作为桥梁，
+	 *    在 getter 中为每个后台会话读取 `shouldKeepAliveInBackground(id)` 以收集依赖。
+	 * 2. 除了 `snapshot` / `status` / `done` 回调里的主动释放外，当后台会话因 `error`、
+	 *    HTTP `sendMessage` 失败、归档或 store `reset()` 等路径变为不再需要保活时，
+	 *    该 `watch` 会在下一响应式 tick 自动捕获变化。
+	 * 3. 回调内再次校验 `item.id !== sessionId.value` 作为保护，确保只关闭非活跃后台流，
+	 *    不会误关刚刚切回前台的会话连接。
+	 */
 	watch(
 		() =>
 			backgroundIds.value.map((id) => ({
@@ -528,6 +636,7 @@ export function useSessionEvents(
 		}
 	)
 
+	// 组件卸载时标记已销毁并关闭所有连接与定时器
 	onUnmounted(() => {
 		disposed = true
 		disconnect()

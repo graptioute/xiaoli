@@ -109,6 +109,8 @@ type StreamEntry = {
 	state: SseConnectionState
 	/** 最近一次打开/激活/切走的时间戳，用于后台超限时 LRU 淘汰 */
 	lastTouchedAt: number
+	/** 单调递增的连接代数，用于在原地复用 entry 时作废旧的异步重连任务 */
+	generation: number
 }
 
 /** 断线重连退避间隔（毫秒） */
@@ -182,6 +184,7 @@ export function useSessionEvents(
 
 	/** 关闭单条流的 EventSource 并清理其重连定时器（保留池中条目） */
 	function closeEntrySource(entry: StreamEntry): void {
+		entry.generation += 1
 		clearEntryTimer(entry)
 		if (entry.source) {
 			entry.source.close()
@@ -212,7 +215,8 @@ export function useSessionEvents(
 	 * 若仍超过 `MAX_BACKGROUND_STREAMS`，按 `lastTouchedAt` 淘汰最久未访问的流
 	 * （被淘汰的会话由 `/api/events` 兜底，切回时走 `after_seq`/`epoch` 续传）。
 	 */
-	function evictExcessBackgroundStreams(activeId: string | null): void {
+	function evictExcessBackgroundStreams(): void {
+		const activeId = sessionId.value
 		for (const entry of [...streams.values()]) {
 			if (entry.sessionId !== activeId && !handlers.shouldKeepAliveInBackground?.(entry.sessionId)) {
 				closeEntry(entry.sessionId)
@@ -266,7 +270,8 @@ export function useSessionEvents(
 				reconnectTimer: null,
 				retryCount: 0,
 				state: 'idle',
-				lastTouchedAt: Date.now()
+				lastTouchedAt: Date.now(),
+				generation: 0
 			}
 			streams.set(targetId, entry)
 		} else {
@@ -503,10 +508,11 @@ export function useSessionEvents(
 
 		entry.state = 'reconnecting'
 		syncActiveConnectionState()
+		const generation = ++entry.generation
 
 		// 先尝试刷新会话凭证（区分 token 过期与临时网络波动）
 		const refreshed = await refreshSession()
-		if (disposed || streams.get(targetId) !== entry) {
+		if (disposed || streams.get(targetId) !== entry || entry.generation !== generation) {
 			return
 		}
 
@@ -549,7 +555,7 @@ export function useSessionEvents(
 		clearEntryTimer(entry)
 		entry.reconnectTimer = setTimeout(() => {
 			entry.reconnectTimer = null
-			if (disposed || streams.get(targetId) !== entry) {
+			if (disposed || streams.get(targetId) !== entry || entry.generation !== generation) {
 				return
 			}
 			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
@@ -591,7 +597,7 @@ export function useSessionEvents(
 			}
 
 			if (!nextId) {
-				evictExcessBackgroundStreams(null)
+				evictExcessBackgroundStreams()
 				syncBackgroundIds()
 				syncActiveConnectionState()
 				return
@@ -604,7 +610,7 @@ export function useSessionEvents(
 				openStream(nextId, { resetRetry: true })
 			}
 
-			evictExcessBackgroundStreams(nextId)
+			evictExcessBackgroundStreams()
 			syncBackgroundIds()
 			syncActiveConnectionState()
 		},

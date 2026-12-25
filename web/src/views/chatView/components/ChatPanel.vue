@@ -171,6 +171,7 @@ function handleViewportWheel(event: WheelEvent): void {
 				<ChatWidthRails v-if="sessionStore.activeSession"/>
 				<MessageScrollerProvider
 					:key="`${sessionStore.activeSessionId ?? 'no-session'}:${sessionStore.isActiveSessionLoaded ? 'ready' : 'loading'}`"
+					:anchor-new-messages="false"
 					auto-scroll
 					default-scroll-position="end"
 				>

@@ -161,6 +161,10 @@ export function useSessionEvents(
 				next.push(id)
 			}
 		}
+		const prev = backgroundIds.value
+		if (prev.length === next.length && prev.every((id, index) => id === next[index])) {
+			return
+		}
 		backgroundIds.value = next
 	}
 
@@ -246,6 +250,7 @@ export function useSessionEvents(
 			closeEntrySource(entry)
 		}
 		streams.clear()
+		lastHeartbeatAt.value = null
 		syncBackgroundIds()
 		syncActiveConnectionState()
 	}
@@ -529,7 +534,6 @@ export function useSessionEvents(
 		}
 
 		if (refreshed) {
-			entry.retryCount = 0
 			openStream(targetId, { resetRetry: true })
 			return
 		}
@@ -580,6 +584,9 @@ export function useSessionEvents(
 	watch(
 		sessionId,
 		(nextId, prevId) => {
+			if (prevId !== nextId) {
+				lastHeartbeatAt.value = null
+			}
 			if (prevId && prevId !== nextId) {
 				const prevEntry = streams.get(prevId)
 				if (prevEntry) {

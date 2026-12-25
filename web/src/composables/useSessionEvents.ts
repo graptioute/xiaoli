@@ -202,12 +202,14 @@ export function useSessionEvents(
 		syncActiveConnectionState()
 	}
 
-	/** 若指定会话不是当前活跃会话且不再需要保活，则关闭并释放其后台流 */
-	function maybeReleaseBackgroundStream(targetId: string): void {
-		if (targetId === sessionId.value) return
+	/** 若指定会话不是当前活跃会话且不再需要保活，则关闭并释放其后台流（已释放返回 true） */
+	function maybeReleaseBackgroundStream(targetId: string): boolean {
+		if (targetId === sessionId.value) return false
 		if (!handlers.shouldKeepAliveInBackground?.(targetId)) {
 			closeEntry(targetId)
+			return true
 		}
+		return false
 	}
 
 	/**
@@ -216,13 +218,11 @@ export function useSessionEvents(
 	 * （被淘汰的会话由 `/api/events` 兜底，切回时走 `after_seq`/`epoch` 续传）。
 	 */
 	function evictExcessBackgroundStreams(): void {
-		const activeId = sessionId.value
 		for (const entry of [...streams.values()]) {
-			if (entry.sessionId !== activeId && !handlers.shouldKeepAliveInBackground?.(entry.sessionId)) {
-				closeEntry(entry.sessionId)
-			}
+			maybeReleaseBackgroundStream(entry.sessionId)
 		}
 
+		const activeId = sessionId.value
 		const backgroundEntries = [...streams.values()]
 			.filter((entry) => entry.sessionId !== activeId)
 			.sort((a, b) => a.lastTouchedAt - b.lastTouchedAt)
@@ -463,16 +463,14 @@ export function useSessionEvents(
 			}
 
 			// 连接级错误：关闭当前实例，防止浏览器 EventSource 自带无限重试
-			es.close()
-			entry.source = null
+			closeEntrySource(entry)
 
 			if (disposed || streams.get(targetId) !== entry) {
 				return
 			}
 
 			// 后台流已无需保活时直接释放，不再发起重连
-			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-				closeEntry(targetId)
+			if (maybeReleaseBackgroundStream(targetId)) {
 				return
 			}
 
@@ -501,8 +499,7 @@ export function useSessionEvents(
 			return
 		}
 
-		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-			closeEntry(targetId)
+		if (maybeReleaseBackgroundStream(targetId)) {
 			return
 		}
 
@@ -516,8 +513,7 @@ export function useSessionEvents(
 			return
 		}
 
-		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-			closeEntry(targetId)
+		if (maybeReleaseBackgroundStream(targetId)) {
 			return
 		}
 
@@ -558,8 +554,7 @@ export function useSessionEvents(
 			if (disposed || streams.get(targetId) !== entry || entry.generation !== generation) {
 				return
 			}
-			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-				closeEntry(targetId)
+			if (maybeReleaseBackgroundStream(targetId)) {
 				return
 			}
 			openStream(targetId)

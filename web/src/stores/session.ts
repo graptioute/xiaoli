@@ -1,5 +1,12 @@
-import {defineStore} from 'pinia'
-import {computed, ref} from 'vue'
+/**
+ * 会话状态管理 Store（Pinia）。
+ *
+ * 统一管理各工作区的会话列表、聊天消息分页、流式输出缓冲（按 `sessionId` 分组的 rAF 合帧）、
+ * 双通道 SSE 状态同步与断点续传游标、按会话隔离的发送锁、客户端本地排队续发，
+ * 以及非运行态 / 不可续传快照下的幽灵流式消息防护。
+ */
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import * as sessionsApi from '@/api/sessions.ts'
 import type {
 	AssistantPart,
@@ -11,10 +18,12 @@ import type {
 	UserSessionStatusEvent,
 	UserSessionTitleEvent
 } from '@/api/types.ts'
-import {useWorkspaceStore} from './workspace.ts'
+import { useWorkspaceStore } from './workspace.ts'
 
+/** 首次加载及向上翻页时每页拉取的历史消息条数 */
 const DEFAULT_HISTORY_LIMIT = 10
 
+/** 生成本地临时唯一 ID（优先使用 `crypto.randomUUID`，不可用时降级为时间戳与随机串组合） */
 function createId(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
 		return crypto.randomUUID()
@@ -22,6 +31,7 @@ function createId(): string {
 	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+/** 客户端本地待发送排队消息条目（与服务端 pi 内部的 `QueueState` 区分） */
 export type QueuedMessageItem = {
 	id: string
 	text: string
@@ -31,32 +41,57 @@ export type QueuedMessageItem = {
 export const useSessionStore = defineStore('session', () => {
 	const workspaceStore = useWorkspaceStore()
 
+	// ---- 会话列表、消息与双通道 SSE 状态 ----
+	/** 按工作区 ID 分组的会话列表 */
 	const sessionsByWorkspace = ref<Record<string, SessionView[]>>({})
+	/** 当前选中的活跃会话 ID（新建会话草稿态为 null） */
 	const activeSessionId = ref<string | null>(null)
+	/** 按会话 ID 缓存的消息列表 */
 	const messagesBySession = ref<Record<string, ChatMessage[]>>({})
+	/**
+	 * 各会话在明细流上已处理的最新 `(epoch, seq)`，用于去重与 `getResumeCursor` 断点续传。
+	 * 绝不由用户级 `/api/events` 推进（仅无独立流后台续发队列时，用上一轮 `done` 边界做锚定）。
+	 */
 	const streamCursorBySession = new Map<string, { epoch: string | null; seq: number }>()
+	/** 记录已消费的 `done` 事件键（`${epoch}:${seq}` 或 `seq:${seq}`），防止双通道重复触发本地队列续发 */
 	const processedDoneKeyBySession = new Map<string, string>()
+	/** 在无独立 SSE 期间由 `/api/events` 推进了新轮次的会话；切回时清空旧缓存并强制重载历史 */
 	const staleSessions = new Set<string>()
+	/** `snapshot.resumed === false` 且会话仍在运行（或从 stale 切回运行中）时置位，待本轮结束后强制拉取权威 JSONL 历史 */
 	const needsHistorySyncOnDone = new Set<string>()
+	/** 服务端 pi 内部的 steering / followUp 排队快照 */
 	const queueStateBySession = ref<Record<string, QueueState>>({})
+	/** 客户端本地待发送排队消息列表（当前轮结束后按序自动发出） */
 	const pendingQueueBySession = ref<Record<string, QueuedMessageItem[]>>({})
+	/** 各会话是否还有更早的历史消息可翻页加载 */
 	const hasMoreBySession = ref<Record<string, boolean>>({})
+	/** 各会话向上翻页使用的游标（`before`） */
 	const nextBeforeBySession = ref<Record<string, string | null>>({})
+	/** 记录各会话是否已完成至少一次历史消息加载 */
 	const loadedSessions = ref<Record<string, boolean>>({})
 
+	// ---- 加载态、发送锁与 UI 辅助状态 ----
 	const loadingSessions = ref(false)
 	const loadingSessionsByWorkspace = ref<Record<string, boolean>>({})
+	/** 是否在会话列表中包含已归档会话 */
 	const showArchived = ref(false)
 	const loadingMessages = ref(false)
 	const loadingOlderMessagesBySession = ref<Record<string, boolean>>({})
 	const creatingSession = ref(false)
+	/** 按会话隔离的发送锁，避免切换会话时相互阻塞 */
 	const sendingMessageBySession = ref<Record<string, boolean>>({})
+	/** 每次进入新建会话态时递增，用于触发新会话输入框自动聚焦 */
 	const newSessionFocusTick = ref(0)
 	const error = ref<string | null>(null)
 
+	// ---- 内部控制变量 ----
 	let currentUserId: string | null = null
+	/** 各会话全量消息加载的递增竞态令牌，用于丢弃过期异步响应 */
 	const loadTokenBySession = new Map<string, number>()
 
+	// ---- 内部辅助函数 ----
+
+	/** 查找会话末尾正在流式输出的 assistant 消息，不存在时创建并追加一条 */
 	function findOrCreateStreamingAssistant(sessionId: string): ChatMessage {
 		const list = messagesBySession.value[sessionId] ?? []
 		messagesBySession.value[sessionId] = list
@@ -79,6 +114,7 @@ export const useSessionStore = defineStore('session', () => {
 		return msg
 	}
 
+	/** 在工作区会话列表中原地不可变更新指定会话项 */
 	function updateSessionInList(sessionId: string, updater: (s: SessionView) => SessionView): void {
 		for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
 			const idx = list.findIndex((s) => s.id === sessionId)
@@ -94,13 +130,16 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	// ---- 多流 rAF 合帧缓冲 ----
 	type PendingDelta = {
 		kind: 'thinking' | 'text'
 		text: string
 	}
+	/** 按 sessionId 分组的待 flush 文本/思考增量，避免多条流并发输出时相互覆盖 */
 	const pendingDeltas = new Map<string, PendingDelta>()
 	let deltaFlushRaf: number | null = null
 
+	/** 取消尚未执行的 rAF 合帧回调 */
 	function cancelDeltaFlush(): void {
 		if (deltaFlushRaf !== null && typeof window !== 'undefined') {
 			window.cancelAnimationFrame(deltaFlushRaf)
@@ -108,6 +147,7 @@ export const useSessionStore = defineStore('session', () => {
 		deltaFlushRaf = null
 	}
 
+	/** 将增量文本直接追加到指定会话末尾的流式 assistant 消息中 */
 	function appendDeltaToStore(sessionId: string, kind: 'thinking' | 'text', text: string): void {
 		const msg = findOrCreateStreamingAssistant(sessionId)
 		const parts = msg.parts!
@@ -119,6 +159,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 刷出缓冲增量：传入 `sessionId` 时仅刷出该会话，省略时全量刷出并取消 rAF */
 	function flushPendingDelta(sessionId?: string): void {
 		if (sessionId !== undefined) {
 			const delta = pendingDeltas.get(sessionId)
@@ -139,6 +180,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 调度一次 rAF 在下一帧批量写入缓冲增量；非浏览器环境则立即同步刷出 */
 	function scheduleDeltaFlush(): void {
 		if (deltaFlushRaf !== null) return
 		if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
@@ -151,13 +193,17 @@ export const useSessionStore = defineStore('session', () => {
 		})
 	}
 
+	/**
+	 * 将文本/思考增量写入合帧缓冲。
+	 * 新 part 的首个 chunk 同步落库以保证 0ms 首字响应；同类型后续 chunk 按帧合并。
+	 */
 	function queueDelta(sessionId: string, kind: 'thinking' | 'text', text: string): void {
 		if (!text) return
 		const existing = pendingDeltas.get(sessionId)
 		if (existing && existing.kind !== kind) {
 			flushPendingDelta(sessionId)
 		}
-		// Apply the first chunk of a new part synchronously so UI responds with 0ms latency.
+		// 新 part 的首个 chunk 同步写入，保证 UI 0ms 首字响应
 		const list = messagesBySession.value[sessionId]
 		const last = list?.[list.length - 1]
 		const tail =
@@ -165,7 +211,6 @@ export const useSessionStore = defineStore('session', () => {
 				? last.parts?.[last.parts.length - 1]
 				: undefined
 		if (!tail || tail.type !== kind) {
-			flushPendingDelta(sessionId)
 			appendDeltaToStore(sessionId, kind, text)
 			return
 		}
@@ -178,10 +223,12 @@ export const useSessionStore = defineStore('session', () => {
 		scheduleDeltaFlush()
 	}
 
+	/** 判断会话状态是否属于执行中（`running` 或 `starting`） */
 	function isRunningStatus(status: string | null | undefined): boolean {
 		return status === 'running' || status === 'starting'
 	}
 
+	/** 供 `useSessionEvents` 判断切走的非活跃会话是否仍需在后台保持 SSE 连接 */
 	function shouldKeepStreamAlive(sessionId: string): boolean {
 		if (sendingMessageBySession.value[sessionId]) {
 			return true
@@ -189,6 +236,7 @@ export const useSessionStore = defineStore('session', () => {
 		return isRunningStatus(findSessionById(sessionId)?.status)
 	}
 
+	/** 先 flush 该会话待写入增量，再关闭末尾 assistant 消息的 `streaming` 标记（防幽灵流式气泡） */
 	function stopStreamingTail(sessionId: string): boolean {
 		flushPendingDelta(sessionId)
 		const list = messagesBySession.value[sessionId]
@@ -200,6 +248,7 @@ export const useSessionStore = defineStore('session', () => {
 		return false
 	}
 
+	/** 校验并推进明细流序号游标：新 `epoch` 直接重置接受，同 `epoch` 内按 `seq` 单调递增去重 */
 	function acceptSeq(sessionId: string, seq: number, epoch?: string | null): boolean {
 		const prev = streamCursorBySession.get(sessionId)
 		if (epoch && prev?.epoch && epoch !== prev.epoch) {
@@ -213,6 +262,10 @@ export const useSessionStore = defineStore('session', () => {
 		return true
 	}
 
+	/**
+	 * 返回指定会话用于 SSE 断点续传的 `(epoch, seq)` 游标。
+	 * 若会话已被标记为 `stale` 且当前不在运行中，则返回 `null` 避免基于过期缓存错误续传。
+	 */
 	function getResumeCursor(sessionId: string): { epoch: string; seq: number } | null {
 		if (staleSessions.has(sessionId) && !isRunningStatus(findSessionById(sessionId)?.status)) {
 			return null
@@ -224,6 +277,11 @@ export const useSessionStore = defineStore('session', () => {
 		return null
 	}
 
+	/**
+	 * 弹出并自动发送指定会话本地排队中的下一条消息。
+	 * 当 `opts.markStale` 为 true（无独立 SSE、由用户级流触发后台续发）时，
+	 * 标记会话为 `stale` 并将游标锚定在上一轮 `done` 的边界 `(boundaryEpoch, boundarySeq)`。
+	 */
 	function flushNextQueuedMessage(
 		sessionId: string,
 		opts?: { markStale?: boolean; boundaryEpoch?: string | null; boundarySeq?: number }
@@ -252,6 +310,7 @@ export const useSessionStore = defineStore('session', () => {
 		})
 	}
 
+	/** 反查指定会话所属的工作区 ID */
 	function findWorkspaceIdForSession(sessionId: string): string | null {
 		for (const [wsId, list] of Object.entries(sessionsByWorkspace.value)) {
 			if (list.some((s) => s.id === sessionId)) {
@@ -261,20 +320,25 @@ export const useSessionStore = defineStore('session', () => {
 		return null
 	}
 
+	// ---- Computed 派生状态 ----
+	/** 当前工作区下的会话列表 */
 	const activeSessions = computed(() => {
 		if (!workspaceStore.activeWorkspaceId) return []
 		return sessionsByWorkspace.value[workspaceStore.activeWorkspaceId] ?? []
 	})
 
+	/** 当前选中的活跃会话对象 */
 	const activeSession = computed(
 		() => activeSessions.value.find((s) => s.id === activeSessionId.value) ?? null
 	)
 
+	/** 当前活跃会话的消息列表 */
 	const activeMessages = computed(() => {
 		if (!activeSessionId.value) return []
 		return messagesBySession.value[activeSessionId.value] ?? []
 	})
 
+	/** 当前活跃会话的服务端排队快照 */
 	const activeQueue = computed<QueueState>(() => {
 		if (!activeSessionId.value) {
 			return { steering: [], followUp: [] }
@@ -282,42 +346,54 @@ export const useSessionStore = defineStore('session', () => {
 		return queueStateBySession.value[activeSessionId.value] ?? { steering: [], followUp: [] }
 	})
 
+	/** 当前活跃会话的客户端本地待发送队列 */
 	const activePendingQueue = computed<QueuedMessageItem[]>(() => {
 		if (!activeSessionId.value) return []
 		return pendingQueueBySession.value[activeSessionId.value] ?? []
 	})
 
+	/** 当前活跃会话是否还有更早的历史消息 */
 	const activeHasMore = computed(() =>
 		activeSessionId.value ? Boolean(hasMoreBySession.value[activeSessionId.value]) : false
 	)
 
+	/** 当前活跃会话是否已完成首次历史加载 */
 	const isActiveSessionLoaded = computed(() =>
 		activeSessionId.value ? Boolean(loadedSessions.value[activeSessionId.value]) : false
 	)
 
+	/** 当前活跃会话是否正在向上翻页加载更早消息 */
 	const loadingOlderMessages = computed(() =>
 		activeSessionId.value ? Boolean(loadingOlderMessagesBySession.value[activeSessionId.value]) : false
 	)
 
+	/** 当前活跃会话是否正处于发送请求中 */
 	const sendingMessage = computed(() =>
 		activeSessionId.value ? Boolean(sendingMessageBySession.value[activeSessionId.value]) : false
 	)
 
+	/** 当前活跃会话是否正在执行（`running` 或 `starting`） */
 	const isActiveSessionBusy = computed(() => isRunningStatus(activeSession.value?.status))
 
+	/** 当前活跃会话是否存在服务端 steering 或 followUp 排队消息 */
 	const hasActiveQueue = computed(
 		() => activeQueue.value.steering.length > 0 || activeQueue.value.followUp.length > 0
 	)
 
+	// ---- 上下文与重置 ----
+
+	/** 更新当前登录用户上下文 */
 	function setUserContext(userId: string): void {
 		if (currentUserId === userId) return
 		currentUserId = userId
 	}
 
+	/** 清除当前错误提示 */
 	function clearError(): void {
 		error.value = null
 	}
 
+	/** 重置全部会话状态并取消挂起的 rAF 回调（用于登出或切换账号） */
 	function reset(): void {
 		currentUserId = null
 		loadTokenBySession.clear()
@@ -346,6 +422,13 @@ export const useSessionStore = defineStore('session', () => {
 		error.value = null
 	}
 
+	// ---- 消息加载与分页 ----
+
+	/**
+	 * 拉取指定会话最新一页历史消息。
+	 * 使用 `loadTokenBySession` 令牌丢弃过期响应，避免并发切换或重复拉取互相覆盖；
+	 * 仅当 `preserveStreaming !== false` 且会话仍在运行中时才保留本地流式尾消息，防止产生重复的幽灵气泡。
+	 */
 	async function loadSessionMessages(
 		sessionId: string,
 		options?: { force?: boolean; preserveStreaming?: boolean }
@@ -398,6 +481,10 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/**
+	 * 基于 `nextBefore` 游标向上翻页加载更早的历史消息并按 ID 去重合并。
+	 * 若后端返回相同的 `nextBefore` 游标则停止翻页，防止无限循环请求。
+	 */
 	async function loadOlderMessages(sessionId?: string): Promise<boolean> {
 		const sid = sessionId ?? activeSessionId.value
 		if (!sid || loadingOlderMessagesBySession.value[sid] || !hasMoreBySession.value[sid]) {
@@ -443,6 +530,9 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	// ---- 工作区与会话 CRUD ----
+
+	/** 拉取指定工作区的会话列表（是否含归档取决于 `showArchived`） */
 	async function loadSessionsForWorkspace(workspaceId: string): Promise<SessionView[]> {
 		loadingSessionsByWorkspace.value = {
 			...loadingSessionsByWorkspace.value,
@@ -462,6 +552,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 切换是否显示已归档会话，并刷新全部工作区的会话列表 */
 	async function toggleShowArchived(): Promise<void> {
 		showArchived.value = !showArchived.value
 		const list = workspaceStore.workspaces
@@ -480,6 +571,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 在所有已加载工作区的会话列表中查找指定会话 */
 	function findSessionById(sessionId: string): SessionView | null {
 		for (const list of Object.values(sessionsByWorkspace.value)) {
 			const found = list.find((s) => s.id === sessionId)
@@ -488,6 +580,7 @@ export const useSessionStore = defineStore('session', () => {
 		return null
 	}
 
+	/** 重命名指定会话；标题为空返回 false，无变更时直接返回 true */
 	async function renameSession(sessionId: string, title: string): Promise<boolean> {
 		const trimmed = title.trim()
 		if (!trimmed) return false
@@ -508,6 +601,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 切换会话置顶状态（已归档会话不支持置顶） */
 	async function togglePinSession(sessionId: string): Promise<void> {
 		const current = findSessionById(sessionId)
 		if (!current || current.archivedAt) return
@@ -523,6 +617,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 归档指定会话；未显示已归档时将其从列表移除，并在需要时自动切至下一条会话 */
 	async function archiveSession(sessionId: string): Promise<void> {
 		const current = findSessionById(sessionId)
 		if (!current) return
@@ -551,6 +646,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 取消归档指定会话，并同步更新或插回对应工作区列表头部 */
 	async function unarchiveSession(sessionId: string): Promise<void> {
 		const current = findSessionById(sessionId)
 		error.value = null
@@ -568,6 +664,9 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	// ---- 导航、创建与选择 ----
+
+	/** 初始化加载所有工作区及其会话列表，并选定默认工作区与会话 */
 	async function bootstrapWorkspaces(): Promise<void> {
 		error.value = null
 		try {
@@ -606,6 +705,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 切换当前工作区，刷新其会话列表并按需切换活跃会话 */
 	async function selectWorkspace(workspaceId: string): Promise<void> {
 		workspaceStore.setActiveWorkspace(workspaceId)
 		loadingSessions.value = true
@@ -626,6 +726,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 切换到指定会话；若命中 `staleSessions`，清空过期缓存并强制重载历史消息 */
 	function selectSession(sessionId: string, workspaceId?: string): void {
 		flushPendingDelta()
 		const resolvedWsId = workspaceId ?? findWorkspaceIdForSession(sessionId)
@@ -637,6 +738,7 @@ export const useSessionStore = defineStore('session', () => {
 			const running = isRunningStatus(findSessionById(sessionId)?.status)
 			messagesBySession.value[sessionId] = []
 			loadedSessions.value[sessionId] = false
+			// 未运行则丢弃旧游标走全量拉取；仍在运行则保留游标并在结束时强制同步权威历史
 			if (!running) {
 				streamCursorBySession.delete(sessionId)
 			} else {
@@ -654,6 +756,7 @@ export const useSessionStore = defineStore('session', () => {
 		void loadSessionMessages(sessionId)
 	}
 
+	/** 进入新建会话草稿态，并递增 `newSessionFocusTick` 触发输入框聚焦 */
 	function startNewSession(workspaceId?: string): void {
 		flushPendingDelta()
 		if (workspaceId) {
@@ -666,6 +769,7 @@ export const useSessionStore = defineStore('session', () => {
 		newSessionFocusTick.value += 1
 	}
 
+	/** 在指定（或当前）工作区创建新会话并立即切换为活跃会话 */
 	async function createSession(title?: string, workspaceId?: string): Promise<SessionView | null> {
 		const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
 		if (!wsId) return null
@@ -688,6 +792,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 创建新会话并立即发送首条消息（期间通过 `creatingSession` 防止重复提交） */
 	async function createSessionAndSend(
 		text: string,
 		workspaceId?: string
@@ -715,6 +820,9 @@ export const useSessionStore = defineStore('session', () => {
 		return created
 	}
 
+	// ---- 客户端本地排队操作 ----
+
+	/** 将一条消息加入指定（或当前）会话的本地待发送队列 */
 	function enqueueMessage(text: string, sessionId?: string): QueuedMessageItem | null {
 		const trimmed = text.trim()
 		const sid = sessionId ?? activeSessionId.value
@@ -730,6 +838,7 @@ export const useSessionStore = defineStore('session', () => {
 		return item
 	}
 
+	/** 修改本地排队中某条消息的文本 */
 	function updateQueuedMessage(itemId: string, text: string, sessionId?: string): void {
 		const trimmed = text.trim()
 		const sid = sessionId ?? activeSessionId.value
@@ -742,6 +851,7 @@ export const useSessionStore = defineStore('session', () => {
 		)
 	}
 
+	/** 从本地待发送队列中移除指定消息 */
 	function removeQueuedMessage(itemId: string, sessionId?: string): void {
 		const sid = sessionId ?? activeSessionId.value
 		if (!sid) return
@@ -751,6 +861,7 @@ export const useSessionStore = defineStore('session', () => {
 		pendingQueueBySession.value[sid] = prev.filter((item) => item.id !== itemId)
 	}
 
+	/** 立即发送本地队列中的指定消息：目标会话运行中时走 `steer`，否则走 `new` */
 	async function sendQueuedNow(itemId: string, sessionId?: string): Promise<void> {
 		const sid = sessionId ?? activeSessionId.value
 		if (!sid) return
@@ -767,6 +878,14 @@ export const useSessionStore = defineStore('session', () => {
 		await sendMessage(item.text, behavior, sid)
 	}
 
+	// ---- 消息发送与中止 ----
+
+	/**
+	 * 发送消息到指定（或当前）会话。
+	 * - 使用 `sendingMessageBySession` 按会话加锁，避免并发重复发送；
+	 * - 非 `stale` 会话执行本地乐观追加，并将状态乐观切为 `starting`（若已在 `running` 则保持）；
+	 * - 请求失败时（非 `stale`）追加错误气泡并回写会话状态为 `failed`。
+	 */
 	async function sendMessage(
 		text: string,
 		behavior: MessageBehavior = 'new',
@@ -834,6 +953,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 中止当前活跃会话正在进行的执行 */
 	async function abortActiveSession(): Promise<void> {
 		const session = activeSession.value
 		if (!session) return
@@ -845,11 +965,19 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
-	// ---- SSE event handlers ----
+	// ---- 会话明细流 SSE 事件处理器（/api/sessions/:id/events） ----
 
+	/**
+	 * 处理服务端初始或补发后发送的会话快照。
+	 * - 发送请求进行中时，保留 `starting` 避免被尚未更新的 `idle && latestSeq === 0` 旧快照瞬时覆写；
+	 * - 若服务端处于非运行态，立即终止末尾 assistant 的 `streaming` 状态；
+	 * - 按 `epoch` / `resumed` 更新或清理 `streamCursorBySession`；
+	 * - 不可续传（`!data.resumed`）且已加载过历史时：非运行态立即强制重载，运行态登记 `needsHistorySyncOnDone` 待结束后重载。
+	 */
 	function handleSnapshot(data: SseSnapshotData): void {
 		const prevSession = findSessionById(data.sessionId)
 		const prevCursor = streamCursorBySession.get(data.sessionId)
+		// 刚发出的请求可能先于服务端状态落库收到旧快照，避免把 starting 回写成 idle
 		const effectiveStatus =
 			sendingMessageBySession.value[data.sessionId] &&
 			data.status === 'idle' &&
@@ -908,6 +1036,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 处理会话状态变更；进入非运行态时终止流式尾并消费 `needsHistorySyncOnDone` 强制同步历史 */
 	function handleStatus(data: {
 		sessionId: string
 		epoch?: string
@@ -929,32 +1058,38 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 处理助手回复文本增量（经序号去重后送入 rAF 合帧缓冲） */
 	function handleAssistantDelta(
 		sessionId: string,
 		seq: number,
 		text: string,
 		epoch?: string
 	): void {
+		console.log('handleAssistantDelta....')
 		if (!acceptSeq(sessionId, seq, epoch)) return
 		queueDelta(sessionId, 'text', text)
 	}
 
+	/** 处理思考过程文本增量（经序号去重后送入 rAF 合帧缓冲） */
 	function handleThinkingDelta(
 		sessionId: string,
 		seq: number,
 		text: string,
 		epoch?: string
 	): void {
+		console.log('handleThinkingDelta....')
 		if (!acceptSeq(sessionId, seq, epoch)) return
 		queueDelta(sessionId, 'thinking', text)
 	}
 
+	/** 处理工具开始执行事件：先 flush 文本增量以保证渲染顺序，再追加 running 工具卡片 */
 	function handleToolStart(
 		sessionId: string,
 		seq: number,
 		payload: { call_id: string; name: string; args: unknown },
 		epoch?: string
 	): void {
+		console.log('handleToolStart....')
 		if (!acceptSeq(sessionId, seq, epoch)) return
 		flushPendingDelta(sessionId)
 		const msg = findOrCreateStreamingAssistant(sessionId)
@@ -970,15 +1105,18 @@ export const useSessionStore = defineStore('session', () => {
 		})
 	}
 
+	/** 处理工具执行中间状态更新事件（当前仅推进序号游标以保持连续去重） */
 	function handleToolUpdate(
 		sessionId: string,
 		seq: number,
 		_payload: { call_id: string; name: string },
 		epoch?: string
 	): void {
+		console.log('handleToolUpdate....')
 		acceptSeq(sessionId, seq, epoch)
 	}
 
+	/** 处理工具执行结束事件：先 flush 增量，再逆序按 `callId` 回填结果；未命中时兜底追加一条 */
 	function handleToolEnd(
 		sessionId: string,
 		seq: number,
@@ -991,6 +1129,7 @@ export const useSessionStore = defineStore('session', () => {
 		},
 		epoch?: string
 	): void {
+		console.log('handleToolEnd....')
 		if (!acceptSeq(sessionId, seq, epoch)) return
 		flushPendingDelta(sessionId)
 		const msg = findOrCreateStreamingAssistant(sessionId)
@@ -1019,6 +1158,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 更新服务端 pi 内部 steering / followUp 排队快照 */
 	function handleQueue(
 		sessionId: string,
 		seq: number,
@@ -1032,6 +1172,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 更新会话标题 */
 	function handleTitle(
 		sessionId: string,
 		seq: number,
@@ -1044,6 +1185,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 处理终态业务错误事件：先 flush 增量，再写入错误气泡、关闭流式态并标记会话为 `failed` */
 	function handleError(
 		sessionId: string,
 		seq: number,
@@ -1062,6 +1204,14 @@ export const useSessionStore = defineStore('session', () => {
 		}))
 	}
 
+	/**
+	 * 处理本轮执行结束事件。
+	 * - 通过 `doneKey`（`${epoch}:${seq}`）与用户级流共享去重，避免重复续发本地队列；
+	 * - 关闭末尾流式状态并按需标记 `aborted`，清空服务端队列并将状态置回 `idle`；
+	 * - 消费 `needsHistorySyncOnDone` 触发权威历史重载；
+	 * - 同步调用 `flushNextQueuedMessage({ markStale: false })`，确保在 `useSessionEvents`
+	 *   执行 `maybeReleaseBackgroundStream` 前已置位发送中状态，从而实现后台多轮连续输出不断流。
+	 */
 	function handleDone(
 		sessionId: string,
 		seq: number,
@@ -1092,6 +1242,7 @@ export const useSessionStore = defineStore('session', () => {
 			void loadSessionMessages(sessionId, { force: true, preserveStreaming: false })
 		}
 
+		// 必须在返回给 useSessionEvents 判定后台流释放之前同步触发，以维持多轮连续保活
 		if (!payload.aborted && !alreadyFlushed) {
 			flushNextQueuedMessage(sessionId, {
 				markStale: false
@@ -1099,6 +1250,14 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	// ---- 用户级生命周期流 SSE 事件处理器（/api/events） ----
+
+	/**
+	 * 处理用户级 SSE 推送的会话状态事件（**绝不推进 `streamCursorBySession`**，避免跳过中间 delta）。
+	 * - 若该会话已打开独立明细流（`options.hasOpenStream`），直接跳过实现双通道去重；
+	 * - 发送请求进行中时忽略非 `done` 的 `idle` 状态抖动；
+	 * - 收到 `kind === 'done'` 时按 `doneKey` 去重，并以 `markStale: true` + 边界游标续发本地队列。
+	 */
 	function handleUserSessionStatus(
 		data: UserSessionStatusEvent,
 		options?: { hasOpenStream?: boolean }
@@ -1142,6 +1301,7 @@ export const useSessionStore = defineStore('session', () => {
 		}
 	}
 
+	/** 处理用户级 SSE 推送的会话标题更新事件 */
 	function handleUserSessionTitle(data: UserSessionTitleEvent): void {
 		if (!data.title) return
 		updateSessionInList(data.sessionId, (s) => ({
@@ -1151,6 +1311,7 @@ export const useSessionStore = defineStore('session', () => {
 		}))
 	}
 
+	/** 用户级 SSE 断线重连后，刷新包含“运行中且未持有独立明细流”会话的工作区列表以校正状态 */
 	async function refreshWorkspacesWithActiveRuns(
 		isStreamOpen?: (sessionId: string) => boolean
 	): Promise<void> {

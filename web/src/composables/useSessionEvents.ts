@@ -109,6 +109,8 @@ type StreamEntry = {
 	state: SseConnectionState
 	/** 最近一次打开/激活/切走的时间戳，用于后台超限时 LRU 淘汰 */
 	lastTouchedAt: number
+	/** 单调递增的连接代数，用于在原地复用 entry 时作废旧的异步重连任务 */
+	generation: number
 }
 
 /** 断线重连退避间隔（毫秒） */
@@ -159,6 +161,10 @@ export function useSessionEvents(
 				next.push(id)
 			}
 		}
+		const prev = backgroundIds.value
+		if (prev.length === next.length && prev.every((id, index) => id === next[index])) {
+			return
+		}
 		backgroundIds.value = next
 	}
 
@@ -182,6 +188,7 @@ export function useSessionEvents(
 
 	/** 关闭单条流的 EventSource 并清理其重连定时器（保留池中条目） */
 	function closeEntrySource(entry: StreamEntry): void {
+		entry.generation += 1
 		clearEntryTimer(entry)
 		if (entry.source) {
 			entry.source.close()
@@ -199,12 +206,14 @@ export function useSessionEvents(
 		syncActiveConnectionState()
 	}
 
-	/** 若指定会话不是当前活跃会话且不再需要保活，则关闭并释放其后台流 */
-	function maybeReleaseBackgroundStream(targetId: string): void {
-		if (targetId === sessionId.value) return
+	/** 若指定会话不是当前活跃会话且不再需要保活，则关闭并释放其后台流（已释放返回 true） */
+	function maybeReleaseBackgroundStream(targetId: string): boolean {
+		if (targetId === sessionId.value) return false
 		if (!handlers.shouldKeepAliveInBackground?.(targetId)) {
 			closeEntry(targetId)
+			return true
 		}
+		return false
 	}
 
 	/**
@@ -212,13 +221,12 @@ export function useSessionEvents(
 	 * 若仍超过 `MAX_BACKGROUND_STREAMS`，按 `lastTouchedAt` 淘汰最久未访问的流
 	 * （被淘汰的会话由 `/api/events` 兜底，切回时走 `after_seq`/`epoch` 续传）。
 	 */
-	function evictExcessBackgroundStreams(activeId: string | null): void {
+	function evictExcessBackgroundStreams(): void {
 		for (const entry of [...streams.values()]) {
-			if (entry.sessionId !== activeId && !handlers.shouldKeepAliveInBackground?.(entry.sessionId)) {
-				closeEntry(entry.sessionId)
-			}
+			maybeReleaseBackgroundStream(entry.sessionId)
 		}
 
+		const activeId = sessionId.value
 		const backgroundEntries = [...streams.values()]
 			.filter((entry) => entry.sessionId !== activeId)
 			.sort((a, b) => a.lastTouchedAt - b.lastTouchedAt)
@@ -242,6 +250,7 @@ export function useSessionEvents(
 			closeEntrySource(entry)
 		}
 		streams.clear()
+		lastHeartbeatAt.value = null
 		syncBackgroundIds()
 		syncActiveConnectionState()
 	}
@@ -266,7 +275,8 @@ export function useSessionEvents(
 				reconnectTimer: null,
 				retryCount: 0,
 				state: 'idle',
-				lastTouchedAt: Date.now()
+				lastTouchedAt: Date.now(),
+				generation: 0
 			}
 			streams.set(targetId, entry)
 		} else {
@@ -458,16 +468,14 @@ export function useSessionEvents(
 			}
 
 			// 连接级错误：关闭当前实例，防止浏览器 EventSource 自带无限重试
-			es.close()
-			entry.source = null
+			closeEntrySource(entry)
 
 			if (disposed || streams.get(targetId) !== entry) {
 				return
 			}
 
 			// 后台流已无需保活时直接释放，不再发起重连
-			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-				closeEntry(targetId)
+			if (maybeReleaseBackgroundStream(targetId)) {
 				return
 			}
 
@@ -496,22 +504,21 @@ export function useSessionEvents(
 			return
 		}
 
-		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-			closeEntry(targetId)
+		if (maybeReleaseBackgroundStream(targetId)) {
 			return
 		}
 
 		entry.state = 'reconnecting'
 		syncActiveConnectionState()
+		const generation = ++entry.generation
 
 		// 先尝试刷新会话凭证（区分 token 过期与临时网络波动）
 		const refreshed = await refreshSession()
-		if (disposed || streams.get(targetId) !== entry) {
+		if (disposed || streams.get(targetId) !== entry || entry.generation !== generation) {
 			return
 		}
 
-		if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-			closeEntry(targetId)
+		if (maybeReleaseBackgroundStream(targetId)) {
 			return
 		}
 
@@ -527,7 +534,6 @@ export function useSessionEvents(
 		}
 
 		if (refreshed) {
-			entry.retryCount = 0
 			openStream(targetId, { resetRetry: true })
 			return
 		}
@@ -549,11 +555,10 @@ export function useSessionEvents(
 		clearEntryTimer(entry)
 		entry.reconnectTimer = setTimeout(() => {
 			entry.reconnectTimer = null
-			if (disposed || streams.get(targetId) !== entry) {
+			if (disposed || streams.get(targetId) !== entry || entry.generation !== generation) {
 				return
 			}
-			if (targetId !== sessionId.value && !handlers.shouldKeepAliveInBackground?.(targetId)) {
-				closeEntry(targetId)
+			if (maybeReleaseBackgroundStream(targetId)) {
 				return
 			}
 			openStream(targetId)
@@ -570,15 +575,18 @@ export function useSessionEvents(
 	 * 监听活跃会话切换（`sessionId` 变化，且通过 `immediate: true` 在首次挂载时立即执行）：
 	 * 1. 处理切走的旧会话（`prevId`）：若仍在运行或发送中（`shouldKeepAliveInBackground` 为真），
 	 *    保留其 SSE 连接转入后台保活池并刷新 `lastTouchedAt`；否则立即关闭释放。
-	 * 2. 若切到无会话态（`nextId` 为 `null`，例如新建会话页）：仅整理后台保活池并同步响应式状态。
-	 * 3. 处理切入的新会话（`nextId`）：若已在连接池中且状态为 `open` / `connecting` / `reconnecting`，
+	 * 2. 先整理后台保活池（清理无需保活的条目，超出 `MAX_BACKGROUND_STREAMS` 时按 LRU 淘汰最久未访问的流），
+	 *    在新建连接前先腾出 HTTP/1.1 连接槽（此时 `sessionId.value` 已是 `nextId`，若其已在池中不会被淘汰）。
+	 * 3. 若切入新会话（`nextId` 非空）：若已在连接池中且状态为 `open` / `connecting` / `reconnecting`，
 	 *    直接复用并刷新 `lastTouchedAt`（避免断开重连闪烁）；否则新建或重建连接并重置重试计数。
-	 * 4. 整理后台保活池（清理无需保活的条目，超出 `MAX_BACKGROUND_STREAMS` 时按 LRU 淘汰最久未访问的流），
-	 *    最后同步 `backgroundIds` 与当前活跃连接状态 `connectionState`。
+	 * 4. 同步 `backgroundIds` 与当前活跃连接状态 `connectionState`。
 	 */
 	watch(
 		sessionId,
 		(nextId, prevId) => {
+			if (prevId !== nextId) {
+				lastHeartbeatAt.value = null
+			}
 			if (prevId && prevId !== nextId) {
 				const prevEntry = streams.get(prevId)
 				if (prevEntry) {
@@ -590,21 +598,17 @@ export function useSessionEvents(
 				}
 			}
 
-			if (!nextId) {
-				evictExcessBackgroundStreams(null)
-				syncBackgroundIds()
-				syncActiveConnectionState()
-				return
+			evictExcessBackgroundStreams()
+
+			if (nextId) {
+				const existing = streams.get(nextId)
+				if (existing && existing.state !== 'error' && existing.state !== 'idle') {
+					existing.lastTouchedAt = Date.now()
+				} else {
+					openStream(nextId, { resetRetry: true })
+				}
 			}
 
-			const existing = streams.get(nextId)
-			if (existing && existing.state !== 'error' && existing.state !== 'idle') {
-				existing.lastTouchedAt = Date.now()
-			} else {
-				openStream(nextId, { resetRetry: true })
-			}
-
-			evictExcessBackgroundStreams(nextId)
 			syncBackgroundIds()
 			syncActiveConnectionState()
 		},

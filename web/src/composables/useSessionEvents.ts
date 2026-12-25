@@ -571,11 +571,11 @@ export function useSessionEvents(
 	 * 监听活跃会话切换（`sessionId` 变化，且通过 `immediate: true` 在首次挂载时立即执行）：
 	 * 1. 处理切走的旧会话（`prevId`）：若仍在运行或发送中（`shouldKeepAliveInBackground` 为真），
 	 *    保留其 SSE 连接转入后台保活池并刷新 `lastTouchedAt`；否则立即关闭释放。
-	 * 2. 若切到无会话态（`nextId` 为 `null`，例如新建会话页）：仅整理后台保活池并同步响应式状态。
-	 * 3. 处理切入的新会话（`nextId`）：若已在连接池中且状态为 `open` / `connecting` / `reconnecting`，
+	 * 2. 先整理后台保活池（清理无需保活的条目，超出 `MAX_BACKGROUND_STREAMS` 时按 LRU 淘汰最久未访问的流），
+	 *    在新建连接前先腾出 HTTP/1.1 连接槽（此时 `sessionId.value` 已是 `nextId`，若其已在池中不会被淘汰）。
+	 * 3. 若切入新会话（`nextId` 非空）：若已在连接池中且状态为 `open` / `connecting` / `reconnecting`，
 	 *    直接复用并刷新 `lastTouchedAt`（避免断开重连闪烁）；否则新建或重建连接并重置重试计数。
-	 * 4. 整理后台保活池（清理无需保活的条目，超出 `MAX_BACKGROUND_STREAMS` 时按 LRU 淘汰最久未访问的流），
-	 *    最后同步 `backgroundIds` 与当前活跃连接状态 `connectionState`。
+	 * 4. 同步 `backgroundIds` 与当前活跃连接状态 `connectionState`。
 	 */
 	watch(
 		sessionId,
@@ -591,21 +591,17 @@ export function useSessionEvents(
 				}
 			}
 
-			if (!nextId) {
-				evictExcessBackgroundStreams()
-				syncBackgroundIds()
-				syncActiveConnectionState()
-				return
-			}
-
-			const existing = streams.get(nextId)
-			if (existing && existing.state !== 'error' && existing.state !== 'idle') {
-				existing.lastTouchedAt = Date.now()
-			} else {
-				openStream(nextId, { resetRetry: true })
-			}
-
 			evictExcessBackgroundStreams()
+
+			if (nextId) {
+				const existing = streams.get(nextId)
+				if (existing && existing.state !== 'error' && existing.state !== 'idle') {
+					existing.lastTouchedAt = Date.now()
+				} else {
+					openStream(nextId, { resetRetry: true })
+				}
+			}
+
 			syncBackgroundIds()
 			syncActiveConnectionState()
 		},

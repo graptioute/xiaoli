@@ -56,14 +56,20 @@ import {
 	useSidebar
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { resetAllStores, useAuthStore, useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
+import {
+	resetAllStores,
+	useAuthStore,
+	useSessionCatalogStore,
+	useUiStore,
+	useWorkspaceStore
+} from '@/stores'
 
 const DEFAULT_VISIBLE_SESSIONS = 5
 
 const router = useRouter()
 const authStore = useAuthStore()
 const workspaceStore = useWorkspaceStore()
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
 const uiStore = useUiStore()
 const { isMobile, open, setOpen, setOpenMobile } = useSidebar()
 
@@ -120,7 +126,7 @@ function setSortBy(mode: 'recent' | 'title'): void {
 }
 
 function getSortedSessions(workspaceId: string): SessionView[] {
-	const raw = sessionStore.sessionsByWorkspace[workspaceId] ?? []
+	const raw = catalogStore.sessionsByWorkspace[workspaceId] ?? []
 	const copy = [...raw]
 	copy.sort((a, b) => {
 		const aArchived = a.archivedAt !== null
@@ -187,7 +193,7 @@ function isSessionListExpanded(workspaceId: string, sessions: SessionView[]): bo
 	if (normalizedQuery.value || expandedSessionLists.value[workspaceId]) {
 		return true
 	}
-	const activeIdx = sessions.findIndex((s) => s.id === sessionStore.activeSessionId)
+	const activeIdx = sessions.findIndex((s) => s.id === catalogStore.activeSessionId)
 	return activeIdx >= DEFAULT_VISIBLE_SESSIONS
 }
 
@@ -206,7 +212,7 @@ function toggleExpandSessionList(workspaceId: string): void {
 }
 
 function handleSelectSession(sessionId: string, workspaceId: string): void {
-	sessionStore.selectSession(sessionId, workspaceId)
+	catalogStore.selectSession(sessionId, workspaceId)
 	setOpenMobile(false)
 }
 
@@ -217,7 +223,7 @@ function handleCreateWorkspace(): void {
 
 function handleCreateSession(workspaceId?: string): void {
 	setOpenMobile(false)
-	sessionStore.startNewSession(workspaceId)
+	catalogStore.startNewSession(workspaceId)
 }
 
 function handleChangePassword(): void {
@@ -393,7 +399,7 @@ function userInitial(u: PublicUser | null): string {
 								<DropdownMenuTrigger as-child>
 									<Button
 										:class="
-                      sortBy === 'title' || sessionStore.showArchived
+                      sortBy === 'title' || catalogStore.showArchived
                         ? 'bg-sidebar-accent text-foreground'
                         : 'text-muted-foreground'
                     "
@@ -429,9 +435,9 @@ function userInitial(u: PublicUser | null): string {
 								<span>按标题排序</span>
 							</DropdownMenuItem>
 							<DropdownMenuSeparator/>
-							<DropdownMenuItem @select="sessionStore.toggleShowArchived()">
+							<DropdownMenuItem @select="catalogStore.toggleShowArchived()">
 								<CheckIcon
-									:class="sessionStore.showArchived ? 'opacity-100' : 'opacity-0'"
+									:class="catalogStore.showArchived ? 'opacity-100' : 'opacity-0'"
 									class="size-3.5"
 								/>
 								<span>显示已归档会话</span>
@@ -546,7 +552,7 @@ function userInitial(u: PublicUser | null): string {
 
 							<CollapsibleContent>
 								<div class="pl-4 pr-0.5 pt-0.5 pb-1">
-									<SidebarMenu v-if="sessionStore.loadingSessionsByWorkspace[ws.id]">
+									<SidebarMenu v-if="catalogStore.loadingSessionsByWorkspace[ws.id]">
 										<SidebarMenuItem v-for="idx in 2" :key="idx">
 											<SidebarMenuSkeleton/>
 										</SidebarMenuItem>
@@ -573,7 +579,7 @@ function userInitial(u: PublicUser | null): string {
                             ? 'group-hover/session:pr-20 group-has-data-[state=open]/session:pr-20 group-has-focus-visible/session:pr-20'
                             : 'group-hover/session:pr-14 group-has-data-[state=open]/session:pr-14 group-has-focus-visible/session:pr-14'
                         "
-												:is-active="session.id === sessionStore.activeSessionId"
+												:is-active="session.id === catalogStore.activeSessionId"
 												class="h-8 justify-between gap-2 rounded-lg px-2.5 text-[13px] font-normal transition-[padding,background-color] group-hover/session:gap-0 group-has-data-[state=open]/session:gap-0 group-has-focus-visible/session:gap-0 data-[active=true]:font-medium"
 												@click="handleSelectSession(session.id, ws.id)"
 											>
@@ -660,7 +666,7 @@ function userInitial(u: PublicUser | null): string {
 														</DropdownMenuItem>
 														<DropdownMenuItem
 															v-if="!session.archivedAt"
-															@select="sessionStore.togglePinSession(session.id)"
+															@select="catalogStore.togglePinSession(session.id)"
 														>
 															<PinIcon :class="session.pinnedAt ? 'fill-current' : ''"/>
 															<span>{{ session.pinnedAt ? '取消置顶' : '置顶' }}</span>
@@ -671,14 +677,14 @@ function userInitial(u: PublicUser | null): string {
 															:disabled="
                                 session.status === 'running' || session.status === 'starting'
                               "
-															@select="sessionStore.archiveSession(session.id)"
+															@select="catalogStore.archiveSession(session.id)"
 														>
 															<ArchiveIcon/>
 															<span>归档</span>
 														</DropdownMenuItem>
 														<DropdownMenuItem
 															v-else
-															@select="sessionStore.unarchiveSession(session.id)"
+															@select="catalogStore.unarchiveSession(session.id)"
 														>
 															<ArchiveRestoreIcon/>
 															<span>取消归档</span>
@@ -698,7 +704,7 @@ function userInitial(u: PublicUser | null): string {
 																size="icon-xs"
 																type="button"
 																variant="ghost"
-																@click.stop="sessionStore.archiveSession(session.id)"
+																@click.stop="catalogStore.archiveSession(session.id)"
 															>
 																<ArchiveIcon class="size-3.5"/>
 															</Button>
@@ -723,7 +729,7 @@ function userInitial(u: PublicUser | null): string {
 																size="icon-xs"
 																type="button"
 																variant="ghost"
-																@click.stop="sessionStore.togglePinSession(session.id)"
+																@click.stop="catalogStore.togglePinSession(session.id)"
 															>
 																<PinIcon
 																	:class="session.pinnedAt ? 'fill-current' : ''"
@@ -745,7 +751,7 @@ function userInitial(u: PublicUser | null): string {
 															size="icon-xs"
 															type="button"
 															variant="ghost"
-															@click.stop="sessionStore.unarchiveSession(session.id)"
+															@click.stop="catalogStore.unarchiveSession(session.id)"
 														>
 															<ArchiveRestoreIcon class="size-3.5"/>
 														</Button>

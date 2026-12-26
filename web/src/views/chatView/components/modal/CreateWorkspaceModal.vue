@@ -16,10 +16,10 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
+import { useSessionCatalogStore, useUiStore, useWorkspaceStore } from '@/stores'
 
 const workspaceStore = useWorkspaceStore()
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
 const uiStore = useUiStore()
 
 const name = ref('')
@@ -66,7 +66,7 @@ async function handleSubmit(): Promise<void> {
 			name: trimmedName,
 			description: description.value.trim() || undefined
 		})
-		await sessionStore.selectWorkspace(ws.id)
+		await catalogStore.selectWorkspace(ws.id)
 		uiStore.closeCreateWorkspace()
 	} catch (err) {
 		errorMessage.value = err instanceof Error ? err.message : '创建工作区失败'

@@ -5,16 +5,21 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { type QueuedMessageItem, useSessionStore } from '@/stores'
+import {
+	type QueuedMessageItem,
+	useSessionCatalogStore,
+	useSessionChatStore
+} from '@/stores'
 
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
+const chatStore = useSessionChatStore()
 
 const isOpen = ref(true)
 const editingId = ref<string | null>(null)
 const editingText = ref('')
 
 watch(
-	() => sessionStore.activePendingQueue.length,
+	() => chatStore.activePendingQueue.length,
 	(nextLen, prevLen) => {
 		if (nextLen > prevLen) {
 			isOpen.value = true
@@ -23,7 +28,7 @@ watch(
 )
 
 watch(
-	() => sessionStore.activePendingQueue,
+	() => chatStore.activePendingQueue,
 	(list) => {
 		if (editingId.value && !list.some((item) => item.id === editingId.value)) {
 			editingId.value = null
@@ -53,7 +58,7 @@ function saveEdit(itemId: string): void {
 		cancelEdit()
 		return
 	}
-	sessionStore.updateQueuedMessage(itemId, trimmed)
+	chatStore.updateQueuedMessage(itemId, trimmed)
 	editingId.value = null
 	editingText.value = ''
 }
@@ -72,15 +77,15 @@ function handleEditKeydown(event: KeyboardEvent, itemId: string): void {
 }
 
 function handleSendNow(itemId: string): void {
-	void sessionStore.sendQueuedNow(itemId).catch(() => {
-		// 错误已写入 sessionStore.error
+	void chatStore.sendQueuedNow(itemId).catch(() => {
+		// 错误已写入 catalogStore.error
 	})
 }
 </script>
 
 <template>
 	<Collapsible
-		v-if="sessionStore.activePendingQueue.length > 0"
+		v-if="chatStore.activePendingQueue.length > 0"
 		v-model:open="isOpen"
 		class="mx-auto w-full max-w-[var(--chat-max-width,56rem)] overflow-hidden rounded-[20px] border border-border/75 bg-background shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)]"
 	>
@@ -92,11 +97,11 @@ function handleSendNow(itemId: string): void {
 				<span
 					class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums"
 				>
-          {{ sessionStore.activePendingQueue.length }}
+          {{ chatStore.activePendingQueue.length }}
         </span>
 				<span class="truncate text-xs text-muted-foreground">
           {{
-						sessionStore.isActiveSessionBusy
+						catalogStore.isActiveSessionBusy
 							? '将在 Agent 完成当前工作后发送'
 							: '点击右侧箭头立即发送'
 					}}
@@ -112,7 +117,7 @@ function handleSendNow(itemId: string): void {
 		<CollapsibleContent>
 			<div class="divide-y divide-border/50 pb-1.5">
 				<div
-					v-for="item in sessionStore.activePendingQueue"
+					v-for="item in chatStore.activePendingQueue"
 					:key="item.id"
 					class="flex items-center justify-between gap-3 px-4 py-2"
 				>
@@ -166,7 +171,7 @@ function handleSendNow(itemId: string): void {
 							<Tooltip>
 								<TooltipTrigger as-child>
 									<Button
-										:aria-label="sessionStore.isActiveSessionBusy ? '立即插话发送' : '立即发送'"
+										:aria-label="catalogStore.isActiveSessionBusy ? '立即插话发送' : '立即发送'"
 										class="size-7 rounded-md text-muted-foreground hover:text-foreground"
 										size="icon-xs"
 										type="button"
@@ -177,7 +182,7 @@ function handleSendNow(itemId: string): void {
 									</Button>
 								</TooltipTrigger>
 								<TooltipContent>
-									{{ sessionStore.isActiveSessionBusy ? '立即插话发送' : '立即发送' }}
+									{{ catalogStore.isActiveSessionBusy ? '立即插话发送' : '立即发送' }}
 								</TooltipContent>
 							</Tooltip>
 
@@ -205,7 +210,7 @@ function handleSendNow(itemId: string): void {
 										size="icon-xs"
 										type="button"
 										variant="ghost"
-										@click="sessionStore.removeQueuedMessage(item.id)"
+										@click="chatStore.removeQueuedMessage(item.id)"
 									>
 										<Trash2Icon class="size-3.5"/>
 									</Button>

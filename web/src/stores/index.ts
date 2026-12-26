@@ -1,17 +1,23 @@
 import { createPinia } from 'pinia'
-import { useSessionStore } from './session.ts'
+import { useSessionCatalogStore, useSessionChatStore } from './session/index.ts'
 import { useUiStore } from './ui.ts'
 import { useWorkspaceStore } from './workspace.ts'
 
 export const pinia = createPinia()
 
 export function resetAllStores(): void {
-	useSessionStore(pinia).reset()
+	useSessionChatStore(pinia).reset()
+	useSessionCatalogStore(pinia).reset()
 	useWorkspaceStore(pinia).reset()
 	useUiStore(pinia).reset()
 }
 
 export { useAuthStore } from './auth.ts'
-export { useSessionStore, type QueuedMessageItem } from './session.ts'
+export {
+	useSessionCatalogStore,
+	useSessionChatStore,
+	type QueuedMessageItem,
+	type SessionRuntime
+} from './session/index.ts'
 export { useUiStore } from './ui.ts'
 export { useWorkspaceStore } from './workspace.ts'

@@ -28,6 +28,7 @@ npm run check:agent            # tsc -p tsconfig.json --noEmit
 
 npm --prefix server test       # server 单元测试（Vitest）
 npm --prefix agent test        # agent 单元测试（node --test）
+npm --prefix web test          # web 纯核心单元测试（node --test）
 
 npm run build:web              # 前端类型检查 + Vite 构建
 npm run build:server           # 控制面编译
@@ -52,12 +53,17 @@ npm run build:agent            # worker 侧编译
   2. 哪些是纯函数（不触碰闭包/外部状态）；
   3. 哪些是状态操作 helper（统一从闭包读取权威状态）。
 - **异步回调与竞态守卫**：跨 `await`、`setTimeout` 或事件监听器执行逻辑时，必须重新校验生命周期与身份守卫（如 `disposed`、当前实例比对 `entry.source !== es`、条目是否仍在 Map 中）。
+- **前端单向分层与防桶循环**：`web/` 严格遵循 `views/ → composables/ → stores/ → api/` 单向依赖，`stores/` 禁止反向依赖 `composables/`；`stores/`、`composables/` 内部跨子模块引用及需用 `node --test` 直接运行的纯模块统一使用带 `.ts` 后缀的相对导入，禁止反向 import `@/stores` 等桶入口引发循环依赖。
+- **Pinia 原生多 Store 与行导向实体聚合**：按业务域拆分为单向无环（DAG）的原生 Setup Store，不在单 Store 内手搓工厂 DI、事件总线或 `publicApi` 包装层，底层实时流接线收敛到专职 composable；同一实体 ID（如 `sessionId`）的多类运行时状态聚合为单张行导向字典（如 `runtimeBySession[id]`）而非多张平行 `*BySession` 表，且惰性初始化写入 `ref` 后必须重新经 `ref.value[id]` 返回 Vue Proxy。
+- **显式联合类型替代多布尔组合**：互斥或阶段性状态统一用字面量联合类型（如 `CacheSyncState = 'fresh' | 'stale' | 'reload_on_done'`）建模，禁止用多个散落的 `boolean` / `Set` 隐式组合编码状态机。
+- **主流程故事化与场景拆分（单一抽象层级 SLAP）**：业务入口函数只写顶层步骤大纲，将前置校验、乐观写入、失败回滚等细节拆为同层级私有 helper；多条件布尔判断提炼为具名纯决策函数；不同业务场景拆分为独立具名方法，禁止用布尔开关参数（如 `markStale`）把不同职责糅进同一函数。
+- **克制防御与零死代码**：不为小规模数据提前引入需多处手工同步的反向索引/派生缓存；新增防御分支或返回值前先核实上下游真实数据契约（如前后端 ID 来源、调用方是否消费返回值），及时清理恒真/恒假分支、只写不读状态、无意义转调包装与仅内部使用的冗余导出。
 
 ## 5. 本项目高频避坑点
 
 - **EventSource 防扩展劫持**：`web/` 中的 `EventSource` 监听统一使用 `es.addEventListener(...)`，禁止对 `es.onopen` / `es.onerror` 属性直接赋值（规避浏览器扩展 Proxy 劫持触发 `Illegal invocation`）。
 - **SSE `error` 事件区分**：监听 `error` 时必须区分服务端命名错误事件（`event instanceof MessageEvent`）与连接级异常（普通 `Event`）。
-- **双通道游标边界**（详见 `docs/events-stream.md`）：`streamCursorBySession` 只允许由会话明细 SSE 推进，绝不由用户级 `/api/events` 推进，避免跳过中间 delta。
+- **双通道游标边界**（详见 `docs/events-stream.md`）：明细流 `(epoch, seq)` 游标（`runtime.cursor`）只允许由会话明细 SSE 推进，绝不由用户级 `/api/events` 推进，避免跳过中间 delta。
 
 ## 6. 修改后自审清单
 
@@ -66,8 +72,11 @@ npm run build:agent            # worker 侧编译
 1. 是否有私有函数的参数在所有调用点都等价于某个闭包/实例状态？
 2. 是否有函数显式接收了某状态参数，但其内部或下游调用又隐式读取了同一份外部状态？
 3. 同文件内相邻 helper 获取核心状态的方式是否统一？
-4. 若改动了通信字段，是否已同步检查 `agent/src/protocol/`、`server/src/protocol/` 与 `web/src/api/types.ts`？
-5. 受影响子包的 `check` 与 `test` 是否全部通过？
+4. 是否有函数把多种场景糅合在一起（或靠布尔开关参数分叉），可进一步拆分为具名方法或纯决策函数？
+5. 是否有未经上下游契约核实的无效防御分支、只写不读状态、无人消费的返回值或仅内部使用的冗余导出？
+6. `stores/` 与 `composables/` 的导入是否保持单向分层，且未反向经过 `@/stores` 等桶文件造成循环依赖？
+7. 若改动了通信字段，是否已同步检查 `agent/src/protocol/`、`server/src/protocol/` 与 `web/src/api/types.ts`？
+8. 受影响子包的 `check` 与 `test` 是否全部通过？
 
 ## 7. Git 提交约定
 

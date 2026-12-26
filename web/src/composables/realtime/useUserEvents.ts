@@ -1,6 +1,6 @@
 import { onUnmounted, ref, type Ref, watch } from 'vue'
-import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '../api/http.ts'
-import type { UserSessionStatusEvent, UserSessionTitleEvent } from '../api/types.ts'
+import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
+import type { UserSessionStatusEvent, UserSessionTitleEvent } from '@/api/types.ts'
 import type { SseConnectionState } from './useSessionEvents.ts'
 
 export type UserEventHandlers = {

@@ -1,12 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export const CHAT_WIDTH_STORAGE_KEY = 'xiaoli_chat_width'
-export const CHAT_WIDTH_DEFAULT = 896
+const CHAT_WIDTH_STORAGE_KEY = 'xiaoli_chat_width'
+const CHAT_WIDTH_DEFAULT = 896
 export const CHAT_WIDTH_MIN = 560
 export const CHAT_WIDTH_MAX = 1280
 
-export function clampChatWidth(value: number, maxLimit = CHAT_WIDTH_MAX): number {
+function clampChatWidth(value: number, maxLimit = CHAT_WIDTH_MAX): number {
 	const effectiveMax = Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, maxLimit))
 	return Math.round(Math.min(effectiveMax, Math.max(CHAT_WIDTH_MIN, value)))
 }
@@ -26,7 +26,7 @@ function loadInitialChatWidth(): number {
 	return CHAT_WIDTH_DEFAULT
 }
 
-export type RenameSessionTarget = {
+type RenameSessionTarget = {
 	id: string
 	title: string
 }

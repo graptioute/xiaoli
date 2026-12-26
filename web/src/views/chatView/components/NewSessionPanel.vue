@@ -12,18 +12,25 @@ import {
 	DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { SidebarTrigger } from '@/components/ui/sidebar'
-import { useAuthStore, useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
+import {
+	useAuthStore,
+	useSessionCatalogStore,
+	useSessionChatStore,
+	useUiStore,
+	useWorkspaceStore
+} from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 
 const authStore = useAuthStore()
 const workspaceStore = useWorkspaceStore()
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
+const chatStore = useSessionChatStore()
 const uiStore = useUiStore()
 
 const draftText = ref('')
 const composerRef = ref<InstanceType<typeof MessageComposerBox> | null>(null)
 
-const isSubmitting = computed(() => sessionStore.creatingSession)
+const isSubmitting = computed(() => catalogStore.creatingSession)
 const canSubmit = computed(() =>
 	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value)
 )
@@ -38,7 +45,7 @@ onMounted(() => {
 })
 
 watch(
-	() => sessionStore.newSessionFocusTick,
+	() => catalogStore.newSessionFocusTick,
 	() => {
 		focusInput()
 	}
@@ -53,12 +60,12 @@ async function handleSubmit(): Promise<void> {
 	if (!canSubmit.value) return
 	const text = draftText.value.trim()
 	try {
-		const created = await sessionStore.createSessionAndSend(text)
+		const created = await chatStore.createSessionAndSend(text)
 		if (created) {
 			draftText.value = ''
 		}
 	} catch {
-		// 错误已写入 sessionStore.error，保留输入内容方便重试
+		// 错误已写入 catalogStore.error，保留输入内容方便重试
 	}
 }
 </script>

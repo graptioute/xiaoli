@@ -14,9 +14,9 @@ import {
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { useSessionStore, useUiStore } from '@/stores'
+import { useSessionCatalogStore, useUiStore } from '@/stores'
 
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
 const uiStore = useUiStore()
 
 const isOpen = computed(() => uiStore.renamingSession !== null)
@@ -73,13 +73,10 @@ async function handleSubmit(): Promise<void> {
 	submitting.value = true
 
 	try {
-		const ok = await sessionStore.renameSession(target.id, trimmed)
-		if (ok) {
-			uiStore.closeRenameSession()
-		} else {
-			errorMessage.value = sessionStore.error || '重命名会话失败'
-			sessionStore.clearError()
-		}
+		await catalogStore.renameSession(target.id, trimmed)
+		uiStore.closeRenameSession()
+	} catch (err) {
+		errorMessage.value = err instanceof Error ? err.message : '重命名会话失败'
 	} finally {
 		submitting.value = false
 	}

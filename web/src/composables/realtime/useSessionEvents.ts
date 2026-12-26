@@ -7,8 +7,8 @@
  * - 切回仍在池中的非错误流时直接复用，避免无意义重连
  */
 import { onUnmounted, ref, type Ref, watch } from 'vue'
-import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '../api/http.ts'
-import type { SseEventEnvelope, SseSnapshotData } from '../api/types.ts'
+import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
+import type { SseEventEnvelope, SseSnapshotData } from '@/api/types.ts'
 
 /**
  * 单条 SSE 连接的状态：

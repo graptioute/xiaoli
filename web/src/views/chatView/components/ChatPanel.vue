@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, watch } from 'vue'
 import { AlertCircleIcon, FolderPlusIcon, XIcon } from '@lucide/vue'
-import type { SseConnectionState } from '@/composables/useSessionEvents.ts'
+import type { SseConnectionState } from '@/composables/realtime'
 import ChatComposer from './ChatComposer.vue'
 import ChatHeader from './ChatHeader.vue'
 import ChatQuickNav from './ChatQuickNav.vue'
@@ -20,7 +20,12 @@ import {
 	MessageScrollerViewport
 } from '@/components/ui/message-scroller'
 import { Spinner } from '@/components/ui/spinner'
-import { useSessionStore, useUiStore, useWorkspaceStore } from '@/stores'
+import {
+	useSessionCatalogStore,
+	useSessionChatStore,
+	useUiStore,
+	useWorkspaceStore
+} from '@/stores'
 
 defineProps<{
 	connectionState: SseConnectionState
@@ -31,7 +36,8 @@ const emit = defineEmits<{
 }>()
 
 const workspaceStore = useWorkspaceStore()
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
+const chatStore = useSessionChatStore()
 const uiStore = useUiStore()
 
 const TOP_LOAD_THRESHOLD = 80
@@ -40,16 +46,16 @@ const TOP_ERROR_RESET_THRESHOLD = 160
 const isNewSessionMode = computed(
 	() =>
 		!workspaceStore.loadingWorkspaces &&
-		!sessionStore.loadingSessions &&
+		!catalogStore.loadingSessions &&
 		workspaceStore.workspaces.length > 0 &&
-		!sessionStore.activeSession
+		!catalogStore.activeSession
 )
 
 let lastScrollTop: number | null = null
 let blockedAtTopSessionId: string | null = null
 
 watch(
-	() => [sessionStore.activeSessionId, sessionStore.isActiveSessionLoaded],
+	() => [catalogStore.activeSessionId, chatStore.isActiveSessionLoaded],
 	() => {
 		lastScrollTop = null
 		blockedAtTopSessionId = null
@@ -57,8 +63,8 @@ watch(
 )
 
 async function triggerLoadOlder(sessionId: string): Promise<void> {
-	const ok = await sessionStore.loadOlderMessages(sessionId)
-	if (!ok && sessionStore.activeSessionId === sessionId && sessionStore.activeHasMore) {
+	const ok = await chatStore.loadOlderMessages(sessionId)
+	if (!ok && catalogStore.activeSessionId === sessionId && chatStore.activeHasMore) {
 		blockedAtTopSessionId = sessionId
 	}
 }
@@ -72,17 +78,17 @@ function handleViewportScroll(event: Event): void {
 	const prevScrollTop = lastScrollTop
 	lastScrollTop = scrollTop
 
-	const sessionId = sessionStore.activeSessionId
-	if (!sessionId || !sessionStore.isActiveSessionLoaded) return
+	const sessionId = catalogStore.activeSessionId
+	if (!sessionId || !chatStore.isActiveSessionLoaded) return
 
 	if (blockedAtTopSessionId === sessionId && scrollTop > TOP_ERROR_RESET_THRESHOLD) {
 		blockedAtTopSessionId = null
 	}
 
 	if (
-		!sessionStore.activeHasMore ||
-		sessionStore.loadingOlderMessages ||
-		sessionStore.loadingMessages ||
+		!chatStore.activeHasMore ||
+		chatStore.loadingOlderMessages ||
+		chatStore.loadingMessages ||
 		blockedAtTopSessionId === sessionId
 	) {
 		return
@@ -103,13 +109,13 @@ function handleViewportWheel(event: WheelEvent): void {
 	const el = event.currentTarget
 	if (!(el instanceof HTMLElement)) return
 
-	const sessionId = sessionStore.activeSessionId
+	const sessionId = catalogStore.activeSessionId
 	if (
 		!sessionId ||
-		!sessionStore.isActiveSessionLoaded ||
-		!sessionStore.activeHasMore ||
-		sessionStore.loadingOlderMessages ||
-		sessionStore.loadingMessages ||
+		!chatStore.isActiveSessionLoaded ||
+		!chatStore.activeHasMore ||
+		chatStore.loadingOlderMessages ||
+		chatStore.loadingMessages ||
 		blockedAtTopSessionId === sessionId
 	) {
 		return
@@ -127,17 +133,17 @@ function handleViewportWheel(event: WheelEvent): void {
 		class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden"
 	>
 		<template v-if="isNewSessionMode">
-			<div v-if="sessionStore.error" class="px-4 md:px-5 pt-3 shrink-0">
+			<div v-if="catalogStore.error" class="px-4 md:px-5 pt-3 shrink-0">
 				<Alert class="pr-10" variant="destructive">
 					<AlertCircleIcon/>
-					<AlertDescription>{{ sessionStore.error }}</AlertDescription>
+					<AlertDescription>{{ catalogStore.error }}</AlertDescription>
 					<Button
 						aria-label="关闭提示"
 						class="absolute top-2.5 right-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
 						size="icon-xs"
 						type="button"
 						variant="ghost"
-						@click="sessionStore.clearError()"
+						@click="catalogStore.clearError()"
 					>
 						<XIcon/>
 					</Button>
@@ -150,17 +156,17 @@ function handleViewportWheel(event: WheelEvent): void {
 		<template v-else>
 			<ChatHeader :connection-state="connectionState" @reconnect="emit('reconnect')"/>
 
-			<div v-if="sessionStore.error" class="px-4 md:px-5 pt-3 shrink-0">
+			<div v-if="catalogStore.error" class="px-4 md:px-5 pt-3 shrink-0">
 				<Alert class="pr-10" variant="destructive">
 					<AlertCircleIcon/>
-					<AlertDescription>{{ sessionStore.error }}</AlertDescription>
+					<AlertDescription>{{ catalogStore.error }}</AlertDescription>
 					<Button
 						aria-label="关闭提示"
 						class="absolute top-2.5 right-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
 						size="icon-xs"
 						type="button"
 						variant="ghost"
-						@click="sessionStore.clearError()"
+						@click="catalogStore.clearError()"
 					>
 						<XIcon/>
 					</Button>
@@ -168,22 +174,22 @@ function handleViewportWheel(event: WheelEvent): void {
 			</div>
 
 			<div class="relative flex-1 min-h-0">
-				<ChatWidthRails v-if="sessionStore.activeSession"/>
+				<ChatWidthRails v-if="catalogStore.activeSession"/>
 				<MessageScrollerProvider
-					:key="`${sessionStore.activeSessionId ?? 'no-session'}:${sessionStore.isActiveSessionLoaded ? 'ready' : 'loading'}`"
+					:key="`${catalogStore.activeSessionId ?? 'no-session'}:${chatStore.isActiveSessionLoaded ? 'ready' : 'loading'}`"
 					:anchor-new-messages="false"
 					auto-scroll
 					default-scroll-position="end"
 				>
 					<MessageScroller>
 						<div
-							v-if="sessionStore.activeSession"
+							v-if="catalogStore.activeSession"
 							aria-hidden="true"
 							class="pointer-events-none absolute inset-x-0 top-0 z-10 h-10 bg-linear-to-b from-background via-background/80 to-transparent"
 						/>
 
 						<div
-							v-if="sessionStore.activeSession && sessionStore.loadingOlderMessages"
+							v-if="catalogStore.activeSession && chatStore.loadingOlderMessages"
 							aria-live="polite"
 							class="pointer-events-none absolute top-2.5 left-1/2 z-20 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-3 py-1 text-xs text-muted-foreground shadow-xs backdrop-blur-sm"
 							role="status"
@@ -199,7 +205,7 @@ function handleViewportWheel(event: WheelEvent): void {
 						>
 							<MessageScrollerContent class="mx-auto w-full max-w-(--chat-max-width,56rem) gap-6">
 								<div
-									v-if="workspaceStore.loadingWorkspaces || sessionStore.loadingSessions"
+									v-if="workspaceStore.loadingWorkspaces || catalogStore.loadingSessions"
 									class="max-w-xl mx-auto mt-16 flex items-center justify-center gap-2 text-sm text-muted-foreground"
 								>
 									<Spinner class="text-primary"/>
@@ -231,9 +237,9 @@ function handleViewportWheel(event: WheelEvent): void {
 
 								<div
 									v-else-if="
-                  sessionStore.activeSession &&
-                  sessionStore.loadingMessages &&
-                  !sessionStore.isActiveSessionLoaded
+                  catalogStore.activeSession &&
+                  chatStore.loadingMessages &&
+                  !chatStore.isActiveSessionLoaded
                 "
 									class="max-w-xl mx-auto mt-16 flex items-center justify-center gap-2 text-sm text-muted-foreground"
 								>
@@ -243,7 +249,7 @@ function handleViewportWheel(event: WheelEvent): void {
 
 								<template v-else>
 									<MessageScrollerItem
-										v-for="msg in sessionStore.activeMessages"
+										v-for="msg in chatStore.activeMessages"
 										:key="msg.id"
 										:message-id="msg.id"
 										:scroll-anchor="msg.role === 'user'"
@@ -255,12 +261,12 @@ function handleViewportWheel(event: WheelEvent): void {
 						</MessageScrollerViewport>
 
 						<div
-							v-if="sessionStore.activeSession"
+							v-if="catalogStore.activeSession"
 							aria-hidden="true"
 							class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-linear-to-t from-background via-background/80 to-transparent"
 						/>
 
-						<ChatQuickNav v-if="sessionStore.activeSession && sessionStore.isActiveSessionLoaded"/>
+						<ChatQuickNav v-if="catalogStore.activeSession && chatStore.isActiveSessionLoaded"/>
 
 						<MessageScrollerButton
 							class="z-20 rounded-full border shadow-sm data-[direction=end]:bottom-2"/>

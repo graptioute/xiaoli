@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 
 import { ChevronUpIcon } from '@lucide/vue'
 import { useMessageScroller, useMessageScrollerVisibility } from '@/components/ui/message-scroller'
 import { Spinner } from '@/components/ui/spinner'
-import { useSessionStore, useUiStore } from '@/stores'
+import { useSessionChatStore, useUiStore } from '@/stores'
 
 type ConversationTurn = {
 	index: number
@@ -24,7 +24,7 @@ const TARGET_GROUP_SIZE = 8
 const CLOSE_DELAY_MS = 140
 const POPOVER_MARGIN_Y = 12
 
-const sessionStore = useSessionStore()
+const chatStore = useSessionChatStore()
 const uiStore = useUiStore()
 const { scrollToMessage } = useMessageScroller()
 const visibility = useMessageScrollerVisibility()
@@ -90,7 +90,7 @@ function formatGroupMeta(turns: ConversationTurn[]): string {
 }
 
 const turns = computed<ConversationTurn[]>(() => {
-	const list = sessionStore.activeMessages
+	const list = chatStore.activeMessages
 	const result: ConversationTurn[] = []
 	let current: ConversationTurn | null = null
 	let assistantTexts: string[] = []
@@ -282,7 +282,7 @@ function jumpToTurn(messageId: string): void {
 }
 
 function handleLoadOlder(): void {
-	void sessionStore.loadOlderMessages()
+	void chatStore.loadOlderMessages()
 }
 
 function measureParent(): void {
@@ -322,15 +322,15 @@ onUnmounted(() => {
 				@mouseleave="scheduleClose"
 			>
 				<button
-					v-if="sessionStore.activeHasMore"
-					:disabled="sessionStore.loadingOlderMessages"
+					v-if="chatStore.activeHasMore"
+					:disabled="chatStore.loadingOlderMessages"
 					aria-label="加载更早消息"
 					class="mb-0.5 flex size-4 cursor-pointer items-center justify-center rounded-full text-muted-foreground/55 transition-colors hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-60"
 					title="加载更早消息"
 					type="button"
 					@click="handleLoadOlder"
 				>
-					<Spinner v-if="sessionStore.loadingOlderMessages" class="size-3"/>
+					<Spinner v-if="chatStore.loadingOlderMessages" class="size-3"/>
 					<ChevronUpIcon v-else class="size-3.5"/>
 				</button>
 

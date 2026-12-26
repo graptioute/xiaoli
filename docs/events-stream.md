@@ -66,9 +66,10 @@ flowchart TB
   end
 
   subgraph Browser["浏览器 (web/)"]
+    USE_R["useSessionRealtime (双通道编排)"]
     USE_S["useSessionEvents (活跃 1 + 后台运行最多 2)"]
     USE_U["useUserEvents (常驻 1 条)"]
-    STORE["useSessionStore (消息/游标/队列/rAF 缓冲)"]
+    STORE["useSessionCatalogStore + useSessionChatStore (runtimeBySession)"]
   end
 
   SP1 <-->|"NDJSON 管道 (上限 1 MiB)"| SM
@@ -272,9 +273,14 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 ### 3.4 Web 前端层
 
 相关文件：
-- `web/src/composables/useSessionEvents.ts`
-- `web/src/composables/useUserEvents.ts`
-- `web/src/stores/session.ts`
+- `web/src/composables/realtime/useSessionEvents.ts`
+- `web/src/composables/realtime/useUserEvents.ts`
+- `web/src/composables/realtime/useSessionRealtime.ts`
+- `web/src/composables/realtime/streamSync.ts`
+- `web/src/composables/realtime/bindRealtimeHandlers.ts`
+- `web/src/stores/session/catalog/catalogStore.ts`
+- `web/src/stores/session/chat/chatStore.ts`
+- `web/src/stores/session/chat/deltaBuffer.ts`
 - `web/src/views/chatView/ChatView.vue`
 - `web/src/views/chatView/components/NewSessionPanel.vue`
 - `web/src/composables/useSmoothStream.ts`
@@ -297,7 +303,7 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
   3. 后台流重连失败超过 `MAX_CONSECUTIVE_FAILURES = 5` 或刷新登录态返回未授权时直接释放，避免后台空转。
 - **防扩展劫持**：`useSessionEvents` 与 `useUserEvents` 统一使用 `es.addEventListener(...)`，禁止对 `es.onopen` / `es.onerror` 属性直接赋值，规避浏览器扩展 Proxy 劫持 `EventSource` 触发 `Illegal invocation`。
 
-#### 双通道协同、游标与队列去重（`useSessionStore`）
+#### 双通道协同、游标与队列去重（`composables/realtime/` + `useSessionChatStore`）
 
 | 状态结构 | 作用 |
 |---|---|
@@ -326,7 +332,7 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 
 #### 多流 rAF 合帧与平滑渲染
 
-- `session.ts` 中的 `pendingDeltas` 使用 `Map<string, { kind: 'thinking' | 'text'; text: string }>` 按 `sessionId` 分组缓冲：
+- `web/src/stores/session/chat/deltaBuffer.ts` 与 `useSessionChatStore` 中的 rAF 批处理缓冲使用 `Map<string, DeltaChunk[]>` 按 `sessionId` 分组：
   - 新 part 的首个 chunk 同步写入 store（0ms 响应）。
   - 后续同类型 chunk 合并进对应 `sessionId` 的缓冲，由单个 `requestAnimationFrame` 每帧批量 flush，多条流并发输出时互不干扰。
   - `handleToolStart`、`handleToolEnd`、`handleError`、`handleDone`、`loadSessionMessages`、`sendMessage`、`stopStreamingTail` 均调用 `flushPendingDelta(sessionId)` 仅刷当前会话。
@@ -443,9 +449,9 @@ sequenceDiagram
 | `HEARTBEAT_MS` | `15_000` (15s) | `server/src/worker/sse-hub.ts` | SSE 双通道心跳间隔 |
 | `DEFAULT_STATUS_POLL_MS` | `10_000` (10s) | `server/src/worker/manager.ts` | Server 轮询 Agent `/agent/status` 间隔 |
 | `DEFAULT_OFFLINE_THRESHOLD_MS` | `30_000` (30s) | `server/src/worker/manager.ts` | Agent 判定离线并标 `interrupted` 阈值 |
-| `MAX_BACKGROUND_STREAMS` | `2` | `web/src/composables/useSessionEvents.ts` | 前端后台保活 SSE 最大数量（LRU 淘汰） |
-| `BACKOFF_DELAYS_MS` | `[1000, 2000, 5000, 5000, 5000]` | `web/src/composables/useSessionEvents.ts` / `useUserEvents.ts` | 前端 SSE 重连退避间隔（ms） |
-| `MAX_CONSECUTIVE_FAILURES` | `5` | `web/src/composables/useSessionEvents.ts` / `useUserEvents.ts` | 连续重连失败上限 |
+| `MAX_BACKGROUND_STREAMS` | `2` | `web/src/composables/realtime/useSessionEvents.ts` | 前端后台保活 SSE 最大数量（LRU 淘汰） |
+| `BACKOFF_DELAYS_MS` | `[1000, 2000, 5000, 5000, 5000]` | `web/src/composables/realtime/useSessionEvents.ts` / `useUserEvents.ts` | 前端 SSE 重连退避间隔（ms） |
+| `MAX_CONSECUTIVE_FAILURES` | `5` | `web/src/composables/realtime/useSessionEvents.ts` / `useUserEvents.ts` | 连续重连失败上限 |
 | `BASE_CHARS_PER_FRAME` / `CATCH_UP_RATIO` | `2` / `0.14` | `web/src/composables/useSmoothStream.ts` | 流式 Markdown 逐帧追赶速率 |
 
 ---
@@ -474,9 +480,18 @@ sequenceDiagram
 
 ### `web/`
 - [types.ts](../web/src/api/types.ts)：SSE 信封、快照与用户级事件类型定义。
-- [useSessionEvents.ts](../web/src/composables/useSessionEvents.ts)：多流 SSE 连接池、后台保活、LRU 淘汰与续传。
-- [useUserEvents.ts](../web/src/composables/useUserEvents.ts)：用户级常驻 SSE 订阅与断线重连刷新。
-- [session.ts](../web/src/stores/session.ts)：游标去重、队列续发、幽灵消息防护、多流 rAF 合帧与发送锁隔离。
+- [composables/realtime/](../web/src/composables/realtime/)：SSE 实时流一站式目录（单向依赖 `stores/`）。
+  - [useSessionRealtime.ts](../web/src/composables/realtime/useSessionRealtime.ts)：双通道 SSE 编排与 `isSessionStreamOpen` 去重接线。
+  - [useSessionEvents.ts](../web/src/composables/realtime/useSessionEvents.ts)：多流 SSE 连接池、后台保活、LRU 淘汰与续传。
+  - [useUserEvents.ts](../web/src/composables/realtime/useUserEvents.ts)：用户级常驻 SSE 订阅与断线重连刷新。
+  - [streamSync.ts](../web/src/composables/realtime/streamSync.ts) / [bindRealtimeHandlers.ts](../web/src/composables/realtime/bindRealtimeHandlers.ts)：纯游标、`CacheSyncState` 与快照补拉决策函数、双通道事件绑定。
+- [stores/session/](../web/src/stores/session/)：纯粹的原生多 Pinia Store（对 `composables/` 零依赖）。
+  - [catalogStore.ts](../web/src/stores/session/catalog/catalogStore.ts)：会话目录、选中态、CRUD 与工作区引导。
+  - [chatStore.ts](../web/src/stores/session/chat/chatStore.ts)：`runtimeBySession` 单会话聚合状态、历史分页、发送锁、本地待发队列与切会话同步。
+  - [deltaBuffer.ts](../web/src/stores/session/chat/deltaBuffer.ts)：无反向回调的纯 rAF 批处理增量缓冲。
+  - [messageOps.ts](../web/src/stores/session/chat/messageOps.ts)：纯消息与 `AssistantPart` 操作（`findLast` 工具回填、幽灵流式气泡过滤、翻页去重）。
+  - [types.ts](../web/src/stores/session/types.ts) / [utils.ts](../web/src/stores/session/utils.ts)：核心类型（含 `CacheSyncState` 三态）与纯工具函数。
+- [session-core.test.ts](../web/test/session-core.test.ts)：纯内核模块（`streamSync`、`deltaBuffer`、`messageOps`）零依赖单测。
 - [ChatView.vue](../web/src/views/chatView/ChatView.vue)：双通道 SSE 接线与 `isSessionStreamOpen` 去重注入。
 - [NewSessionPanel.vue](../web/src/views/chatView/components/NewSessionPanel.vue)：新会话面板仅受 `creatingSession` 锁定。
 - [useSmoothStream.ts](../web/src/composables/useSmoothStream.ts)：前端文本流平滑追赶渲染。

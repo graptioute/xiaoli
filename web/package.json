@@ -10,7 +10,8 @@
 		"dev": "vite",
 		"build": "vue-tsc --noEmit -p tsconfig.web.json && vite build",
 		"preview": "vite preview",
-		"check": "vue-tsc --noEmit -p tsconfig.web.json"
+		"check": "vue-tsc --noEmit -p tsconfig.web.json",
+		"test": "node --test \"test/*.test.ts\""
 	},
 	"dependencies": {
 		"@lucide/vue": "^1.94.0",

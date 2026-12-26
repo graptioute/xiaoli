@@ -5,16 +5,15 @@ import type { PublicUser } from '@/api/types.ts'
 
 export const useAuthStore = defineStore('auth', () => {
 	const user = ref<PublicUser | null>(null)
-	const initialized = ref(false)
-	const loading = ref(false)
 
+	let initialized = false
 	let initPromise: Promise<void> | null = null
 
 	const isAuthenticated = computed(() => user.value !== null)
 	const mustChangePassword = computed(() => Boolean(user.value?.mustChangePassword))
 
 	async function init(): Promise<void> {
-		if (initialized.value) {
+		if (initialized) {
 			return
 		}
 		if (initPromise) {
@@ -22,14 +21,12 @@ export const useAuthStore = defineStore('auth', () => {
 		}
 
 		initPromise = (async () => {
-			loading.value = true
 			try {
 				user.value = await authApi.getMe()
 			} catch {
 				user.value = null
 			} finally {
-				loading.value = false
-				initialized.value = true
+				initialized = true
 				initPromise = null
 			}
 		})()
@@ -38,15 +35,10 @@ export const useAuthStore = defineStore('auth', () => {
 	}
 
 	async function login(username: string, password: string): Promise<PublicUser> {
-		loading.value = true
-		try {
-			const loggedIn = await authApi.login(username, password)
-			user.value = loggedIn
-			initialized.value = true
-			return loggedIn
-		} finally {
-			loading.value = false
-		}
+		const loggedIn = await authApi.login(username, password)
+		user.value = loggedIn
+		initialized = true
+		return loggedIn
 	}
 
 	async function logout(): Promise<void> {
@@ -54,7 +46,7 @@ export const useAuthStore = defineStore('auth', () => {
 			await authApi.logout()
 		} finally {
 			user.value = null
-			initialized.value = true
+			initialized = true
 		}
 	}
 
@@ -70,8 +62,6 @@ export const useAuthStore = defineStore('auth', () => {
 
 	return {
 		user,
-		initialized,
-		loading,
 		isAuthenticated,
 		mustChangePassword,
 		init,

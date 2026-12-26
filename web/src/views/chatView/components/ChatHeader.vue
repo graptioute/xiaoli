@@ -1,12 +1,12 @@
 <script lang="ts" setup>
 import { ArchiveIcon, FolderIcon, WifiOffIcon } from '@lucide/vue'
-import type { SseConnectionState } from '@/composables/useSessionEvents.ts'
+import type { SseConnectionState } from '@/composables/realtime'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useSessionStore, useWorkspaceStore } from '@/stores'
+import { useSessionCatalogStore, useWorkspaceStore } from '@/stores'
 
 defineProps<{
 	connectionState: SseConnectionState
@@ -17,7 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const workspaceStore = useWorkspaceStore()
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
 </script>
 
 <template>
@@ -36,7 +36,7 @@ const sessionStore = useSessionStore()
 			</div>
 
 			<h1 class="truncate text-sm font-semibold text-foreground">
-				{{ sessionStore.activeSession?.title || '小荔工作台' }}
+				{{ catalogStore.activeSession?.title || '小荔工作台' }}
 			</h1>
 
 			<span
@@ -48,7 +48,7 @@ const sessionStore = useSessionStore()
       </span>
 
 			<span
-				v-if="sessionStore.activeSession?.archivedAt"
+				v-if="catalogStore.activeSession?.archivedAt"
 				class="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/80"
 			>
         <ArchiveIcon class="size-3 shrink-0"/>
@@ -58,7 +58,7 @@ const sessionStore = useSessionStore()
 
 		<div
 			v-if="
-        sessionStore.activeSession &&
+        catalogStore.activeSession &&
         (connectionState === 'connecting' ||
           connectionState === 'reconnecting' ||
           connectionState === 'error')

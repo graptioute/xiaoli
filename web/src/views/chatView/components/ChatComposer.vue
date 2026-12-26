@@ -3,39 +3,40 @@ import { computed, ref } from 'vue'
 import { ArchiveRestoreIcon, SquareIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useSessionStore } from '@/stores'
+import { useSessionCatalogStore, useSessionChatStore } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 import QueuedMessagesCard from './QueuedMessagesCard.vue'
 
-const sessionStore = useSessionStore()
+const catalogStore = useSessionCatalogStore()
+const chatStore = useSessionChatStore()
 
 const draftText = ref('')
 
 const canSend = computed(() =>
-	Boolean(draftText.value.trim() && !sessionStore.sendingMessage)
+	Boolean(draftText.value.trim() && !chatStore.sendingMessage)
 )
 
 const showStopOnly = computed(
-	() => sessionStore.isActiveSessionBusy && !draftText.value.trim() && !sessionStore.sendingMessage
+	() => catalogStore.isActiveSessionBusy && !draftText.value.trim() && !chatStore.sendingMessage
 )
 
 const submitLabel = computed(() =>
-	sessionStore.isActiveSessionBusy ? '加入待发送队列' : '发送消息'
+	catalogStore.isActiveSessionBusy ? '加入待发送队列' : '发送消息'
 )
 
 async function handleSend(): Promise<void> {
 	const text = draftText.value.trim()
-	if (!text || !sessionStore.activeSession || sessionStore.sendingMessage) return
+	if (!text || !catalogStore.activeSession || chatStore.sendingMessage) return
 
-	if (sessionStore.isActiveSessionBusy) {
-		sessionStore.enqueueMessage(text)
+	if (catalogStore.isActiveSessionBusy) {
+		chatStore.enqueueMessage(text)
 		draftText.value = ''
 		return
 	}
 
 	draftText.value = ''
 	try {
-		await sessionStore.sendMessage(text, 'new')
+		await chatStore.sendMessage(text, 'new')
 	} catch {
 		// 错误状态已由 store 写入 error / assistant error part
 	}
@@ -44,11 +45,11 @@ async function handleSend(): Promise<void> {
 
 <template>
 	<footer
-		v-if="sessionStore.activeSession"
+		v-if="catalogStore.activeSession"
 		class="w-full shrink-0 bg-background px-3.5 pb-6 pt-1 md:px-6"
 	>
 		<div
-			v-if="sessionStore.activeSession.archivedAt"
+			v-if="catalogStore.activeSession.archivedAt"
 			class="mx-auto flex max-w-[var(--chat-max-width,56rem)] items-center justify-between gap-3 rounded-[20px] border border-border/75 bg-muted/45 px-4 py-3"
 		>
       <span class="text-xs text-muted-foreground">
@@ -58,7 +59,7 @@ async function handleSend(): Promise<void> {
 				size="sm"
 				type="button"
 				variant="outline"
-				@click="sessionStore.unarchiveSession(sessionStore.activeSession.id)"
+				@click="catalogStore.unarchiveSession(catalogStore.activeSession.id)"
 			>
 				<ArchiveRestoreIcon/>
 				<span>取消归档</span>
@@ -73,12 +74,12 @@ async function handleSend(): Promise<void> {
 				:can-submit="canSend"
 				:hide-submit="showStopOnly"
 				:submit-label="submitLabel"
-				:submitting="sessionStore.sendingMessage"
+				:submitting="chatStore.sendingMessage"
 				placeholder="输入消息…"
 				@submit="handleSend"
 			>
 				<template #actions-after>
-					<Tooltip v-if="sessionStore.isActiveSessionBusy && !sessionStore.sendingMessage">
+					<Tooltip v-if="catalogStore.isActiveSessionBusy && !chatStore.sendingMessage">
 						<TooltipTrigger as-child>
 							<Button
 								aria-label="停止生成"
@@ -86,7 +87,7 @@ async function handleSend(): Promise<void> {
 								size="icon-sm"
 								type="button"
 								variant="ghost"
-								@click="sessionStore.abortActiveSession"
+								@click="chatStore.abortActiveSession"
 							>
 								<SquareIcon class="size-3.5 fill-current"/>
 							</Button>

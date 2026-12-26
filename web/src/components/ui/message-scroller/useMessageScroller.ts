@@ -26,6 +26,7 @@ export interface MessageScrollerVisibilityState {
 }
 
 export interface MessageScrollerProviderProps {
+	anchorNewMessages?: boolean
 	autoScroll?: boolean
 	defaultScrollPosition?: MessageScrollerDefaultScrollPosition
 	scrollEdgeThreshold?: number
@@ -385,6 +386,7 @@ const CONTEXT_KEY: InjectionKey<MessageScrollerContext> = Symbol('MessageScrolle
 const REGISTER_KEY: InjectionKey<RegisterMessage> = Symbol('MessageScrollerRegister')
 
 function createEngine(props: MessageScrollerProviderProps) {
+	const anchorNewMessages = () => props.anchorNewMessages ?? true
 	const autoScroll = () => props.autoScroll ?? false
 	const defaultScrollPosition = () => props.defaultScrollPosition ?? 'end'
 	const scrollEdgeThreshold = () => props.scrollEdgeThreshold ?? DEFAULT_SCROLL_EDGE_THRESHOLD
@@ -736,6 +738,11 @@ function createEngine(props: MessageScrollerProviderProps) {
 		if (children.length > previousCount) {
 			const anchor = findFirstAnchorFrom(children, previousCount)
 			if (anchor) {
+				if (!anchorNewMessages()) {
+					scrollToEnd({ behavior: 'auto' })
+					handledScrollAnchors.add(anchor)
+					return
+				}
 				if (
 					autoScroll()
 					&& mode === 'following-bottom'
@@ -749,7 +756,7 @@ function createEngine(props: MessageScrollerProviderProps) {
 				return
 			}
 		}
-		if (children.length === previousCount) {
+		if (anchorNewMessages() && children.length === previousCount) {
 			const anchor = findFirstUnhandledAnchor(children, handledScrollAnchors)
 			if (anchor) {
 				scrollToElement(anchor, { align: 'start' }, { keepPreviousPeek: true })

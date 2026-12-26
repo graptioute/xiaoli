@@ -2,7 +2,9 @@
 import type {MessageScrollerProviderProps} from './useMessageScroller'
 import {provideMessageScroller} from './useMessageScroller'
 
-const props = defineProps<MessageScrollerProviderProps>()
+const props = withDefaults(defineProps<MessageScrollerProviderProps>(), {
+	anchorNewMessages: true,
+})
 
 provideMessageScroller(props)
 </script>

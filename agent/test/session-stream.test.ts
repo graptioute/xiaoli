@@ -11,8 +11,8 @@ import {EventRing} from '../src/protocol/ring.ts'
 import {type EventHub, registerEventRoutes} from '../src/routes/events.routes.ts'
 import {registerSystemRoutes} from '../src/routes/system.routes.ts'
 import type {RouteContext} from '../src/routes/types.ts'
-import type {ExitedSession, SessionManager} from '../src/session/sessionManager.ts'
-import type {Session} from '../src/session/session.ts'
+import type {ExitedSession, SessionManager} from '../src/session/manager.ts'
+import type {SessionProcess} from '../src/session/process.ts'
 
 class FakeSession {
 	readonly epoch: string
@@ -49,8 +49,8 @@ class FakeManager {
 	exited = new Map<string, ExitedSession>()
 	shutdownCalls: string[] = []
 
-	get(id: string): Session | undefined {
-		return this.sessions.get(id) as unknown as Session | undefined
+	get(id: string): SessionProcess | undefined {
+		return this.sessions.get(id) as unknown as SessionProcess | undefined
 	}
 
 	getExited(id: string): ExitedSession | undefined {

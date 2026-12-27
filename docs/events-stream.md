@@ -56,8 +56,8 @@ flowchart TB
   end
 
   subgraph ControlPlane["控制面 (server/)"]
-    SSP["SessionStreamPool (WS 客户端)"]
-    WM["WorkerManager (sessionOwners + 状态持久化)"]
+    SSP["SessionConnectionPool (WS 客户端)"]
+    WM["WorkerManager (SessionRuntime + 门面)"]
     R_S["Server SessionEventRing (10,000 帧/会话)"]
     HUB["SseHub"]
     CLIENTS["clients (按 sessionId 订阅)"]
@@ -103,7 +103,9 @@ flowchart TB
 相关文件：
 - `agent/src/protocol/frames.ts`
 - `agent/src/session/session-proc.ts`
-- `agent/src/session/event-mapper.ts`
+- `agent/src/session/runtime/proc-runtime.ts`
+- `agent/src/session/runtime/event-mapper.ts`
+- `agent/src/session/runtime/model-config.ts`
 
 #### 帧格式（NDJSON）
 Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON 帧，编解码由 `encodeFrame` / `readFrames` 统一处理，单帧上限 `MAX_FRAME_BYTES = 1 MiB`。
@@ -113,7 +115,7 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 
 #### 归一化事件映射（`createEventMapper`）
 
-`session-proc.ts` 订阅 pi SDK 的 `AgentSessionEvent`，经 `createEventMapper()` 归一化为平台统一的 11 种 `EventKind`：
+`session-proc.ts` 作为薄入口将 `stdin` 帧交给 `SessionProcRuntime`（`runtime/proc-runtime.ts`），后者订阅 pi SDK 的 `AgentSessionEvent`，经 `createEventMapper()` 归一化为平台统一的 11 种 `EventKind`：
 
 | `EventKind` | 触发来源（pi 事件 / 异常） | 主要 `payload` | 说明 |
 |---|---|---|---|
@@ -136,14 +138,14 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 ### 3.2 Worker Agent 层
 
 相关文件：
-- `agent/src/session/session.ts`
-- `agent/src/session/sessionManager.ts`
+- `agent/src/session/process.ts`
+- `agent/src/session/manager.ts`
 - `agent/src/protocol/ring.ts`
 - `agent/src/routes/events.routes.ts`
 
 #### 进程生命周期与 `epoch` / `seq`
-- 每个活跃会话对应一个独立的 `Session` 实例与子进程，由 `SessionManager` 按 `sessionId` 管理（重复 `ensure` 复用已有进程）。
-- 每次新建 `Session` 进程会生成全新的 `epoch = randomUUID()`，该进程内事件序号 `nextSeq` 从 `1` 开始单调递增。
+- 每个活跃会话对应一个独立的 `SessionProcess` 实例与子进程，由 `SessionManager` 按 `sessionId` 管理（重复/并发 `ensure` 通过 singleflight 复用同一进程）。
+- 每次新建 `SessionProcess` 进程会生成全新的 `epoch = randomUUID()`，该进程内事件序号 `nextSeq` 从 `1` 开始单调递增。
 - 会话进程生命周期策略：
   - 启动就绪超时：`READY_TIMEOUT_MS = 30_000`（30s）。
   - 空闲回收：`IDLE_TIMEOUT_MS = 15 * 60_000`（15 分钟，仅 `idle` 状态触发）。
@@ -171,21 +173,25 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 ### 3.3 控制面 Server 层
 
 相关文件：
-- `server/src/worker/events-stream.ts`
+- `server/src/worker/transport/session-connection.ts`
+- `server/src/worker/transport/pending-commands.ts`
+- `server/src/worker/transport/health-monitor.ts`
+- `server/src/worker/frame-handler.ts`
 - `server/src/worker/manager.ts`
-- `server/src/worker/ring.ts`
-- `server/src/worker/sse-hub.ts`
+- `server/src/worker/sse/ring.ts`
+- `server/src/worker/sse/sse-hub.ts`
 - `server/src/http/routes/sessions.routes.ts`
 - `server/src/domain/sessions.service.ts`
 
-#### 上游 WS 连接池（`SessionStreamPool` / `SessionStream`）
+#### 上游 WS 连接池（`SessionConnectionPool` / `SessionConnection` + `PendingCommandTracker`）
 - 每个正在运行的会话在控制面维护一条独立的 WS 长连接，**生命周期与浏览器 SSE 完全解耦**。
+- 连接状态由显式联合类型 `ConnectionState` 建模（`idle | connecting | open | reconnecting | closed`），命令 `ack` / `result` 超时与清理收敛在 `PendingCommandTracker`。
 - 断线重连携带 `from_seq = lastSeq + 1` 和 `epoch`，退避策略为抖动指数退避（上限 15s：`capMs = Math.min(1000 * 2 ** attempt, 15_000)`）。
 - 收到 `worker_exited`、关闭码 `1000` 或升级返回 `404` 时停止重连并从连接池移除。
-- `updateEpoch(newEpoch)`：发现 Worker 重建（`epoch` 变化）时重置 `lastSeq = 0`、拒绝旧挂起 `ack`、终止旧 socket。
-- `WorkerManager.pollAgentStatus()`：每 `DEFAULT_STATUS_POLL_MS = 10_000`（10s）轮询一次 Agent `/agent/status`：
-  - 注册每个会话的 `sessionOwners`（`sessionId → userId`），并对非 `failed` 会话自动调用 `attachIfNeeded`。
-  - 连续失联超过 `DEFAULT_OFFLINE_THRESHOLD_MS = 30_000`（30s）时，将所有活跃流对应的会话标记为 `interrupted`，并向会话 SSE 和用户级 SSE 广播中断状态。
+- `updateEpoch(newEpoch)`：发现 Worker 重建（`epoch` 变化）时重置 `lastSeq = 0`、拒绝旧挂起命令、终止旧 socket。
+- `AgentHealthMonitor.pollOnce()`：每 `DEFAULT_STATUS_POLL_MS = 10_000`（10s）轮询一次 Agent `/agent/status`：
+  - 注册每个会话的 `ownerUserId`（`SessionRuntime` 行内字段），并对非 `failed` 会话自动调用 `attachIfNeeded`。
+  - 连续失联超过 `DEFAULT_OFFLINE_THRESHOLD_MS = 30_000`（30s）时，交由 `UpstreamFrameHandler.handleAgentOffline` 将所有活跃流对应的会话标记为 `interrupted`，并向会话 SSE 和用户级 SSE 广播中断状态。
 
 #### Server 环形缓冲（`SessionEventRing`）
 - 容量：`RING_CAPACITY = 10_000` 帧（为长时间输出且切走未保活的会话留足续传窗口）。
@@ -439,16 +445,16 @@ sequenceDiagram
 | 常量 / 参数 | 当前值 | 所在文件 | 说明 |
 |---|---|---|---|
 | `MAX_FRAME_BYTES` | `1 MiB` | `agent/src/protocol/frames.ts` | Agent ↔ Session Worker 单帧上限 |
-| `READY_TIMEOUT_MS` | `30_000` (30s) | `agent/src/session/sessionManager.ts` | 会话子进程启动就绪超时 |
-| `IDLE_TIMEOUT_MS` | `900_000` (15m) | `agent/src/session/sessionManager.ts` | `idle` 会话进程空闲回收时间 |
-| `MAX_LIFETIME_MS` | `43_200_000` (12h) | `agent/src/session/sessionManager.ts` | 单 worker 最长生命周期 |
-| `EXITED_TTL_MS` | `300_000` (5m) | `agent/src/session/sessionManager.ts` | 退出会话留痕 TTL |
+| `READY_TIMEOUT_MS` | `30_000` (30s) | `agent/src/session/manager.ts` | 会话子进程启动就绪超时 |
+| `IDLE_TIMEOUT_MS` | `900_000` (15m) | `agent/src/session/manager.ts` | `idle` 会话进程空闲回收时间 |
+| `MAX_LIFETIME_MS` | `43_200_000` (12h) | `agent/src/session/manager.ts` | 单 worker 最长生命周期 |
+| `EXITED_TTL_MS` | `300_000` (5m) | `agent/src/session/manager.ts` | 退出会话留痕 TTL |
 | `RING_CAPACITY` (Agent) | `2000` | `agent/src/protocol/ring.ts` | Agent 侧每会话事件环形缓冲 |
 | `PING_MS` | `15_000` (15s) | `agent/src/routes/events.routes.ts` | Agent WS Ping 保活间隔 |
-| `RING_CAPACITY` (Server) | `10_000` | `server/src/worker/ring.ts` | Server 侧每会话事件环形缓冲 |
-| `HEARTBEAT_MS` | `15_000` (15s) | `server/src/worker/sse-hub.ts` | SSE 双通道心跳间隔 |
-| `DEFAULT_STATUS_POLL_MS` | `10_000` (10s) | `server/src/worker/manager.ts` | Server 轮询 Agent `/agent/status` 间隔 |
-| `DEFAULT_OFFLINE_THRESHOLD_MS` | `30_000` (30s) | `server/src/worker/manager.ts` | Agent 判定离线并标 `interrupted` 阈值 |
+| `RING_CAPACITY` (Server) | `10_000` | `server/src/worker/sse/ring.ts` | Server 侧每会话事件环形缓冲 |
+| `HEARTBEAT_MS` | `15_000` (15s) | `server/src/worker/sse/sse-hub.ts` | SSE 双通道心跳间隔 |
+| `DEFAULT_STATUS_POLL_MS` | `10_000` (10s) | `server/src/worker/transport/health-monitor.ts` | Server 轮询 Agent `/agent/status` 间隔 |
+| `DEFAULT_OFFLINE_THRESHOLD_MS` | `30_000` (30s) | `server/src/worker/transport/health-monitor.ts` | Agent 判定离线并标 `interrupted` 阈值 |
 | `MAX_BACKGROUND_STREAMS` | `2` | `web/src/composables/realtime/useSessionEvents.ts` | 前端后台保活 SSE 最大数量（LRU 淘汰） |
 | `BACKOFF_DELAYS_MS` | `[1000, 2000, 5000, 5000, 5000]` | `web/src/composables/realtime/useSessionEvents.ts` / `useUserEvents.ts` | 前端 SSE 重连退避间隔（ms） |
 | `MAX_CONSECUTIVE_FAILURES` | `5` | `web/src/composables/realtime/useSessionEvents.ts` / `useUserEvents.ts` | 连续重连失败上限 |
@@ -462,21 +468,30 @@ sequenceDiagram
 - [frames.ts](../agent/src/protocol/frames.ts)：NDJSON `DownFrame` / `UpFrame` 编解码与大小校验。
 - [protocol.ts](../agent/src/protocol/protocol.ts)：控制面 ↔ Agent 帧类型与 `EventKind` 定义。
 - [ring.ts](../agent/src/protocol/ring.ts)：Agent 侧 `EventRing`（容量 2000）。
-- [session-proc.ts](../agent/src/session/session-proc.ts)：pi `AgentSession` 子进程封装与事件上行。
-- [event-mapper.ts](../agent/src/session/event-mapper.ts)：pi 事件归一化与终态错误暂存逻辑。
-- [session.ts](../agent/src/session/session.ts)：单个会话子进程管理、`epoch` / `seq` 分配。
-- [sessionManager.ts](../agent/src/session/sessionManager.ts)：会话进程池、空闲回收与 `ExitedSession` 留痕。
+- [session-proc.ts](../agent/src/session/session-proc.ts)：`dist/session/session-proc.js` 薄 CLI 入口（对接 `stdin`/`stdout`/`exit`）。
+- [proc-runtime.ts](../agent/src/session/runtime/proc-runtime.ts)：`SessionProcRuntime` 帧分发、并发 `prompt` 追踪与 pi `AgentSession` 生命周期。
+- [event-mapper.ts](../agent/src/session/runtime/event-mapper.ts)：pi 事件归一化与终态错误暂存逻辑。
+- [model-config.ts](../agent/src/session/runtime/model-config.ts)：运行时模型注册、思考级别与 `init` 模型配置提取。
+- [process.ts](../agent/src/session/process.ts)：单个会话子进程句柄 `SessionProcess`、`epoch` / `seq` 分配与状态机。
+- [manager.ts](../agent/src/session/manager.ts)：会话进程池 `SessionManager`、singleflight 启动去重、空闲回收与 `ExitedSession` 留痕。
+- [shared.ts](../agent/src/session/shared.ts)：跨侧共享的摘要工具与错误文案常量。
+- [reader.ts](../agent/src/session/history/reader.ts) / [parser.ts](../agent/src/session/history/parser.ts)：历史 JSONL 安全读取与纯函数归并分页。
 - [events.routes.ts](../agent/src/routes/events.routes.ts)：全双工 WS `GET /sessions/:id` 与 `EventHub`。
 
 ### `server/`
-- [ring.ts](../server/src/worker/ring.ts)：Server 侧 `SessionEventRing`（容量 10,000，`epoch` 同步）。
-- [events-stream.ts](../server/src/worker/events-stream.ts)：`SessionStreamPool` / `SessionStream` 上游 WS 客户端与重连。
-- [sse-hub.ts](../server/src/worker/sse-hub.ts)：`SseHub` 双通道（`clients` + `userClients`）与心跳。
-- [manager.ts](../server/src/worker/manager.ts)：`WorkerManager`、`sessionOwners` 路由、状态落库与用户级广播。
+- [ring.ts](../server/src/worker/sse/ring.ts)：Server 侧 `SessionEventRing`（容量 10,000，`epoch` 同步、`applySnapshot` 基准对齐与 `planResume` 续传决策）。
+- [client.ts](../server/src/worker/transport/client.ts)：`AgentClient` 控制面 HTTP 调用封装。
+- [pending-commands.ts](../server/src/worker/transport/pending-commands.ts)：`PendingCommandTracker` 下行指令 `ack` / `result` 超时与清理。
+- [session-connection.ts](../server/src/worker/transport/session-connection.ts)：`SessionConnectionPool` / `SessionConnection` 上游 WS 显式状态机与重连。
+- [health-monitor.ts](../server/src/worker/transport/health-monitor.ts)：`AgentHealthMonitor` Agent 10s 巡检与 30s 离线判定。
+- [frame-handler.ts](../server/src/worker/frame-handler.ts)：`UpstreamFrameHandler` 上游帧到 Ring、DB 与双通道 SSE 的投射。
+- [sse-hub.ts](../server/src/worker/sse/sse-hub.ts)：`SseHub` 双通道（`sessionChannels` + `userChannels`）、统一事件信封 `formatEventSse` 与心跳。
+- [manager.ts](../server/src/worker/manager.ts)：`WorkerManager` 薄门面与单表 `SessionRuntime` 聚合。
 - [sessions.service.ts](../server/src/domain/sessions.service.ts)：`sendMessage` 触发 `starting` 状态广播。
 - [sessions.routes.ts](../server/src/http/routes/sessions.routes.ts)：`GET /api/events` 与 `GET /api/sessions/:id/events` 续传实现。
 - [session-events.test.ts](../server/test/unit/session-events.test.ts)：SSE 断点续传、优先级、`epoch` 失配、ring 溢出与用户隔离单测。
-- [session-stream.test.ts](../server/test/unit/session-stream.test.ts)：上游 WS 连接池与重连单测。
+- [session-stream.test.ts](../server/test/unit/session-stream.test.ts)：上游 WS 连接池、重连、命令超时与 `applySnapshot` 单测。
+- [worker-runtime.test.ts](../server/test/unit/worker-runtime.test.ts)：`AgentHealthMonitor` 与 `UpstreamFrameHandler` 单测。
 
 ### `web/`
 - [types.ts](../web/src/api/types.ts)：SSE 信封、快照与用户级事件类型定义。

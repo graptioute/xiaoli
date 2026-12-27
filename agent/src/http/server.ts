@@ -3,9 +3,8 @@
 import Fastify, {type FastifyInstance} from 'fastify'
 import websocket from '@fastify/websocket'
 import type {AgentConfig} from '../config.ts'
-import {SessionManager} from '../session/sessionManager.ts'
+import {SessionManager} from '../session/manager.ts'
 import {PathError} from '../paths.ts'
-import type {SessionEventFrame} from '../protocol/protocol.ts'
 import type {RouteContext} from '../routes/types.ts'
 import {registerEventRoutes} from '../routes/events.routes.ts'
 import {registerSessionRoutes} from '../routes/sessions.routes.ts'
@@ -68,27 +67,21 @@ export async function createAgentService(config: AgentConfig): Promise<AgentServ
 	// 事件流要主动推送，注册后拿回广播句柄交给会话事件
 	const events = await registerEventRoutes(app, context)
 
-	manager.on('frame', (frame: SessionEventFrame) => events.publish(frame.session_id, frame))
-	manager.on(
-		'result',
-		(res: { sessionId: string; epoch: string; req_id: string; ok: boolean; error?: string }) => {
-			events.publish(res.sessionId, {
-				type: 'result',
-				session_id: res.sessionId,
-				epoch: res.epoch,
-				req_id: res.req_id,
-				ok: res.ok,
-				...(res.error !== undefined ? { error: res.error } : {}),
-			})
-		},
-	)
-	manager.on(
-		'exit',
-		(info: { sessionId: string; epoch: string; pid: number; code: number | null; signal: string | null }) => {
-			events.onSessionExit(info)
-		},
-	)
-	manager.on('log', (log: { level: string; message: string }) => app.log.info({ agent: log }))
+	manager.on('frame', (frame) => events.publish(frame.session_id, frame))
+	manager.on('result', (res) => {
+		events.publish(res.sessionId, {
+			type: 'result',
+			session_id: res.sessionId,
+			epoch: res.epoch,
+			req_id: res.req_id,
+			ok: res.ok,
+			...(res.error !== undefined ? { error: res.error } : {}),
+		})
+	})
+	manager.on('exit', (info) => {
+		events.onSessionExit(info)
+	})
+	manager.on('log', (log) => app.log.info({ agent: log }))
 
 	const reaper = setInterval(() => {
 		for (const sessionId of manager.reap()) {

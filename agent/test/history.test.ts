@@ -10,9 +10,10 @@ import type {AgentConfig} from '../src/config.ts'
 import {PathError} from '../src/paths.ts'
 import {registerSessionRoutes} from '../src/routes/sessions.routes.ts'
 import type {RouteContext} from '../src/routes/types.ts'
-import {LENGTH_TRUNCATED_ERROR_MESSAGE} from '../src/session/event-mapper.ts'
-import {parseHistoryMessages, readSessionMessages} from '../src/session/history.ts'
-import type {SessionManager} from '../src/session/sessionManager.ts'
+import {parseHistoryMessages} from '../src/session/history/parser.ts'
+import {readSessionMessages} from '../src/session/history/reader.ts'
+import type {SessionManager} from '../src/session/manager.ts'
+import {LENGTH_TRUNCATED_ERROR_MESSAGE} from '../src/session/shared.ts'
 
 function jsonl(...lines: unknown[]): string {
 	return lines.map((line) => JSON.stringify(line)).join('\n') + '\n'

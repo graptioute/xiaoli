@@ -6,9 +6,10 @@ import {afterEach, describe, it} from 'node:test'
 import {ModelRuntime} from '@earendil-works/pi-coding-agent'
 import {
 	createModelRegistryState,
+	extractInitModelConfig,
 	resolveAndRegisterModel,
 	resolveEffectiveThinkingLevel,
-} from '../src/session/model-config.ts'
+} from '../src/session/runtime/model-config.ts'
 
 describe('agent runtime model-config', () => {
 	const dirs: string[] = []
@@ -85,5 +86,29 @@ describe('agent runtime model-config', () => {
 			resolveEffectiveThinkingLevel({ provider: 'p', model: 'm' }, true),
 			undefined,
 		)
+	})
+
+	it('extracts structured model_config first, falls back to flat fields, and returns null when incomplete', () => {
+		const base = { cwd: '/w', agent_dir: '/a', session_dir: '/s', session_file: null }
+		assert.deepEqual(
+			extractInitModelConfig({
+				...base,
+				provider: 'flat-p',
+				model: 'flat-m',
+				model_config: { provider: 'struct-p', model: 'struct-m', thinking_level: 'medium' },
+			}),
+			{ provider: 'struct-p', model: 'struct-m', thinking_level: 'medium' },
+		)
+		assert.deepEqual(
+			extractInitModelConfig({
+				...base,
+				provider: 'deepseek',
+				model: 'deepseek-chat',
+				api_key: 'sk-test',
+				max_tokens: 4096,
+			}),
+			{ provider: 'deepseek', model: 'deepseek-chat', api_key: 'sk-test', max_tokens: 4096 },
+		)
+		assert.equal(extractInitModelConfig({ ...base, provider: 'deepseek' }), null)
 	})
 })

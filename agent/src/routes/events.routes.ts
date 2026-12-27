@@ -5,21 +5,16 @@ import type {FastifyInstance} from 'fastify'
 import type {WebSocket} from 'ws'
 import type {DownFrame} from '../protocol/frames.ts'
 import type {SessionClientFrame, SessionServerFrame} from '../protocol/protocol.ts'
+import type {SessionExitInfo} from '../session/process.ts'
 import type {RouteContext, SessionParams, SessionStreamQuery} from './types.ts'
+
+export type {SessionExitInfo}
 
 const PING_MS = 15_000
 
 type ClientConn = {
 	socket: WebSocket;
 	isAlive: boolean;
-};
-
-export type SessionExitInfo = {
-	sessionId: string;
-	epoch: string;
-	pid: number;
-	code: number | null;
-	signal: string | null;
 };
 
 export type EventHub = {

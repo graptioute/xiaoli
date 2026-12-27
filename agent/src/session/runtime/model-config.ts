@@ -4,20 +4,65 @@
 // 下的模型列表，因此这里按 provider 累积已注册模型，避免切换同 provider 下不同模型时互相覆盖。
 
 import type {ModelRuntime, ProviderModelConfig} from '@earendil-works/pi-coding-agent'
-import type {RuntimeModelConfig, ThinkingLevel} from '../protocol/protocol.ts'
+import type {RuntimeModelConfig, ThinkingLevel} from '../../protocol/protocol.ts'
 
 type ProviderChatModelConfig = Extract<ProviderModelConfig, { type?: 'chat' }>
 type RegisteredApi = NonNullable<ProviderChatModelConfig['api']>
 type ModelRuntimeTarget = NonNullable<ReturnType<ModelRuntime['getModel']>>
 
+/** init 帧里携带的配置，字段对应 docs/design.md §8.3.2 */
+export type InitConfig = {
+	cwd: string;
+	agent_dir: string;
+	session_dir: string;
+	session_file: string | null;
+	/** 结构化运行时模型配置（优先使用） */
+	model_config?: RuntimeModelConfig;
+	/** 模型 provider id；缺省时用 settings 里的默认模型 */
+	provider?: string;
+	/** 模型 id；缺省时用 settings 里的默认模型 */
+	model?: string;
+	/** 协议类型，如 anthropic-messages / openai-completions */
+	api?: string;
+	/** 可选自定义 API 地址 */
+	base_url?: string;
+	/** 思考级别 */
+	thinking_level?: ThinkingLevel;
+	/** 最大输出 token 上限（可选覆盖） */
+	max_tokens?: number;
+	/** 模型密钥；只在内存里，不落盘 */
+	api_key?: string;
+};
+
+/** 进程内存态的 provider -> model 定义索引 */
 export type ModelRegistryState = {
 	modelsByProvider: Map<string, Map<string, ProviderChatModelConfig>>;
 };
 
+/** 创建空的运行时模型注册表状态 */
 export function createModelRegistryState(): ModelRegistryState {
 	return {
 		modelsByProvider: new Map(),
 	}
+}
+
+/** 从 init 配置中提取运行时模型参数；优先使用结构化 model_config，否则回退扁平字段 */
+export function extractInitModelConfig(config: InitConfig): RuntimeModelConfig | null {
+	if (config.model_config && config.model_config.provider && config.model_config.model) {
+		return config.model_config
+	}
+	if (config.provider && config.model) {
+		return {
+			provider: config.provider,
+			model: config.model,
+			...(config.api ? { api: config.api } : {}),
+			...(config.base_url ? { base_url: config.base_url } : {}),
+			...(config.api_key ? { api_key: config.api_key } : {}),
+			...(config.max_tokens ? { max_tokens: config.max_tokens } : {}),
+			...(config.thinking_level ? { thinking_level: config.thinking_level } : {}),
+		}
+	}
+	return null
 }
 
 function normalizePositiveInt(value: number | undefined): number | undefined {
@@ -60,6 +105,40 @@ function resolveCompat(
 	return undefined
 }
 
+function buildModelDefinition(
+	providerId: string,
+	modelId: string,
+	spec: RuntimeModelConfig,
+	existing: ModelRuntimeTarget | undefined,
+): { modelDef: ProviderChatModelConfig; effectiveApi: RegisteredApi; effectiveBaseUrl: string | undefined } {
+	const explicitMaxTokens = normalizePositiveInt(spec.max_tokens)
+	const explicitContextWindow = normalizePositiveInt(spec.context_window)
+	const effectiveApi = (spec.api ?? existing?.api ?? 'openai-completions') as RegisteredApi
+	const effectiveBaseUrl =
+		spec.base_url ??
+		existing?.baseUrl ??
+		(providerId === 'deepseek' ? 'https://api.deepseek.com' : undefined)
+
+	const reasoning = spec.reasoning ?? existing?.reasoning ?? inferReasoning(modelId)
+	const compat = resolveCompat(spec, existing, effectiveApi, reasoning)
+
+	const modelDef: ProviderChatModelConfig = {
+		id: modelId,
+		name: spec.display_name?.trim() || existing?.name || modelId,
+		api: effectiveApi,
+		...(effectiveBaseUrl ? { baseUrl: effectiveBaseUrl } : {}),
+		reasoning,
+		input: [...(spec.input?.length ? spec.input : (existing?.input ?? ['text']))],
+		cost: spec.cost ?? existing?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: explicitContextWindow ?? existing?.contextWindow ?? 128_000,
+		maxTokens: explicitMaxTokens ?? existing?.maxTokens ?? 8_192,
+		...(compat ? { compat } : {}),
+	}
+
+	return { modelDef, effectiveApi, effectiveBaseUrl }
+}
+
+/** 根据模型是否支持推理，归一化实际生效的思考级别 */
 export function resolveEffectiveThinkingLevel(
 	spec: RuntimeModelConfig,
 	reasoning: boolean,
@@ -85,29 +164,7 @@ export async function resolveAndRegisterModel(
 	}
 
 	const existing = modelRuntime.getModel(providerId, modelId)
-	const explicitMaxTokens = normalizePositiveInt(spec.max_tokens)
-	const explicitContextWindow = normalizePositiveInt(spec.context_window)
-	const effectiveApi = (spec.api ?? existing?.api ?? 'openai-completions') as RegisteredApi
-	const effectiveBaseUrl =
-		spec.base_url ??
-		existing?.baseUrl ??
-		(providerId === 'deepseek' ? 'https://api.deepseek.com' : undefined)
-
-	const reasoning = spec.reasoning ?? existing?.reasoning ?? inferReasoning(modelId)
-	const compat = resolveCompat(spec, existing, effectiveApi, reasoning)
-
-	const modelDef: ProviderChatModelConfig = {
-		id: modelId,
-		name: spec.display_name?.trim() || existing?.name || modelId,
-		api: effectiveApi,
-		...(effectiveBaseUrl ? { baseUrl: effectiveBaseUrl } : {}),
-		reasoning,
-		input: [...(spec.input?.length ? spec.input : (existing?.input ?? ['text']))],
-		cost: spec.cost ?? existing?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: explicitContextWindow ?? existing?.contextWindow ?? 128_000,
-		maxTokens: explicitMaxTokens ?? existing?.maxTokens ?? 8_192,
-		...(compat ? { compat } : {}),
-	}
+	const { modelDef, effectiveApi, effectiveBaseUrl } = buildModelDefinition(providerId, modelId, spec, existing)
 
 	let providerModels = state.modelsByProvider.get(providerId)
 	if (!providerModels) {

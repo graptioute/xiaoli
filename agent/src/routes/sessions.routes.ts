@@ -2,8 +2,8 @@
 // 会话运行期间的控制指令（prompt/abort/compact/set_model/shutdown）全部走 WS /sessions/:id
 import type {FastifyInstance} from 'fastify'
 import {PathError} from '../paths.ts'
-import {readSessionMessages} from '../session/history.ts'
-import type {StartRequest} from '../session/sessionManager.ts'
+import {readSessionMessages} from '../session/history/reader.ts'
+import type {StartRequest} from '../session/manager.ts'
 import type {EnsureSessionBody} from '../protocol/protocol.ts'
 import type {RouteContext, SessionMessagesQuery, SessionParams} from './types.ts'
 

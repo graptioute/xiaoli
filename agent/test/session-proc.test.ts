@@ -1,16 +1,16 @@
-// session-proc 的事件映射测试
+// session-proc 的事件映射与 SessionProcRuntime 生命周期测试
 //
-// 不触网、不需要真实 key。直接测试 src/session/event-mapper.ts 的真实实现，
-// 包括流式增量、工具调用、以及终端 stopReason（length / error）的兜底映射。
+// 不触网、不需要真实 key。覆盖：
+//   - src/session/runtime/event-mapper.ts（流式增量、工具调用、stopReason 兜底）
+//   - src/session/runtime/proc-runtime.ts（init、并发 prompt/steer、set_model、abort、shutdown）
 
 import assert from 'node:assert/strict'
 import {describe, it} from 'node:test'
 import type {AgentSessionEvent} from '@earendil-works/pi-coding-agent'
-import {
-	createEventMapper,
-	DEFAULT_MODEL_ERROR_MESSAGE,
-	LENGTH_TRUNCATED_ERROR_MESSAGE,
-} from '../src/session/event-mapper.ts'
+import type {UpFrame} from '../src/protocol/frames.ts'
+import {createEventMapper} from '../src/session/runtime/event-mapper.ts'
+import {type ProcSessionHandle, SessionProcRuntime} from '../src/session/runtime/proc-runtime.ts'
+import {DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE} from '../src/session/shared.ts'
 
 function asEvent(raw: Record<string, unknown>): AgentSessionEvent {
 	return raw as unknown as AgentSessionEvent
@@ -183,5 +183,184 @@ describe('pi 事件到平台事件的映射', () => {
 			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
 			[{ kind: 'done', payload: { aborted: false } }],
 		)
+	})
+})
+
+function createDeferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (err: Error) => void } {
+	let resolve!: (value: T) => void
+	let reject!: (err: Error) => void
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res
+		reject = rej
+	})
+	return { promise, resolve, reject }
+}
+
+function createFakeProcSession(overrides?: Partial<ProcSessionHandle>): ProcSessionHandle & {
+	emit: (event: AgentSessionEvent) => void;
+	disposed: boolean;
+} {
+	let listener: ((event: AgentSessionEvent) => void) | null = null
+	const handle: ProcSessionHandle & { emit: (event: AgentSessionEvent) => void; disposed: boolean } = {
+		disposed: false,
+		emit: (event) => listener?.(event),
+		subscribe: (cb) => {
+			listener = cb
+		},
+		prompt: async () => undefined,
+		abort: async () => undefined,
+		switchModel: async () => undefined,
+		dispose: () => {
+			handle.disposed = true
+		},
+		...overrides,
+	}
+	return handle
+}
+
+const sampleInitFrame = {
+	type: 'init' as const,
+	session_id: 's-1',
+	user_id: 'u-1',
+	config: {
+		cwd: '/tmp/w',
+		agent_dir: '/tmp/a',
+		session_dir: '/tmp/s',
+		session_file: null,
+	},
+}
+
+describe('SessionProcRuntime', () => {
+	it('init 成功后发送 ready 并转发归一化事件，重复 init 被拒绝', async () => {
+		const sent: UpFrame[] = []
+		const exits: number[] = []
+		const fake = createFakeProcSession()
+		const runtime = new SessionProcRuntime({
+			send: (frame) => sent.push(frame),
+			exit: (code) => exits.push(code),
+			pid: 4321,
+			piVersion: 'test-1',
+			createSession: async () => ({ session: fake, sessionFile: '/tmp/s/s-1.jsonl', piSessionId: 'pi-1' }),
+		})
+
+		await runtime.handleFrame(sampleInitFrame)
+		assert.deepEqual(sent, [
+			{ type: 'ready', pid: 4321, pi_version: 'test-1', session_file: '/tmp/s/s-1.jsonl', pi_session_id: 'pi-1' },
+		])
+		assert.deepEqual(exits, [])
+
+		fake.emit(asEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'hi' } }))
+		assert.deepEqual(sent[1], { type: 'event', kind: 'assistant_delta', seq: 1, payload: { text: 'hi' } })
+
+		await runtime.handleFrame(sampleInitFrame)
+		assert.deepEqual(sent[2], { type: 'result', req_id: 'init', ok: false, error: 'session already initialized' })
+	})
+
+	it('init 失败时发送 result(ok: false) 并以退出码 1 退出', async () => {
+		const sent: UpFrame[] = []
+		const exits: number[] = []
+		const runtime = new SessionProcRuntime({
+			send: (frame) => sent.push(frame),
+			exit: (code) => exits.push(code),
+			createSession: async () => {
+				throw new Error('boom')
+			},
+		})
+
+		await runtime.handleFrame(sampleInitFrame)
+		assert.deepEqual(sent, [{ type: 'result', req_id: 'init', ok: false, error: 'boom' }])
+		assert.deepEqual(exits, [1])
+	})
+
+	it('并发 prompt (steer) 期间任一任务未结束时拒绝 set_model，且 shutdown 等待全部完成', async () => {
+		const sent: UpFrame[] = []
+		const exits: number[] = []
+		const p1 = createDeferred()
+		const p2 = createDeferred()
+		const prompts: Array<{ text: string; streamingBehavior?: 'steer' | 'followUp' }> = []
+		let idx = 0
+		const fake = createFakeProcSession({
+			prompt: async (text, opts) => {
+				prompts.push({ text, streamingBehavior: opts?.streamingBehavior })
+				return idx++ === 0 ? p1.promise : p2.promise
+			},
+		})
+		const runtime = new SessionProcRuntime({
+			send: (frame) => sent.push(frame),
+			exit: (code) => exits.push(code),
+			createSession: async () => ({ session: fake, sessionFile: 'f.jsonl', piSessionId: 'pi-2' }),
+		})
+
+		await runtime.handleFrame(sampleInitFrame)
+		await runtime.handleFrame({ type: 'prompt', req_id: 'r1', text: 'first' })
+		await runtime.handleFrame({ type: 'prompt', req_id: 'r2', text: 'second', behavior: 'steer' })
+
+		assert.deepEqual(prompts, [
+			{ text: 'first', streamingBehavior: undefined },
+			{ text: 'second', streamingBehavior: 'steer' },
+		])
+
+		// 第一条先完成，第二条仍在运行
+		p1.resolve()
+		await new Promise((r) => setImmediate(r))
+
+		await runtime.handleFrame({
+			type: 'set_model',
+			req_id: 'm1',
+			model_config: { provider: 'deepseek', model: 'deepseek-chat' },
+		})
+		assert.deepEqual(sent.find((f) => f.type === 'result' && f.req_id === 'm1'), {
+			type: 'result',
+			req_id: 'm1',
+			ok: false,
+			error: 'cannot switch model while a turn is running',
+		})
+
+		const shutdownPromise = runtime.handleFrame({ type: 'shutdown', req_id: 'sd' })
+		await new Promise((r) => setImmediate(r))
+		assert.equal(fake.disposed, false)
+		assert.deepEqual(exits, [])
+
+		p2.resolve()
+		await shutdownPromise
+		assert.equal(fake.disposed, true)
+		assert.deepEqual(exits, [0])
+		assert.deepEqual(sent.at(-1), { type: 'result', req_id: 'sd', ok: true })
+	})
+
+	it('空闲时允许 set_model 与 abort，并明确拒绝不支持的 compact 帧', async () => {
+		const sent: UpFrame[] = []
+		const switched: string[] = []
+		let aborted = 0
+		const fake = createFakeProcSession({
+			switchModel: async (spec) => {
+				switched.push(`${spec.provider}/${spec.model}`)
+			},
+			abort: async () => {
+				aborted++
+			},
+		})
+		const runtime = new SessionProcRuntime({
+			send: (frame) => sent.push(frame),
+			exit: () => undefined,
+			createSession: async () => ({ session: fake, sessionFile: 'f.jsonl', piSessionId: 'pi-3' }),
+		})
+
+		await runtime.handleFrame(sampleInitFrame)
+		await runtime.handleFrame({
+			type: 'set_model',
+			req_id: 'm-ok',
+			model_config: { provider: 'deepseek', model: 'deepseek-reasoner' },
+		})
+		await runtime.handleFrame({ type: 'abort', req_id: 'a1' })
+		await runtime.handleFrame({ type: 'compact', req_id: 'c1' })
+
+		assert.deepEqual(switched, ['deepseek/deepseek-reasoner'])
+		assert.equal(aborted, 1)
+		assert.deepEqual(sent.slice(1), [
+			{ type: 'result', req_id: 'm-ok', ok: true },
+			{ type: 'result', req_id: 'a1', ok: true },
+			{ type: 'result', req_id: 'c1', ok: false, error: 'unsupported frame: compact' },
+		])
 	})
 })

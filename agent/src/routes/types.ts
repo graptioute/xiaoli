@@ -1,7 +1,7 @@
 // 路由层的请求体与依赖类型：各路由文件共用，避免循环引用
 import type {FastifyBaseLogger} from 'fastify'
 import type {AgentConfig} from '../config.ts'
-import type {SessionManager} from '../session/sessionManager.ts'
+import type {SessionManager} from '../session/manager.ts'
 
 /** 路由层能拿到的运行期依赖，由 createAgentService 组装后注入 */
 export type RouteContext = {

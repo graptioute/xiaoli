@@ -103,7 +103,9 @@ flowchart TB
 相关文件：
 - `agent/src/protocol/frames.ts`
 - `agent/src/session/session-proc.ts`
-- `agent/src/session/event-mapper.ts`
+- `agent/src/session/runtime/proc-runtime.ts`
+- `agent/src/session/runtime/event-mapper.ts`
+- `agent/src/session/runtime/model-config.ts`
 
 #### 帧格式（NDJSON）
 Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON 帧，编解码由 `encodeFrame` / `readFrames` 统一处理，单帧上限 `MAX_FRAME_BYTES = 1 MiB`。
@@ -113,7 +115,7 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 
 #### 归一化事件映射（`createEventMapper`）
 
-`session-proc.ts` 订阅 pi SDK 的 `AgentSessionEvent`，经 `createEventMapper()` 归一化为平台统一的 11 种 `EventKind`：
+`session-proc.ts` 作为薄入口将 `stdin` 帧交给 `SessionProcRuntime`（`runtime/proc-runtime.ts`），后者订阅 pi SDK 的 `AgentSessionEvent`，经 `createEventMapper()` 归一化为平台统一的 11 种 `EventKind`：
 
 | `EventKind` | 触发来源（pi 事件 / 异常） | 主要 `payload` | 说明 |
 |---|---|---|---|
@@ -136,14 +138,14 @@ Agent 与 `session-proc.ts` 通过 `stdin` / `stdout` 传输换行分隔的 JSON
 ### 3.2 Worker Agent 层
 
 相关文件：
-- `agent/src/session/session.ts`
-- `agent/src/session/sessionManager.ts`
+- `agent/src/session/process.ts`
+- `agent/src/session/manager.ts`
 - `agent/src/protocol/ring.ts`
 - `agent/src/routes/events.routes.ts`
 
 #### 进程生命周期与 `epoch` / `seq`
-- 每个活跃会话对应一个独立的 `Session` 实例与子进程，由 `SessionManager` 按 `sessionId` 管理（重复 `ensure` 复用已有进程）。
-- 每次新建 `Session` 进程会生成全新的 `epoch = randomUUID()`，该进程内事件序号 `nextSeq` 从 `1` 开始单调递增。
+- 每个活跃会话对应一个独立的 `SessionProcess` 实例与子进程，由 `SessionManager` 按 `sessionId` 管理（重复/并发 `ensure` 通过 singleflight 复用同一进程）。
+- 每次新建 `SessionProcess` 进程会生成全新的 `epoch = randomUUID()`，该进程内事件序号 `nextSeq` 从 `1` 开始单调递增。
 - 会话进程生命周期策略：
   - 启动就绪超时：`READY_TIMEOUT_MS = 30_000`（30s）。
   - 空闲回收：`IDLE_TIMEOUT_MS = 15 * 60_000`（15 分钟，仅 `idle` 状态触发）。
@@ -443,10 +445,10 @@ sequenceDiagram
 | 常量 / 参数 | 当前值 | 所在文件 | 说明 |
 |---|---|---|---|
 | `MAX_FRAME_BYTES` | `1 MiB` | `agent/src/protocol/frames.ts` | Agent ↔ Session Worker 单帧上限 |
-| `READY_TIMEOUT_MS` | `30_000` (30s) | `agent/src/session/sessionManager.ts` | 会话子进程启动就绪超时 |
-| `IDLE_TIMEOUT_MS` | `900_000` (15m) | `agent/src/session/sessionManager.ts` | `idle` 会话进程空闲回收时间 |
-| `MAX_LIFETIME_MS` | `43_200_000` (12h) | `agent/src/session/sessionManager.ts` | 单 worker 最长生命周期 |
-| `EXITED_TTL_MS` | `300_000` (5m) | `agent/src/session/sessionManager.ts` | 退出会话留痕 TTL |
+| `READY_TIMEOUT_MS` | `30_000` (30s) | `agent/src/session/manager.ts` | 会话子进程启动就绪超时 |
+| `IDLE_TIMEOUT_MS` | `900_000` (15m) | `agent/src/session/manager.ts` | `idle` 会话进程空闲回收时间 |
+| `MAX_LIFETIME_MS` | `43_200_000` (12h) | `agent/src/session/manager.ts` | 单 worker 最长生命周期 |
+| `EXITED_TTL_MS` | `300_000` (5m) | `agent/src/session/manager.ts` | 退出会话留痕 TTL |
 | `RING_CAPACITY` (Agent) | `2000` | `agent/src/protocol/ring.ts` | Agent 侧每会话事件环形缓冲 |
 | `PING_MS` | `15_000` (15s) | `agent/src/routes/events.routes.ts` | Agent WS Ping 保活间隔 |
 | `RING_CAPACITY` (Server) | `10_000` | `server/src/worker/sse/ring.ts` | Server 侧每会话事件环形缓冲 |
@@ -466,10 +468,14 @@ sequenceDiagram
 - [frames.ts](../agent/src/protocol/frames.ts)：NDJSON `DownFrame` / `UpFrame` 编解码与大小校验。
 - [protocol.ts](../agent/src/protocol/protocol.ts)：控制面 ↔ Agent 帧类型与 `EventKind` 定义。
 - [ring.ts](../agent/src/protocol/ring.ts)：Agent 侧 `EventRing`（容量 2000）。
-- [session-proc.ts](../agent/src/session/session-proc.ts)：pi `AgentSession` 子进程封装与事件上行。
-- [event-mapper.ts](../agent/src/session/event-mapper.ts)：pi 事件归一化与终态错误暂存逻辑。
-- [session.ts](../agent/src/session/session.ts)：单个会话子进程管理、`epoch` / `seq` 分配。
-- [sessionManager.ts](../agent/src/session/sessionManager.ts)：会话进程池、空闲回收与 `ExitedSession` 留痕。
+- [session-proc.ts](../agent/src/session/session-proc.ts)：`dist/session/session-proc.js` 薄 CLI 入口（对接 `stdin`/`stdout`/`exit`）。
+- [proc-runtime.ts](../agent/src/session/runtime/proc-runtime.ts)：`SessionProcRuntime` 帧分发、并发 `prompt` 追踪与 pi `AgentSession` 生命周期。
+- [event-mapper.ts](../agent/src/session/runtime/event-mapper.ts)：pi 事件归一化与终态错误暂存逻辑。
+- [model-config.ts](../agent/src/session/runtime/model-config.ts)：运行时模型注册、思考级别与 `init` 模型配置提取。
+- [process.ts](../agent/src/session/process.ts)：单个会话子进程句柄 `SessionProcess`、`epoch` / `seq` 分配与状态机。
+- [manager.ts](../agent/src/session/manager.ts)：会话进程池 `SessionManager`、singleflight 启动去重、空闲回收与 `ExitedSession` 留痕。
+- [shared.ts](../agent/src/session/shared.ts)：跨侧共享的摘要工具与错误文案常量。
+- [reader.ts](../agent/src/session/history/reader.ts) / [parser.ts](../agent/src/session/history/parser.ts)：历史 JSONL 安全读取与纯函数归并分页。
 - [events.routes.ts](../agent/src/routes/events.routes.ts)：全双工 WS `GET /sessions/:id` 与 `EventHub`。
 
 ### `server/`

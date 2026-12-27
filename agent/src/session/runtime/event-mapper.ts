@@ -1,12 +1,11 @@
-// pi AgentSessionEvent 到平台事件的映射（含终端 stopReason 兜底）
+// pi AgentSessionEvent 到平台统一 EventKind 的归一化映射（含终态 stopReason 兜底）
 import type {AgentSessionEvent} from '@earendil-works/pi-coding-agent'
-import {summarizeValue} from './utils.ts'
+import type {EventKind} from '../../protocol/protocol.ts'
+import {DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE, summarizeValue} from '../shared.ts'
 
-export const LENGTH_TRUNCATED_ERROR_MESSAGE = '输出达到最大 token 限制，回复被截断'
-export const DEFAULT_MODEL_ERROR_MESSAGE = '模型调用失败'
-
+/** 归一化后的单条平台事件 */
 export type MappedEvent = {
-	kind: string;
+	kind: EventKind;
 	payload: unknown;
 };
 

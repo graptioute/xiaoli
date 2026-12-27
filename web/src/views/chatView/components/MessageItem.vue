@@ -11,11 +11,14 @@ import { Button } from '@/components/ui/button'
 import { Message, MessageAvatar, MessageContent, MessageFooter } from '@/components/ui/message'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useModelStore } from '@/stores'
 import AssistantActivityGroup, { type ActivityPart } from './AssistantActivityGroup.vue'
 
 const props = defineProps<{
 	message: ChatMessage
 }>()
+
+const modelStore = useModelStore()
 
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
@@ -77,6 +80,10 @@ const showStreamingTextCursor = computed(() => {
 	const last = displayBlocks.value[displayBlocks.value.length - 1]
 	return last?.type === 'text'
 })
+
+const assistantModelLabel = computed(() =>
+	modelStore.resolveDisplayName(props.message.provider, props.message.model)
+)
 
 const fullAssistantText = computed(() =>
 	(props.message.parts ?? [])
@@ -157,7 +164,7 @@ function copyAssistantText(): void {
 				</Bubble>
 
 				<MessageFooter
-					v-if="message.aborted || (!message.streaming && fullAssistantText)"
+					v-if="message.aborted || (!message.streaming && (fullAssistantText || assistantModelLabel))"
 					class="px-0 gap-2"
 				>
 					<Badge
@@ -183,6 +190,13 @@ function copyAssistantText(): void {
 						</TooltipTrigger>
 						<TooltipContent>{{ copied ? '已复制' : '复制完整回复' }}</TooltipContent>
 					</Tooltip>
+
+					<span
+						v-if="!message.streaming && assistantModelLabel"
+						class="text-[11px] text-muted-foreground/80"
+					>
+						{{ assistantModelLabel }}
+					</span>
 				</MessageFooter>
 			</MessageContent>
 		</template>

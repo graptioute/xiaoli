@@ -32,6 +32,7 @@ export function useSessionRealtime(enabled: MaybeRefOrGetter<boolean> = true) {
 					hasOpenStream: isSessionStreamOpen(data.sessionId)
 				}),
 			onSessionTitle: realtime.handleUserSessionTitle,
+			onSessionModel: realtime.handleUserSessionModel,
 			onReconnected: () => {
 				void catalogStore.refreshWorkspacesWithActiveRuns(isSessionStreamOpen)
 			}

@@ -1,4 +1,5 @@
 import { createPinia } from 'pinia'
+import { useModelStore } from './model.ts'
 import { useSessionCatalogStore, useSessionChatStore } from './session/index.ts'
 import { useUiStore } from './ui.ts'
 import { useWorkspaceStore } from './workspace.ts'
@@ -9,10 +10,12 @@ export function resetAllStores(): void {
 	useSessionChatStore(pinia).reset()
 	useSessionCatalogStore(pinia).reset()
 	useWorkspaceStore(pinia).reset()
+	useModelStore(pinia).reset()
 	useUiStore(pinia).reset()
 }
 
 export { useAuthStore } from './auth.ts'
+export { useModelStore } from './model.ts'
 export {
 	useSessionCatalogStore,
 	useSessionChatStore,

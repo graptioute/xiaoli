@@ -1,5 +1,11 @@
 import { apiRequest } from './http.ts'
-import type { SendMessageInput, SendMessageResult, SessionMessagesPage, SessionView } from './types.ts'
+import type {
+	SendMessageInput,
+	SendMessageResult,
+	SessionMessagesPage,
+	SessionView,
+	ThinkingLevel
+} from './types.ts'
 
 export type SessionArchiveFilter = 'exclude' | 'include' | 'only'
 
@@ -7,6 +13,17 @@ export type UpdateSessionInput = {
 	title?: string
 	pinned?: boolean
 	archived?: boolean
+}
+
+export type CreateSessionInput = {
+	title?: string
+	modelId?: string
+	thinking?: ThinkingLevel | null
+}
+
+export type UpdateSessionModelInput = {
+	modelId: string
+	thinking?: ThinkingLevel | null
 }
 
 export async function listSessions(
@@ -34,12 +51,33 @@ export async function updateSession(
 	return res.session
 }
 
-export async function createSession(workspaceId: string, title?: string): Promise<SessionView> {
+export async function createSession(
+	workspaceId: string,
+	input?: CreateSessionInput
+): Promise<SessionView> {
+	const data: CreateSessionInput = {}
+	if (input?.title) data.title = input.title
+	if (input?.modelId) data.modelId = input.modelId
+	if (input?.thinking !== undefined) data.thinking = input.thinking
 	const res = await apiRequest<{ session: SessionView }>(
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
 		{
 			method: 'POST',
-			data: title ? { title } : {}
+			data
+		}
+	)
+	return res.session
+}
+
+export async function updateSessionModel(
+	sessionId: string,
+	input: UpdateSessionModelInput
+): Promise<SessionView> {
+	const res = await apiRequest<{ session: SessionView }>(
+		`/api/sessions/${encodeURIComponent(sessionId)}/model`,
+		{
+			method: 'PATCH',
+			data: input
 		}
 	)
 	return res.session

@@ -131,7 +131,7 @@ export function appendErrorAndStopStreaming(messages: ChatMessage[], message: st
  */
 export function endStreamingTail(
 	messages: ChatMessage[] | undefined,
-	options?: { aborted?: boolean }
+	options?: { aborted?: boolean; provider?: string; model?: string }
 ): void {
 	const last = messages?.[messages.length - 1]
 	if (!last || last.role !== 'assistant') return
@@ -140,6 +140,12 @@ export function endStreamingTail(
 	}
 	if (options?.aborted) {
 		last.aborted = true
+	}
+	if (options?.provider) {
+		last.provider = options.provider
+	}
+	if (options?.model) {
+		last.model = options.model
 	}
 }
 

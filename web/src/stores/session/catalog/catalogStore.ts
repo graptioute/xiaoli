@@ -7,7 +7,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as sessionsApi from '../../../api/sessions.ts'
-import type { SessionView, WorkspaceView } from '@/api/types.ts'
+import type { SessionView, ThinkingLevel, WorkspaceView } from '@/api/types.ts'
 import { useWorkspaceStore } from '../../workspace.ts'
 import { isRunningStatus } from '../utils.ts'
 
@@ -322,7 +322,7 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 	async function createSession(
 		title?: string,
 		workspaceId?: string,
-		options?: { activate?: boolean }
+		options?: { activate?: boolean; modelId?: string; thinking?: ThinkingLevel | null }
 	): Promise<SessionView | null> {
 		const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
 		if (!wsId || creatingSession.value) return null
@@ -330,7 +330,11 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		creatingSession.value = true
 		error.value = null
 		try {
-			const session = await sessionsApi.createSession(wsId, title)
+			const session = await sessionsApi.createSession(wsId, {
+				title,
+				modelId: options?.modelId,
+				thinking: options?.thinking
+			})
 			prependSession(wsId, session)
 			if (options?.activate !== false) {
 				workspaceStore.setActiveWorkspace(wsId)
@@ -343,6 +347,31 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 			throw err
 		} finally {
 			creatingSession.value = false
+		}
+	}
+
+	/** 切换指定会话的模型和思考级别 */
+	async function updateSessionModel(
+		sessionId: string,
+		modelId: string,
+		thinking?: ThinkingLevel | null
+	): Promise<SessionView> {
+		error.value = null
+		try {
+			const updated = await sessionsApi.updateSessionModel(sessionId, {
+				modelId,
+				thinking
+			})
+			patchSession(sessionId, {
+				modelId: updated.modelId,
+				model: updated.model,
+				thinking: updated.thinking,
+				updatedAt: updated.updatedAt
+			})
+			return updated
+		} catch (err) {
+			error.value = err instanceof Error ? err.message : '切换模型失败'
+			throw err
 		}
 	}
 
@@ -368,6 +397,7 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		togglePinSession,
 		archiveSession,
 		unarchiveSession,
+		updateSessionModel,
 		refreshWorkspacesWithActiveRuns,
 		bootstrapWorkspaces,
 		selectWorkspace,

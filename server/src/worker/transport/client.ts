@@ -83,6 +83,7 @@ export class AgentClient {
 
 		if (!res.ok) {
 			const text = await res.text().catch(() => '')
+			// 单独把 HTTP 404 映射为 Errors.notFound，便于 syncLiveModel 等调用方按“进程未运行”分支处理
 			if (res.status === 404) {
 				throw Errors.notFound('Worker session not running')
 			}

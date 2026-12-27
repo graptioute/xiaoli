@@ -66,6 +66,7 @@ export class AgentHealthMonitor {
 	async pollOnce(): Promise<void> {
 		try {
 			const status = await this.client.getStatus()
+			// await 返回后复核 stopped，避免 stop() 之后仍触发回调
 			if (this.stopped) {
 				return
 			}
@@ -77,6 +78,7 @@ export class AgentHealthMonitor {
 				return
 			}
 			this.log.warn({ err: (err as Error).message }, 'worker agent status poll failed')
+			// 仅在曾健康过且本故障周期尚未告警时触发一次离线兜底，恢复健康后复位
 			if (
 				this.lastHealthyAt > 0 &&
 				!this.agentOffline &&

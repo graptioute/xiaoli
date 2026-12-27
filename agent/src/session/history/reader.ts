@@ -25,6 +25,7 @@ export type ReadSessionMessagesParams = {
 export async function readSessionMessages(
 	params: ReadSessionMessagesParams,
 ): Promise<SessionMessagesResponse> {
+	// 第 1 层防护：词法校验 userId/workspaceId/sessionId、.jsonl 后缀与路径不越出 sessions/
 	const { absolute, sessionsRoot } = resolveSessionFilePath(
 		params.usersRoot,
 		params.userId,
@@ -53,10 +54,12 @@ export async function readSessionMessages(
 		throw error
 	}
 
+	// 第 2 层防护：按 realpath 校验真实目标仍位于用户 sessions 目录下，防止符号链接逃逸
 	if (!resolved.startsWith(sessionsRootReal + sep)) {
 		throw new PathError('symlink escapes the sessions directory')
 	}
 
+	// 第 3 层防护：仅允许常规文件且不超过 50 MiB 上限
 	const info = await stat(resolved)
 	if (!info.isFile()) {
 		throw new PathError('not a regular file')

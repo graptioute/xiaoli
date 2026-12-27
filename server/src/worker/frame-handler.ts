@@ -76,11 +76,13 @@ export class UpstreamFrameHandler {
 		if (frame.type === 'session_snapshot') {
 			const runtime = this.getRuntime(frame.session_id)
 			runtime.ownerUserId = frame.summary.user_id
+			// 用快照的 (epoch, latest_seq) 强制对齐断档基准，避免同 epoch 重启复用时误判可续传
 			runtime.ring.applySnapshot(frame.epoch, frame.latest_seq)
 			return
 		}
 
 		if (frame.type === 'result') {
+			// prompt / abort 等指令只等待 ack，若后续收到异步 result 失败则在这里保留告警日志
 			if (!frame.ok) {
 				this.log.warn(
 					{
@@ -121,6 +123,7 @@ export class UpstreamFrameHandler {
 	}
 
 	private handleEvent(frame: UpstreamEvent): void {
+		// 先入 Ring 再广播 SSE，保证并发新接入的 SSE 客户端不会在两步之间漏掉该帧
 		this.getRuntime(frame.session_id).ring.push(frame)
 		this.sse.publishEvent(frame)
 
@@ -193,7 +196,9 @@ export class UpstreamFrameHandler {
 	private handleWorkerExited(
 		frame: Extract<SessionServerFrame, { type: 'worker_exited' }>,
 	): void {
+		// 进程已退出，清空模型缓存键以便下次重启后重新校验
 		this.getRuntime(frame.session_id).appliedModel = null
+		// exit_code === 0 视作正常空闲回收，非 0 或信号终止统一标为 interrupted
 		const nextStatus = frame.exit_code === 0 ? 'idle' : 'interrupted'
 		const lastError =
 			frame.exit_code === 0

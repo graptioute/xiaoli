@@ -22,6 +22,7 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 	return (event: AgentSessionEvent): MappedEvent[] => {
 		switch (event.type) {
 			case 'agent_start':
+				// 每轮开始时清空上一轮残留的终态错误与模型信息
 				pendingTerminalError = null
 				lastProvider = null
 				lastModel = null
@@ -38,6 +39,7 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 						lastModel = raw.model
 					}
 					if (raw.stopReason === 'error') {
+						// 暂存终态错误，等 agent_settled 再决定是否发出，避免自动重试期间误报
 						const errText =
 							typeof raw.errorMessage === 'string' && raw.errorMessage.trim().length > 0
 								? raw.errorMessage.trim()
@@ -46,6 +48,7 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 					} else if (raw.stopReason === 'length') {
 						pendingTerminalError = { message: LENGTH_TRUNCATED_ERROR_MESSAGE, retryable: false }
 					} else {
+						// 后续 assistant 消息正常结束时清除之前的暂存错误（说明已从重试/截断恢复）
 						pendingTerminalError = null
 					}
 				}
@@ -53,6 +56,7 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 			}
 
 			case 'agent_settled': {
+				// 先快照再重置，避免本轮状态泄漏到下一轮
 				const terminalError = pendingTerminalError
 				const provider = lastProvider
 				const model = lastModel
@@ -67,6 +71,7 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 						...(model ? { model } : {}),
 					},
 				}
+				// 主动 abort 时即使此前出现过 length / error 也不再补发错误事件
 				if (!event.aborted && terminalError) {
 					return [{ kind: 'error', payload: terminalError }, doneEvent]
 				}

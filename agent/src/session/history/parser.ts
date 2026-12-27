@@ -74,6 +74,7 @@ function collectActiveBranch(entries: ReturnType<typeof parseSessionEntries>): S
 	const visited = new Set<string>()
 	let current: SessionEntry | undefined = leaf
 
+	// 从最后一条树节点回溯，自动跳过被放弃的兄弟分支；visited 防止损坏数据形成环
 	while (current) {
 		if (visited.has(current.id)) {
 			break
@@ -118,6 +119,7 @@ function finalizeAssistant(state: ReducerState, keepRunningTools: boolean): void
 		return
 	}
 	const parts = state.currentAssistant.parts ?? []
+	// 已结束轮次里未收到 toolResult 的 running 工具统一视为 error；仅末尾实时运行轮次保留 running
 	if (!keepRunningTools) {
 		for (const part of parts) {
 			if (part.type === 'tool' && part.status === 'running') {
@@ -159,6 +161,7 @@ function appendAssistantEntry(state: ReducerState, entry: SessionEntry, rawMsg: 
 			continue
 		}
 		const b = block as Record<string, unknown>
+		// 相邻的 thinking / text 片段合并为同一 part，toolCall 建索引供后续 toolResult 回填结果
 		if (b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.length > 0) {
 			appendMergedTextPart(parts, 'thinking', b.thinking)
 			continue
@@ -267,6 +270,7 @@ function reduceHistoryEntries(path: SessionEntry[], isLiveRunning: boolean): His
 function paginateMessages(messages: HistoryMessage[], opts?: ParseHistoryOptions): SessionMessagesResponse {
 	const limit = clampLimit(opts?.limit)
 	let endIdx = messages.length
+	// 游标在当前分支中不存在时直接返回空页，避免退回末尾导致前端重复或错位翻页
 	if (opts?.before) {
 		const idx = messages.findIndex((m) => m.id === opts.before)
 		if (idx === -1) {

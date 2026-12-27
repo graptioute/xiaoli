@@ -88,6 +88,7 @@ function resolveCompat(
 	effectiveApi: string,
 	reasoning: boolean,
 ): ProviderChatModelConfig['compat'] {
+	// 优先级：显式 spec.compat > 已注册模型现有 compat > DeepSeek OpenAI 兼容默认配置
 	if (spec.compat !== undefined) {
 		return spec.compat
 	}
@@ -166,6 +167,7 @@ export async function resolveAndRegisterModel(
 	const existing = modelRuntime.getModel(providerId, modelId)
 	const { modelDef, effectiveApi, effectiveBaseUrl } = buildModelDefinition(providerId, modelId, spec, existing)
 
+	// registerProvider 会整组替换该 provider 的 models 列表，必须先累积到 modelsByProvider 再全量提交
 	let providerModels = state.modelsByProvider.get(providerId)
 	if (!providerModels) {
 		providerModels = new Map()

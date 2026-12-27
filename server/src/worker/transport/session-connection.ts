@@ -75,6 +75,7 @@ class SessionConnection {
 			return
 		}
 
+		// epoch 变化说明 Worker 子进程已重建：重置游标/退避计数，并强制断开旧 socket 与挂起命令
 		this.epoch = epoch
 		this.lastSeq = 0
 		this.attempt = 0
@@ -94,11 +95,13 @@ class SessionConnection {
 		if (this.state.kind === 'open' && this.state.ws.readyState === WebSocket.OPEN) {
 			return Promise.resolve()
 		}
+		// 处于退避等待时取消定时器，改为立即重连
 		if (this.state.kind === 'reconnecting') {
 			clearTimeout(this.state.timer)
 			this.state = { kind: 'idle' }
 		}
 
+		// 若已有进行中的握手则复用同一 Promise，避免并发重复建连
 		const connecting =
 			this.state.kind === 'connecting' ? this.state.promise : this.openSocket()
 
@@ -230,6 +233,7 @@ class SessionConnection {
 			rejectConnect = finishReject
 
 			ws.on('open', () => {
+				// 忽略已淘汰/已关闭 socket 的迟到事件
 				if (!this.isActiveSocket(ws)) {
 					return
 				}
@@ -246,10 +250,12 @@ class SessionConnection {
 					return
 				}
 				if (res.statusCode === 404) {
+					// 404 表示会话进程已不存在，直接进入终态且不再自动重连
 					const err = Errors.notFound('Worker session not running')
 					this.closePermanently(err, 'terminate')
 					this.onClosedPermanently(this.sessionId, this)
 				} else {
+					// 其他 HTTP 异常回落到 idle，允许后续调用再次发起建连
 					const err = new AppError(
 						502,
 						'internal_error',
@@ -289,10 +295,12 @@ class SessionConnection {
 				finishReject(new AppError(502, 'internal_error', `Worker session stream closed (${code})`))
 
 				if (code === 1000) {
+					// 关闭码 1000 为正常结束（如服务端主动下线会话），永久关闭不重连
 					this.state = { kind: 'closed' }
 					this.onClosedPermanently(this.sessionId, this)
 					return
 				}
+				// 非正常断开后先退回 idle 再安排抖动指数退避重连
 				this.state = { kind: 'idle' }
 				this.scheduleReconnect()
 			})
@@ -313,6 +321,7 @@ class SessionConnection {
 				this.epoch = frame.epoch
 				this.lastSeq = 0
 			}
+			// 按 (epoch, seq) 幂等去重，防止重连补发与实时推送交界处重复消费
 			if (frame.seq <= this.lastSeq) {
 				return
 			}
@@ -335,6 +344,7 @@ class SessionConnection {
 		}
 
 		if (frame.type === 'worker_exited') {
+			// 先进入 closed 终态再通知上游，确保随后的 socket close 不会触发重连
 			this.closePermanently(
 				new AppError(502, 'internal_error', 'Worker session exited'),
 				'close',
@@ -349,6 +359,7 @@ class SessionConnection {
 	 * 仅在 `idle` 态生效，确保任意时刻最多存在一个重连定时器。
 	 */
 	private scheduleReconnect(): void {
+		// 仅允许在 idle 态调度，保证任意时刻最多存在一个重连定时器
 		if (this.state.kind !== 'idle') {
 			return
 		}
@@ -356,6 +367,7 @@ class SessionConnection {
 		this.attempt += 1
 		const delayMs = 100 + Math.floor(Math.random() * capMs)
 		const timer = setTimeout(() => {
+			// 回调时复核状态，避免已被 ensureConnected 或 close 抢先切换后重复建连
 			if (this.state.kind !== 'reconnecting') {
 				return
 			}

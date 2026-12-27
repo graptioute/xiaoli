@@ -99,6 +99,7 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 
 	/** 启动或复用会话进程；并发调用同 sessionId 时等待同一启动 Promise 并返回 reused: true */
 	async ensure(request: StartRequest): Promise<EnsureResult> {
+		// 1. 已有就绪且存活的进程，直接复用
 		const existing = this.sessions.get(request.sessionId)
 		if (existing && existing.alive && existing.isReady) {
 			return {
@@ -110,12 +111,14 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 			}
 		}
 
+		// 2. singleflight：同 sessionId 正在启动中时共享同一个启动 Promise，避免重复拉起子进程
 		const inflight = this.pendingStarts.get(request.sessionId)
 		if (inflight) {
 			const started = await inflight
 			return { ...started, reused: true }
 		}
 
+		// 3. 容量检查包含已就绪与启动中（已占位）的会话，防止并发突破 maxSessions
 		if (this.sessions.size >= this.maxSessions) {
 			throw new Error(`worker session limit reached: ${this.maxSessions}`)
 		}
@@ -125,6 +128,7 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 		try {
 			return await startPromise
 		} finally {
+			// 按 Promise 引用比对后删除，避免误删后续重试写入的新条目
 			if (this.pendingStarts.get(request.sessionId) === startPromise) {
 				this.pendingStarts.delete(request.sessionId)
 			}
@@ -180,12 +184,14 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 
 	/** 按空闲时间回收会话，并清理过期的退出留痕；由后台定时器调用 */
 	reap(nowMs = Date.now()): string[] {
+		// 先清理过期的退出留痕，避免长期运行后 exited Map 持续增长
 		for (const [sessionId, entry] of this.exited) {
 			if (nowMs - entry.exitedAt > this.exitedTtlMs) {
 				this.exited.delete(sessionId)
 			}
 		}
 
+		// 异步触发空闲或超寿会话的优雅关闭，不阻塞本轮扫描
 		const reaped: string[] = []
 		for (const [sessionId, session] of this.sessions) {
 			if (session.isIdleExpired(nowMs, this.idleTimeoutMs, this.maxLifetimeMs)) {
@@ -209,6 +215,7 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 			request.sessionFile,
 		)
 
+		// 重新拉起前清除旧的退出留痕，避免重连误读上一次生命周期的墓碑
 		this.exited.delete(request.sessionId)
 
 		const spec: LaunchSpec = {
@@ -231,9 +238,11 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 		session.on('result', (result) => this.emit('result', result))
 		session.on('log', (log) => this.emit('log', log))
 		session.on('exit', (info) => {
+			// 仅当 Map 中仍是当前句柄时才移除，防止旧进程的迟到 exit 误删新进程
 			if (this.sessions.get(spec.sessionId) === session) {
 				this.sessions.delete(spec.sessionId)
 			}
+			// 未完成 ready 即退出的启动失败不写入 exited 留痕、不广播 exit，避免产生假墓碑
 			if (!becameReady) {
 				return
 			}
@@ -263,6 +272,7 @@ export class SessionManager extends EventEmitter<SessionManagerEventMap> {
 				piSessionId: session.piSessionId,
 			}
 		} catch (error) {
+			// 启动或 waitReady 失败时回滚占位并尝试关闭子进程，防止僵尸进程长期占用槽位
 			if (this.sessions.get(spec.sessionId) === session) {
 				this.sessions.delete(spec.sessionId)
 			}

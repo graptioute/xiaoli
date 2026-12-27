@@ -103,6 +103,7 @@ class SseChannelMap {
 		chunk: string,
 		set: Set<ServerResponse>,
 	): void {
+		// 单个断开/写入失败的连接立即摘除，不影响同频道其他订阅者继续接收
 		if (res.writableEnded || res.destroyed) {
 			this.remove(key, res, set)
 			return

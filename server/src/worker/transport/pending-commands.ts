@@ -27,6 +27,7 @@ export class PendingCommandTracker {
 			}, timeoutMs)
 			timer.unref()
 
+			// 先登记挂起条目再写入 socket，保证同步发送报错或极快返回的 ack 都能命中
 			this.pendingAcks.set(frame.req_id, { resolve, reject, timer })
 
 			this.writeFrame(ws, frame, (err) => {
@@ -63,6 +64,7 @@ export class PendingCommandTracker {
 				reject(err)
 			}
 
+			// 单个总超时同时覆盖 ack 与 result 阶段；ack 成功无动作，ack 失败则立即拒绝并清理两张表
 			const timer = setTimeout(() => {
 				finishReject(new AppError(504, 'internal_error', `Worker command result timed out: ${frame.type}`))
 			}, timeoutMs)
@@ -110,6 +112,7 @@ export class PendingCommandTracker {
 
 	/** 清空并拒绝所有挂起命令（先清空 Map 再回调 reject，防止重入修改）。 */
 	rejectAll(err: Error): void {
+		// 先快照并清空两张 Map 再回调 reject，防止回调重入修改正在遍历的集合
 		const ackEntries = [...this.pendingAcks.values()]
 		this.pendingAcks.clear()
 		const resultEntries = [...this.pendingResults.values()]

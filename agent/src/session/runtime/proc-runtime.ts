@@ -69,6 +69,7 @@ async function createPiProcSession(
 		effectiveThinkingLevel = resolveEffectiveThinkingLevel(modelSpec, selectedModel.reasoning)
 	}
 
+	// 传入固定 session_file 时用 open 复用原文件（保证重启后 piSessionId 不变），否则新建
 	const sessionManager =
 		config.session_file && config.session_file.trim().length > 0
 			? SessionManager.open(config.session_file, config.session_dir, config.cwd)
@@ -91,6 +92,7 @@ async function createPiProcSession(
 		prompt: (text, opts) => session.prompt(text, opts),
 		abort: () => session.abort(),
 		switchModel: async (spec) => {
+			// 先注册并切换模型，再根据目标模型的 reasoning 能力对齐思考级别
 			const nextModel = await resolveAndRegisterModel(modelRuntime, modelRegistryState, spec)
 			await session.setModel(nextModel)
 			const nextThinking = resolveEffectiveThinkingLevel(spec, nextModel.reasoning)
@@ -164,6 +166,7 @@ export class SessionProcRuntime {
 	}
 
 	private async handleInit(config: InitConfig): Promise<void> {
+		// 拒绝重复 init，避免覆盖当前会话句柄或泄漏旧的 subscribe 监听
 		if (this.session) {
 			this.send({ type: 'result', req_id: 'init', ok: false, error: 'session already initialized' })
 			return
@@ -177,6 +180,7 @@ export class SessionProcRuntime {
 					this.send({ type: 'event', kind: mapped.kind, seq: this.seq++, payload: mapped.payload })
 				}
 			})
+			// init 成功仅回 ready 帧，不再发送冗余的 result(req_id: 'init', ok: true)
 			this.send({
 				type: 'ready',
 				pid: this.pid,
@@ -185,6 +189,7 @@ export class SessionProcRuntime {
 				pi_session_id: created.piSessionId,
 			})
 		} catch (error) {
+			// init 失败时先回传错误原因再 exit(1)，供父进程 waitReady 透传给控制面
 			this.send({ type: 'result', req_id: 'init', ok: false, error: (error as Error).message })
 			this.exit(1)
 		}
@@ -196,6 +201,7 @@ export class SessionProcRuntime {
 			return
 		}
 		const behavior = frame.behavior === 'steer' ? 'steer' : frame.behavior === 'follow_up' ? 'followUp' : undefined
+		// 每个 prompt 独立登记到 Set，防止并发 steer / follow_up 时先结束的任务误清空在途状态
 		const task = this.session
 			.prompt(frame.text, { streamingBehavior: behavior })
 			.then(() => {
@@ -216,6 +222,7 @@ export class SessionProcRuntime {
 			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'session not initialized' })
 			return
 		}
+		// 只要仍有在途 prompt 就拒绝切模型，避免单轮对话内前后模型不一致
 		if (this.activePrompts.size > 0) {
 			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'cannot switch model while a turn is running' })
 			return

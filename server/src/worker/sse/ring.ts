@@ -54,6 +54,7 @@ export class SessionEventRing {
 	 * 也推进 `droppedThrough` 与 `lastSeq` 并清空旧帧，防止对已丢失区间误判为可续传。
 	 */
 	applySnapshot(epoch: string, latestSeq: Seq): void {
+		// 即使同 epoch，只要远端已领先本地，就推进 droppedThrough 到 latestSeq 强制前端全量同步
 		if (this._epoch !== epoch || latestSeq > this.lastSeq) {
 			this._epoch = epoch
 			this.frames.length = 0
@@ -72,6 +73,7 @@ export class SessionEventRing {
 		}
 		this.frames.push(frame)
 		this.lastSeq = frame.seq
+		// 以最后一条被淘汰帧的 seq 作为准确缺口边界，供 has() 判定续传可行性
 		while (this.frames.length > this.capacity) {
 			const dropped = this.frames.shift()
 			if (dropped) {
@@ -101,6 +103,7 @@ export class SessionEventRing {
 	 * 仅当 `epoch` 匹配、`lastSeq <= this.lastSeq` 且 `lastSeq + 1` 未被淘汰时返回 `resumed: true` 与待补发帧。
 	 */
 	planResume(lastSeq: Seq | null, queryEpoch?: string): ResumePlan {
+		// epoch 失配、客户端序号超前或下一帧已被淘汰时，一律判定为不可续传（回退 snapshot）
 		const epochMatches =
 			this._epoch !== null && (queryEpoch === undefined || queryEpoch === this._epoch)
 		const resumed =

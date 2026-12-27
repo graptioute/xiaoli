@@ -60,6 +60,7 @@ export class WorkerManager {
 			onSessionsDiscovered: (sessions) => {
 				for (const s of sessions) {
 					this.registerSessionOwner(s.session_id, s.user_id)
+					// 跳过已处于 failed 态的历史会话，避免对死亡进程反复触发重连
 					if (s.state !== 'failed') {
 						this.connections.attachIfNeeded(s.session_id, s.epoch)
 					}
@@ -146,6 +147,7 @@ export class WorkerManager {
 				runtime.appliedModel = { epoch: runtime.ring.epoch, key: modelCacheKey }
 			}
 		} catch (err) {
+			// 会话当前未运行（404）属于正常情况，新模型配置会在下次 sendMessage 拉起进程时生效
 			if (err instanceof AppError && err.statusCode === 404) {
 				return
 			}
@@ -181,8 +183,10 @@ export class WorkerManager {
 			...(input.modelConfig ? { model_config: input.modelConfig } : {}),
 		})
 
+		// 先确保子进程就绪并拿到权威 epoch，再同步 Ring 并用该 epoch 建立/复用上游 WS
 		this.getRing(input.sessionId).syncEpoch(ensured.epoch)
 		await this.connections.ensureConnected(input.sessionId, ensured.epoch)
+		// 必须在下发 prompt 前确认模型切换完成，保证本轮生成使用最新模型
 		await this.syncModelIfNeeded(input.sessionId, ensured, input.modelConfig, input.modelCacheKey)
 
 		const reqId = uuidv7()
@@ -249,6 +253,7 @@ export class WorkerManager {
 		}
 		const runtime = this.getOrCreateRuntime(sessionId)
 		const applied = runtime.appliedModel
+		// 新建进程已在 ensureSession 中携带最新 model_config，仅在复用旧进程且缓存键变化时补发 set_model
 		if (
 			ensured.reused &&
 			(!applied || applied.epoch !== ensured.epoch || applied.key !== modelCacheKey)

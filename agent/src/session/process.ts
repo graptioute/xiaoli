@@ -124,6 +124,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		}
 		this.phase = 'starting'
 
+		// 经 sudo + root 所有的 run-worker 降权到目标用户的 xiaoli-u-* 系统账号
 		const child = spawn(
 			'/usr/bin/sudo',
 			['-n', '-u', this.spec.osUser, '/opt/xiaoli/bin/run-worker', 'session', this.spec.sessionId],
@@ -147,6 +148,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 			this.markExited(child.pid ?? -1, code, signal)
 		})
 
+		// 先启动 stdout 帧消费再下发 init，避免错过子进程过早返回的 ready 或 init 失败帧
 		void this.pump(child)
 		await this.send({
 			type: 'init',
@@ -172,6 +174,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 			return Promise.reject(this.buildExitBeforeReadyError())
 		}
 		return new Promise((resolvePromise, reject) => {
+			// 统一清理定时器与 ready / exit 两个监听，防止任意分支先触发后泄漏
 			const cleanup = () => {
 				clearTimeout(timer)
 				this.off('ready', onReady)
@@ -212,6 +215,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		}
 		this.phase = 'stopping'
 		this.state = 'stopping'
+		// 先发 shutdown 帧让子进程等待在途 prompt 收尾后再退出；超时则退回 SIGTERM
 		try {
 			child.stdin.write(encodeFrame({ type: 'shutdown', req_id: 'shutdown' }))
 		} catch {
@@ -303,6 +307,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 
 		if (frame.type === 'event') {
 			this.applyEventState(frame.kind, frame.payload)
+			// 平台 seq 统一在 Agent 侧按 epoch 单调递增分配，并先写入本地 EventRing 供重连补发
 			const upstream: SessionEventFrame = {
 				type: 'event',
 				session_id: this.spec.sessionId,
@@ -317,10 +322,12 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		}
 
 		if (frame.type === 'result') {
+			// init 失败只暂存错误原因供 waitReady 透传，不向控制面广播无订阅者的 result 帧
 			if (frame.req_id === 'init' && !frame.ok) {
 				this.initError = frame.error ?? 'session init failed'
 				return
 			}
+			// 普通命令 result（如 set_model / abort）不覆写会话运行 state，由事件流驱动
 			this.emit('result', {
 				sessionId: this.spec.sessionId,
 				epoch: this.epoch,

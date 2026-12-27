@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { hashPassword, validatePasswordPolicy } from '../auth/password.ts'
 import { loadConfig } from '../config.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { initIdGenerator, newId } from '../lib/id.ts'
 import { createDb, withTransaction } from '../store/db.ts'
 import { createUser, findUserByUsername } from '../store/repositories/users.repo.ts'
 
@@ -16,6 +16,7 @@ const displayName = displayNameArg?.trim() || username
 validatePasswordPolicy(passwordArg)
 
 const config = loadConfig()
+initIdGenerator(config.nodeId)
 const db = createDb(config.databaseUrl, 2)
 
 try {
@@ -25,7 +26,7 @@ try {
 		process.exit(1)
 	}
 
-	const id = uuidv7()
+	const id = newId()
 	const passwordHash = await hashPassword(passwordArg)
 	const osUser = `xiaoli-u-${randomBytes(4).toString('hex')}`
 

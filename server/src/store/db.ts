@@ -33,6 +33,9 @@ export function createDb(databaseUrl: string, connectionLimit = 10) {
 		queueLimit: 0,
 		timezone: 'Z',
 		charset: 'utf8mb4',
+		// Snowflake ID 存为 BIGINT UNSIGNED，超出 JS Number 安全范围，统一以十进制字符串读出
+		supportBigNumbers: true,
+		bigNumberStrings: true,
 		...(ssl ? { ssl } : {}),
 		...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {})
 	})

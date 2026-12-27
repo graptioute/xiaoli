@@ -1,5 +1,5 @@
 import { Errors } from '../lib/errors.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { newId } from '../lib/id.ts'
 import type { AppDb } from '../store/db.ts'
 import { createWorkspace, findWorkspaceById, listWorkspacesByUser } from '../store/repositories/workspaces.repo.ts'
 import type { WorkspaceRow } from '../store/schema.ts'
@@ -70,7 +70,7 @@ export class WorkspaceService {
 		actorUserId: string,
 		input: { name: string, description?: string }
 	): Promise<WorkspaceView> {
-		const id = uuidv7()
+		const id = newId()
 		const now = new Date()
 		const slug = makeSlug(input.name, id)
 		const row: WorkspaceRow = {

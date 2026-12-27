@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { loadConfig } from '../config.ts'
+import { initIdGenerator } from '../lib/id.ts'
 import { ModelService, type ThinkingLevel } from '../domain/models.service.ts'
 import type { ModelCompatConfig, ModelCostConfig } from '../protocol/protocol.ts'
 import { createDb } from '../store/db.ts'
@@ -121,6 +122,7 @@ async function main(): Promise<void> {
 	}
 
 	const config = loadConfig()
+	initIdGenerator(config.nodeId)
 	const db = createDb(config.databaseUrl, 2)
 	const modelsService = new ModelService(db, config.masterKey)
 

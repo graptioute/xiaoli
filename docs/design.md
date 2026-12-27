@@ -137,7 +137,7 @@ POST /api/sessions/:id/messages
 - 管理员建号，不开放自助注册。
 - 角色只有两种：`admin`、`member`。
 - 每个用户都有：
-    - 应用层 `user_id`（UUIDv7，时间有序）。
+    - 应用层 `user_id`（Snowflake，时间有序）。
     - 系统账号 `os_user`，形如 `xiaoli-u-7f3a1c2e`。
     - 专属根目录 `/srv/xiaoli/users/<user_id>/`。
 - 用户首次登录必须改密码。
@@ -346,7 +346,7 @@ idle → starting → running → idle
 
 ### 6.4 MySQL 约定
 
-- 主键统一 `CHAR(36)`（应用生成 UUIDv7）；token hash 用 `BINARY(32)`；密钥密文用 `VARBINARY`；金额用 `DECIMAL(12,6)`，不要用浮点。
+- 主键统一 `BIGINT UNSIGNED`（应用生成 Snowflake ID，对外以十进制字符串传输，节点号由 `XIAOLI_NODE_ID` 配置）；token hash 用 `BINARY(32)`；密钥密文用 `VARBINARY`；金额用 `DECIMAL(12,6)`，不要用浮点。
 - 时间统一 `DATETIME(3)`，连接 `time_zone='+00:00'`，应用层只处理 UTC。
 - 外键默认 `RESTRICT`；用户/workspace 用软删除，不级联删除审计和用量。
 - `mcp_servers` 和 `skills` 的 scope 唯一性：MySQL 唯一索引允许多个 NULL，因此增加生成列

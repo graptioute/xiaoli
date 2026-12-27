@@ -1,5 +1,5 @@
 import { Errors } from '../lib/errors.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { newId } from '../lib/id.ts'
 import type { SessionMessageView } from '../protocol/protocol.ts'
 import type { AppDb } from '../store/db.ts'
 import {
@@ -100,7 +100,7 @@ export class SessionService {
 	) {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const resolvedModel = await this.models.resolveForSessionCreate(input?.modelId, input?.thinking)
-		const id = uuidv7()
+		const id = newId()
 		const now = new Date()
 
 		const row: SessionRow = {
@@ -260,7 +260,7 @@ export class SessionService {
 
 		if (input.clientMessageId) {
 			const inserted = await tryInsertMessageReceipt(this.db, {
-				id: uuidv7(),
+				id: newId(),
 				sessionId: session.id,
 				clientMessageId: input.clientMessageId,
 				createAt: new Date()

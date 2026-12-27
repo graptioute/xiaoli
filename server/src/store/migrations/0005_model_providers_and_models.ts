@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 export async function up(db: Kysely<unknown>): Promise<void> {
 	await sql`
     CREATE TABLE model_providers (
-      id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
       code VARCHAR(64) NOT NULL,
       name VARCHAR(128) NOT NULL,
       api VARCHAR(64) NOT NULL DEFAULT 'openai-completions',
@@ -22,8 +22,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE models (
-      id CHAR(36) NOT NULL,
-      provider_id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
+      provider_id BIGINT UNSIGNED NOT NULL,
       model_id VARCHAR(128) NOT NULL,
       display_name VARCHAR(128) NOT NULL,
       description VARCHAR(512) NULL,
@@ -50,7 +50,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     ALTER TABLE sessions
-      ADD COLUMN model_id CHAR(36) NULL AFTER status,
+      ADD COLUMN model_id BIGINT UNSIGNED NULL AFTER status,
       ADD KEY idx_sessions_model_id (model_id),
       ADD CONSTRAINT fk_sessions_model
         FOREIGN KEY (model_id) REFERENCES models (id) ON DELETE SET NULL

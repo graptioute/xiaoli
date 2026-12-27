@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 export async function up(db: Kysely<unknown>): Promise<void> {
 	await sql`
     CREATE TABLE users (
-      id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
       username VARCHAR(64) NOT NULL,
       display_name VARCHAR(128) NOT NULL,
       role VARCHAR(16) NOT NULL,
@@ -26,7 +26,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE user_identities (
-      user_id CHAR(36) NOT NULL,
+      user_id BIGINT UNSIGNED NOT NULL,
       issuer VARCHAR(128) NOT NULL,
       subject VARCHAR(255) NOT NULL,
       created_at DATETIME(3) NOT NULL,
@@ -39,11 +39,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE refresh_tokens (
-      id CHAR(36) NOT NULL,
-      user_id CHAR(36) NOT NULL,
-      family_id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
+      user_id BIGINT UNSIGNED NOT NULL,
+      family_id BIGINT UNSIGNED NOT NULL,
       token_hash BINARY(32) NOT NULL,
-      replaced_by_id CHAR(36) NULL,
+      replaced_by_id BIGINT UNSIGNED NULL,
       expires_at DATETIME(3) NOT NULL,
       revoked_at DATETIME(3) NULL,
       ip VARCHAR(64) NULL,

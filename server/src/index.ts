@@ -1,9 +1,13 @@
 import { loadConfig } from './config.ts'
 import { createServer } from './http/server.ts'
+import { initIdGenerator } from './lib/id.ts'
 import { createDb, pingDb } from './store/db.ts'
 import { createRedis, pingRedis } from './store/redis.ts'
 
 const config = loadConfig()
+
+initIdGenerator(config.nodeId)
+
 const db = createDb(config.databaseUrl, config.dbPoolLimit)
 const redis = createRedis(config.redisUrl)
 

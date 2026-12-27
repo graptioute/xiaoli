@@ -1,4 +1,5 @@
 import { deriveMasterKey } from './lib/crypto.ts'
+import { MAX_NODE_ID } from './lib/snowflake.ts'
 
 export type ServerConfig = {
 	env: 'development' | 'production' | 'test',
@@ -11,6 +12,9 @@ export type ServerConfig = {
 	databaseMigrateUrl: string,
 
 	dbPoolLimit: number,
+
+	/** Snowflake 节点号（0–1023），多实例部署时每个实例必须唯一 */
+	nodeId: number,
 
 	agentUrl: string,
 
@@ -45,6 +49,19 @@ function parseNumber(raw: string | undefined, fallback: number, name: string) {
 	return value
 }
 
+function parseNodeId(raw: string | undefined): number {
+	if (raw === undefined || raw === '') {
+		return 0
+	}
+
+	const value = Number(raw)
+	if (!Number.isInteger(value) || value < 0 || value > MAX_NODE_ID) {
+		throw new Error(`invalid XIAOLI_NODE_ID: ${raw} (expected integer 0-${MAX_NODE_ID})`)
+	}
+
+	return value
+}
+
 
 export function loadConfig(): ServerConfig {
 	const rawEnv = process.env.NODE_ENV ?? 'development'
@@ -74,6 +91,7 @@ export function loadConfig(): ServerConfig {
 		agentJoinToken: process.env.XIAOLI_JOIN_TOKEN ?? null,
 		databaseMigrateUrl: process.env.DATABASE_MIGRATE_URL ?? 'mysql://xiaoli_migrate:devpassword@127.0.0.1:3306/xiaoli?allowPublicKeyRetrieval=true',
 		dbPoolLimit: parseNumber(process.env.XIAOLI_DB_POOL_LIMIT, 10, 'XIAOLI_DB_POOL_LIMIT'),
+		nodeId: parseNodeId(process.env.XIAOLI_NODE_ID),
 		redisUrl: process.env.REDIS_URL ?? process.env.XIAOLI_REDIS_URL ?? 'redis://127.0.0.1:6379',
 		masterKey: deriveMasterKey(rawMasterKey),
 		auth: {

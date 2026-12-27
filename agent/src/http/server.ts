@@ -1,14 +1,14 @@
 // Worker Agent 的 Fastify 服务：REST 管理接口 + 每会话全双工 WS
-// 路由按用途分在 routes/ 下：system（健康检查/节点状态/root 操作/只读文件）、sessions（会话启停）、events（WS /sessions/:id）
-import Fastify, {type FastifyInstance} from 'fastify'
 import websocket from '@fastify/websocket'
-import type {AgentConfig} from '../config.ts'
-import {SessionManager} from '../session/manager.ts'
-import {PathError} from '../paths.ts'
-import type {RouteContext} from '../routes/types.ts'
-import {registerEventRoutes} from '../routes/events.routes.ts'
-import {registerSessionRoutes} from '../routes/sessions.routes.ts'
-import {registerSystemRoutes} from '../routes/system.routes.ts'
+// 路由按用途分在 routes/ 下：system（健康检查/节点状态/root 操作/只读文件）、sessions（会话启停）、events（WS /sessions/:id）
+import Fastify, { type FastifyInstance } from 'fastify'
+import type { AgentConfig } from '../config.ts'
+import { PathError } from '../paths.ts'
+import { registerEventRoutes } from '../routes/events.routes.ts'
+import { registerSessionRoutes } from '../routes/sessions.routes.ts'
+import { registerSystemRoutes } from '../routes/system.routes.ts'
+import type { RouteContext } from '../routes/types.ts'
+import { SessionManager } from '../session/manager.ts'
 
 /** 空闲回收扫描间隔 */
 const REAP_MS = 60_000

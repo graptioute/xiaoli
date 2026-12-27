@@ -1,18 +1,14 @@
-import type {FastifyBaseLogger} from 'fastify'
-import {AppError} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
-import type {
-	AgentSessionMessagesResponse,
-	EnsureSessionResponse,
-	RuntimeModelConfig,
-} from '../protocol/protocol.ts'
-import type {AppDb} from '../store/db.ts'
-import {AgentClient} from './transport/client.ts'
-import {type SessionRuntime, UpstreamFrameHandler} from './frame-handler.ts'
-import {AgentHealthMonitor} from './transport/health-monitor.ts'
-import {SessionEventRing} from './sse/ring.ts'
-import {SessionConnectionPool} from './transport/session-connection.ts'
-import {SseHub} from './sse/sse-hub.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import { AppError } from '../lib/errors.ts'
+import { uuidv7 } from '../lib/id.ts'
+import type { AgentSessionMessagesResponse, EnsureSessionResponse, RuntimeModelConfig } from '../protocol/protocol.ts'
+import type { AppDb } from '../store/db.ts'
+import { type SessionRuntime, UpstreamFrameHandler } from './frame-handler.ts'
+import { SessionEventRing } from './sse/ring.ts'
+import { SseHub } from './sse/sse-hub.ts'
+import { AgentClient } from './transport/client.ts'
+import { AgentHealthMonitor } from './transport/health-monitor.ts'
+import { SessionConnectionPool } from './transport/session-connection.ts'
 
 /**
  * 控制面与 Worker Agent 交互的统一门面。
@@ -42,7 +38,7 @@ export class WorkerManager {
 			db: params.db,
 			sse: this.sse,
 			log: params.log,
-			getRuntime: (sessionId: string) => this.getOrCreateRuntime(sessionId),
+			getRuntime: (sessionId: string) => this.getOrCreateRuntime(sessionId)
 		})
 		this.connections = new SessionConnectionPool(
 			params.agentUrl,
@@ -50,7 +46,7 @@ export class WorkerManager {
 			params.log,
 			(frame) => {
 				this.frameHandler.handleFrame(frame)
-			},
+			}
 		)
 		this.healthMonitor = new AgentHealthMonitor({
 			client: this.client,
@@ -68,7 +64,7 @@ export class WorkerManager {
 			},
 			onAgentOffline: () => {
 				this.frameHandler.handleAgentOffline(this.connections.activeSessionIds())
-			},
+			}
 		})
 	}
 
@@ -99,13 +95,13 @@ export class WorkerManager {
 		userId: string,
 		sessionId: string,
 		status: string,
-		extra?: { lastError?: string | null },
+		extra?: { lastError?: string | null }
 	): void {
 		this.registerSessionOwner(sessionId, userId)
 		this.sse.publishUserSessionStatus(userId, sessionId, {
 			status,
 			kind: 'status',
-			...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {}),
+			...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {})
 		})
 	}
 
@@ -113,17 +109,17 @@ export class WorkerManager {
 	notifySessionModel(
 		userId: string,
 		sessionId: string,
-		payload: { modelId: string | null; model: string | null; thinking: string | null },
+		payload: { modelId: string | null; model: string | null; thinking: string | null }
 	): void {
 		this.registerSessionOwner(sessionId, userId)
 		this.sse.publishRaw(sessionId, 'model_changed', {
 			sessionId,
-			...payload,
+			...payload
 		})
 		this.sse.publishUser(userId, 'session_model', {
 			sessionId,
 			...payload,
-			updatedAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
 		})
 	}
 
@@ -134,13 +130,13 @@ export class WorkerManager {
 	async syncLiveModel(
 		sessionId: string,
 		modelConfig: RuntimeModelConfig,
-		modelCacheKey: string,
+		modelCacheKey: string
 	): Promise<void> {
 		try {
 			await this.connections.sendCommandAndWaitResult(sessionId, {
 				type: 'set_model',
 				req_id: uuidv7(),
-				model_config: modelConfig,
+				model_config: modelConfig
 			})
 			const runtime = this.getOrCreateRuntime(sessionId)
 			if (runtime.ring.epoch) {
@@ -180,7 +176,7 @@ export class WorkerManager {
 			user_id: input.userId,
 			workspace_id: input.workspaceId,
 			session_file: input.sessionFile ?? null,
-			...(input.modelConfig ? { model_config: input.modelConfig } : {}),
+			...(input.modelConfig ? { model_config: input.modelConfig } : {})
 		})
 
 		// 先确保子进程就绪并拿到权威 epoch，再同步 Ring 并用该 epoch 建立/复用上游 WS
@@ -195,13 +191,13 @@ export class WorkerManager {
 			req_id: reqId,
 			text: input.text,
 			behavior: input.behavior,
-			client_message_id: input.clientMessageId,
+			client_message_id: input.clientMessageId
 		})
 
 		return {
 			reqId,
 			sessionFile: ensured.session_file,
-			piSessionId: ensured.pi_session_id,
+			piSessionId: ensured.pi_session_id
 		}
 	}
 
@@ -221,7 +217,7 @@ export class WorkerManager {
 	async abort(sessionId: string): Promise<void> {
 		await this.connections.sendCommand(sessionId, {
 			type: 'abort',
-			req_id: uuidv7(),
+			req_id: uuidv7()
 		})
 	}
 
@@ -231,7 +227,7 @@ export class WorkerManager {
 			runtime = {
 				ownerUserId: null,
 				ring: new SessionEventRing(),
-				appliedModel: null,
+				appliedModel: null
 			}
 			this.runtimes.set(sessionId, runtime)
 		}
@@ -246,7 +242,7 @@ export class WorkerManager {
 		sessionId: string,
 		ensured: EnsureSessionResponse,
 		modelConfig?: RuntimeModelConfig,
-		modelCacheKey?: string,
+		modelCacheKey?: string
 	): Promise<void> {
 		if (!modelConfig || !modelCacheKey) {
 			return
@@ -261,7 +257,7 @@ export class WorkerManager {
 			await this.connections.sendCommandAndWaitResult(sessionId, {
 				type: 'set_model',
 				req_id: uuidv7(),
-				model_config: modelConfig,
+				model_config: modelConfig
 			})
 		}
 		runtime.appliedModel = { epoch: ensured.epoch, key: modelCacheKey }

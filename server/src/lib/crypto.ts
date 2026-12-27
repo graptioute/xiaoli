@@ -1,4 +1,4 @@
-import {createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual} from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const SECRET_VERSION = 1
 const GCM_IV_BYTES = 12

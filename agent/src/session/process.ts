@@ -1,11 +1,11 @@
 // 单个会话子进程的生命周期：启动、转发指令、收集事件与优雅退出
 // 对应 docs/design.md §8.2 与 §8.3.2
-import {type ChildProcessWithoutNullStreams, spawn} from 'node:child_process'
-import {randomUUID} from 'node:crypto'
-import {EventEmitter} from 'node:events'
-import {type DownFrame, encodeFrame, readFrames, type UpFrame} from '../protocol/frames.ts'
-import type {Seq, SessionEventFrame, SessionState, SessionSummary} from '../protocol/protocol.ts'
-import {EventRing} from '../protocol/ring.ts'
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { type DownFrame, encodeFrame, readFrames, type UpFrame } from '../protocol/frames.ts'
+import type { Seq, SessionEventFrame, SessionState, SessionSummary } from '../protocol/protocol.ts'
+import { EventRing } from '../protocol/ring.ts'
 
 /** 启动一个会话进程所需的全部参数，由 SessionManager 推导路径后组装 */
 export type LaunchSpec = {

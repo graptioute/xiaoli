@@ -1,4 +1,4 @@
-import {AppError, Errors} from '../../lib/errors.ts'
+import { AppError, Errors } from '../../lib/errors.ts'
 import type {
 	AgentSessionMessagesResponse,
 	AgentStatusResponse,
@@ -42,7 +42,7 @@ export class AgentClient {
 	}): Promise<AgentSessionMessagesResponse> {
 		const qs = new URLSearchParams({
 			user_id: params.userId,
-			workspace_id: params.workspaceId,
+			workspace_id: params.workspaceId
 		})
 		if (params.sessionFile) {
 			qs.set('session_file', params.sessionFile)

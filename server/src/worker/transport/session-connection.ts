@@ -1,8 +1,8 @@
-import type {FastifyBaseLogger} from 'fastify'
-import {WebSocket} from 'ws'
-import {AppError, Errors} from '../../lib/errors.ts'
-import type {SessionClientFrame, SessionServerFrame} from '../../protocol/protocol.ts'
-import {PendingCommandTracker} from './pending-commands.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import { WebSocket } from 'ws'
+import { AppError, Errors } from '../../lib/errors.ts'
+import type { SessionClientFrame, SessionServerFrame } from '../../protocol/protocol.ts'
+import { PendingCommandTracker } from './pending-commands.ts'
 
 /**
  * 单条上游 WS 连接的显式五态状态机：
@@ -82,7 +82,7 @@ class SessionConnection {
 
 		this.resetActiveResources(
 			new AppError(502, 'internal_error', 'Worker session epoch changed'),
-			'terminate',
+			'terminate'
 		)
 		this.state = { kind: 'idle' }
 	}
@@ -119,7 +119,7 @@ class SessionConnection {
 				(err: unknown) => {
 					clearTimeout(timer)
 					reject(err)
-				},
+				}
 			)
 		})
 	}
@@ -137,7 +137,7 @@ class SessionConnection {
 	close(): void {
 		this.closePermanently(
 			new AppError(502, 'internal_error', 'Worker session stream closed'),
-			'close',
+			'close'
 		)
 	}
 
@@ -259,7 +259,7 @@ class SessionConnection {
 					const err = new AppError(
 						502,
 						'internal_error',
-						`Worker agent WS error (${res.statusCode ?? 'unknown'})`,
+						`Worker agent WS error (${res.statusCode ?? 'unknown'})`
 					)
 					this.detachSocket(ws, 'terminate')
 					this.state = { kind: 'idle' }
@@ -347,7 +347,7 @@ class SessionConnection {
 			// 先进入 closed 终态再通知上游，确保随后的 socket close 不会触发重连
 			this.closePermanently(
 				new AppError(502, 'internal_error', 'Worker session exited'),
-				'close',
+				'close'
 			)
 			this.onFrame(frame)
 			this.onClosedPermanently(this.sessionId, this)
@@ -391,7 +391,7 @@ export class SessionConnectionPool {
 		agentHttpUrl: string,
 		joinToken: string | null,
 		log: FastifyBaseLogger,
-		onFrame: (frame: SessionServerFrame) => void,
+		onFrame: (frame: SessionServerFrame) => void
 	) {
 		this.agentHttpUrl = agentHttpUrl
 		this.joinToken = joinToken
@@ -422,7 +422,7 @@ export class SessionConnectionPool {
 	sendCommandAndWaitResult(
 		sessionId: string,
 		frame: SessionClientFrame,
-		timeoutMs?: number,
+		timeoutMs?: number
 	): Promise<void> {
 		return this.getOrCreate(sessionId).sendCommandAndWaitResult(frame, timeoutMs)
 	}
@@ -458,7 +458,7 @@ export class SessionConnectionPool {
 					this.connections.delete(id)
 				}
 			},
-			epoch,
+			epoch
 		})
 		this.connections.set(sessionId, conn)
 		return conn

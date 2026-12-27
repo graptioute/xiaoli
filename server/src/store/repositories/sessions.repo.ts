@@ -1,13 +1,13 @@
-import {sql} from 'kysely'
-import type {DbExecutor} from '../db.ts'
-import type {NewSession, SessionRow, SessionStatus} from '../schema.ts'
+import { sql } from 'kysely'
+import type { DbExecutor } from '../db.ts'
+import type { NewSession, SessionRow, SessionStatus } from '../schema.ts'
 
 export type SessionArchiveFilter = 'exclude' | 'include' | 'only'
 
 export async function listSessionByWorkspace(
 	db: DbExecutor,
 	workspaceId: string,
-	options?: { archived?: SessionArchiveFilter },
+	options?: { archived?: SessionArchiveFilter }
 ): Promise<SessionRow[]> {
 	const archivedFilter = options?.archived ?? 'exclude'
 	let query = db.selectFrom('sessions')
@@ -61,14 +61,14 @@ export async function updateSessionTitle(db: DbExecutor, id: string, title: stri
 export async function updateSessionModel(
 	db: DbExecutor,
 	id: string,
-	patch: { modelId: string | null, model: string | null, thinking: string | null },
+	patch: { modelId: string | null, model: string | null, thinking: string | null }
 ): Promise<void> {
 	await db.updateTable('sessions')
 		.set({
 			model_id: patch.modelId,
 			model: patch.model,
 			thinking: patch.thinking,
-			updated_at: new Date(),
+			updated_at: new Date()
 		})
 		.where('id', '=', id)
 		.execute()
@@ -85,7 +85,7 @@ export async function updateSessionArchive(db: DbExecutor, id: string, archivedA
 	await db.updateTable('sessions')
 		.set({
 			archived_at: archivedAt,
-			...(archivedAt !== null ? { pinned_at: null } : {}),
+			...(archivedAt !== null ? { pinned_at: null } : {})
 		})
 		.where('id', '=', id)
 		.execute()
@@ -100,7 +100,7 @@ export async function updateSessionBinding(
 		.set({
 			session_file: binding.sessionFile,
 			...(binding.piSessionId ? { pi_session_id: binding.piSessionId } : {}),
-			updated_at: new Date(),
+			updated_at: new Date()
 		})
 		.where('id', '=', id)
 		.execute()
@@ -118,7 +118,7 @@ export async function tryInsertMessageReceipt(db: DbExecutor, input: {
 				id: input.id,
 				session_id: input.sessionId,
 				client_message_id: input.clientMessageId,
-				created_at: input.createAt,
+				created_at: input.createAt
 			}).execute()
 		return true
 	} catch (err) {

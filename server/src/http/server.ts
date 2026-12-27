@@ -1,25 +1,25 @@
-import type {AppInstance, RouteContext} from './context.ts'
-import type {ServerConfig} from '../config.ts'
-import type {AppDb} from '../store/db.ts'
-import {AuthService} from '../domain/auth.service.ts'
-import {ModelService} from '../domain/models.service.ts'
-import {SessionService} from '../domain/sessions.service.ts'
-import {WorkspaceService} from '../domain/workspace.service.ts'
-import {RedisLoginGuard} from '../auth/guard/RedisLoginGuard.ts'
-import {RedisAuthTokenStore} from '../store/repositories/auth-token.redis.ts'
 import cookie from '@fastify/cookie'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import {registerErrorHandlers} from './errors.ts'
-import {registerAuthHook} from './hooks/auth.ts'
-import {registerOriginCheck} from './hooks/origin.ts'
-import {registerAuthRoutes} from './routes/auth.routes.ts'
-import {registerHealthRoutes} from './routes/health.routes.ts'
-import {registerModelRoutes} from './routes/models.routes.ts'
-import {registerSessionRoutes} from './routes/sessions.routes.ts'
-import {registerWorkspaceRoutes} from './routes/workspaces.routes.ts'
-import type {AppRedis} from '../store/redis.ts'
-import {WorkerManager} from '../worker/manager.ts'
+import { RedisLoginGuard } from '../auth/guard/RedisLoginGuard.ts'
+import type { ServerConfig } from '../config.ts'
+import { AuthService } from '../domain/auth.service.ts'
+import { ModelService } from '../domain/models.service.ts'
+import { SessionService } from '../domain/sessions.service.ts'
+import { WorkspaceService } from '../domain/workspace.service.ts'
+import type { AppDb } from '../store/db.ts'
+import type { AppRedis } from '../store/redis.ts'
+import { RedisAuthTokenStore } from '../store/repositories/auth-token.redis.ts'
+import { WorkerManager } from '../worker/manager.ts'
+import type { AppInstance, RouteContext } from './context.ts'
+import { registerErrorHandlers } from './errors.ts'
+import { registerAuthHook } from './hooks/auth.ts'
+import { registerOriginCheck } from './hooks/origin.ts'
+import { registerAuthRoutes } from './routes/auth.routes.ts'
+import { registerHealthRoutes } from './routes/health.routes.ts'
+import { registerModelRoutes } from './routes/models.routes.ts'
+import { registerSessionRoutes } from './routes/sessions.routes.ts'
+import { registerWorkspaceRoutes } from './routes/workspaces.routes.ts'
 
 export type ControlPlaneService = {
 	app: AppInstance,
@@ -56,7 +56,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 			agentUrl: config.agentUrl,
 			joinToken: config.agentJoinToken,
 			db: deps.db,
-			log: app.log,
+			log: app.log
 		})
 		if (deps.connectAgent ?? true) {
 			workerManager.start()
@@ -75,7 +75,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		modelsService,
 		workspacesService,
 		sessionsService,
-		workerManager,
+		workerManager
 	}
 
 	registerOriginCheck(app, context)

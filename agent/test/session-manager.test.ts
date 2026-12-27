@@ -1,12 +1,12 @@
 // SessionManager 并发 ensure 去重、启动失败清理、退出留痕与空闲回收测试
 import assert from 'node:assert/strict'
-import {EventEmitter} from 'node:events'
-import {describe, it} from 'node:test'
-import type {DownFrame} from '../src/protocol/frames.ts'
-import type {SessionSummary} from '../src/protocol/protocol.ts'
-import {EventRing} from '../src/protocol/ring.ts'
-import {SessionManager, type StartRequest} from '../src/session/manager.ts'
-import type {LaunchSpec, SessionProcessEventMap, SessionProcessHandle} from '../src/session/process.ts'
+import { EventEmitter } from 'node:events'
+import { describe, it } from 'node:test'
+import type { DownFrame } from '../src/protocol/frames.ts'
+import type { SessionSummary } from '../src/protocol/protocol.ts'
+import { EventRing } from '../src/protocol/ring.ts'
+import { SessionManager, type StartRequest } from '../src/session/manager.ts'
+import type { LaunchSpec, SessionProcessEventMap, SessionProcessHandle } from '../src/session/process.ts'
 
 class FakeProcess extends EventEmitter<SessionProcessEventMap> implements SessionProcessHandle {
 	readonly spec: LaunchSpec

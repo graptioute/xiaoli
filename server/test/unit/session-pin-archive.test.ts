@@ -1,16 +1,16 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import {SessionService} from '../../src/domain/sessions.service.ts'
-import type {ModelService} from '../../src/domain/models.service.ts'
-import type {WorkspaceService} from '../../src/domain/workspace.service.ts'
-import {registerErrorHandlers} from '../../src/http/errors.ts'
-import {registerSessionRoutes} from '../../src/http/routes/sessions.routes.ts'
-import type {RouteContext} from '../../src/http/context.ts'
-import type {AppDb} from '../../src/store/db.ts'
-import type {SessionRow} from '../../src/store/schema.ts'
-import type {WorkerManager} from '../../src/worker/manager.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ModelService } from '../../src/domain/models.service.ts'
+import { SessionService } from '../../src/domain/sessions.service.ts'
+import type { WorkspaceService } from '../../src/domain/workspace.service.ts'
+import type { RouteContext } from '../../src/http/context.ts'
+import { registerErrorHandlers } from '../../src/http/errors.ts'
+import { registerSessionRoutes } from '../../src/http/routes/sessions.routes.ts'
+import type { AppDb } from '../../src/store/db.ts'
 import * as sessionsRepo from '../../src/store/repositories/sessions.repo.ts'
+import type { SessionRow } from '../../src/store/schema.ts'
+import type { WorkerManager } from '../../src/worker/manager.ts'
 
 function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 	const now = new Date('2026-01-01T00:00:00.000Z')
@@ -31,7 +31,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		updated_at: now,
 		pinned_at: null,
 		archived_at: null,
-		...overrides,
+		...overrides
 	}
 }
 
@@ -45,12 +45,12 @@ function makeTestApp(sessionsService: SessionService) {
 			username: 'alice',
 			displayName: 'Alice',
 			role: 'member',
-			mustChangePassword: false,
+			mustChangePassword: false
 		}
 	})
 	const context = {
 		sessionsService,
-		workerManager: {} as WorkerManager,
+		workerManager: {} as WorkerManager
 	} as unknown as RouteContext
 	return { app, context }
 }
@@ -68,7 +68,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		findSpy.mockResolvedValueOnce(makeSessionRow())
@@ -83,10 +83,10 @@ describe('SessionService pin & archive', () => {
 		expect(pinSpy.mock.calls[1]?.[2]).toBeNull()
 
 		findSpy.mockResolvedValueOnce(
-			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') }),
+			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') })
 		)
 		await expect(service.setPinned('user-1', 'sess-1', true)).rejects.toMatchObject({
-			statusCode: 400,
+			statusCode: 400
 		})
 	})
 
@@ -98,11 +98,11 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		findSpy.mockResolvedValueOnce(
-			makeSessionRow({ pinned_at: new Date('2026-01-02T00:00:00.000Z') }),
+			makeSessionRow({ pinned_at: new Date('2026-01-02T00:00:00.000Z') })
 		)
 		const archived = await service.setArchived('user-1', 'sess-1', true)
 		expect(archived.archivedAt).not.toBeNull()
@@ -111,7 +111,7 @@ describe('SessionService pin & archive', () => {
 		expect(archiveSpy.mock.calls[0]?.[2]).toBeInstanceOf(Date)
 
 		findSpy.mockResolvedValueOnce(
-			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') }),
+			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') })
 		)
 		const restored = await service.setArchived('user-1', 'sess-1', false)
 		expect(restored.archivedAt).toBeNull()
@@ -119,14 +119,14 @@ describe('SessionService pin & archive', () => {
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ status: 'running' }))
 		await expect(service.setArchived('user-1', 'sess-1', true)).rejects.toMatchObject({
-			statusCode: 409,
+			statusCode: 409
 		})
 	})
 
 	it('rejects sending messages to an archived session', async () => {
 		const findSpy = vi.spyOn(sessionsRepo, 'findSessionById')
 		findSpy.mockResolvedValueOnce(
-			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') }),
+			makeSessionRow({ archived_at: new Date('2026-01-03T00:00:00.000Z') })
 		)
 
 		const sendMessage = vi.fn()
@@ -134,13 +134,13 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ sendMessage } as unknown as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		await expect(
-			service.sendMessage('user-1', 'sess-1', { text: 'hello' }),
+			service.sendMessage('user-1', 'sess-1', { text: 'hello' })
 		).rejects.toMatchObject({
-			statusCode: 409,
+			statusCode: 409
 		})
 		expect(sendMessage).not.toHaveBeenCalled()
 	})
@@ -158,13 +158,13 @@ describe('SessionService pin & archive', () => {
 			createdAt: '2026-01-01T00:00:00.000Z',
 			updatedAt: '2026-01-01T00:00:00.000Z',
 			pinnedAt: '2026-01-02T00:00:00.000Z',
-			archivedAt: null,
+			archivedAt: null
 		})
 		const list = vi.fn().mockResolvedValue([])
 
 		const { app, context } = makeTestApp({
 			updateFlags,
-			list,
+			list
 		} as unknown as SessionService)
 
 		await registerSessionRoutes(app, context)
@@ -172,21 +172,21 @@ describe('SessionService pin & archive', () => {
 		const emptyRes = await app.inject({
 			method: 'PATCH',
 			url: '/api/sessions/sess-1',
-			payload: {},
+			payload: {}
 		})
 		expect(emptyRes.statusCode).toBe(400)
 
 		const badTypeRes = await app.inject({
 			method: 'PATCH',
 			url: '/api/sessions/sess-1',
-			payload: { pinned: 'yes' },
+			payload: { pinned: 'yes' }
 		})
 		expect(badTypeRes.statusCode).toBe(400)
 
 		const pinRes = await app.inject({
 			method: 'PATCH',
 			url: '/api/sessions/sess-1',
-			payload: { pinned: true },
+			payload: { pinned: true }
 		})
 		expect(pinRes.statusCode).toBe(200)
 		expect(updateFlags).toHaveBeenCalledWith('user-1', 'sess-1', { pinned: true })
@@ -194,28 +194,28 @@ describe('SessionService pin & archive', () => {
 		const archiveRes = await app.inject({
 			method: 'PATCH',
 			url: '/api/sessions/sess-1',
-			payload: { archived: true },
+			payload: { archived: true }
 		})
 		expect(archiveRes.statusCode).toBe(200)
 		expect(updateFlags).toHaveBeenCalledWith('user-1', 'sess-1', { archived: true })
 
 		const listRes = await app.inject({
 			method: 'GET',
-			url: '/api/workspaces/ws-1/sessions?archived=include',
+			url: '/api/workspaces/ws-1/sessions?archived=include'
 		})
 		expect(listRes.statusCode).toBe(200)
 		expect(list).toHaveBeenCalledWith('user-1', 'ws-1', { archived: 'include' })
 
 		const badListRes = await app.inject({
 			method: 'GET',
-			url: '/api/workspaces/ws-1/sessions?archived=invalid',
+			url: '/api/workspaces/ws-1/sessions?archived=invalid'
 		})
 		expect(badListRes.statusCode).toBe(400)
 
 		const renameRes = await app.inject({
 			method: 'PATCH',
 			url: '/api/sessions/sess-1',
-			payload: { title: '新标题' },
+			payload: { title: '新标题' }
 		})
 		expect(renameRes.statusCode).toBe(200)
 		expect(updateFlags).toHaveBeenCalledWith('user-1', 'sess-1', { title: '新标题' })
@@ -231,7 +231,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		findSpy.mockResolvedValueOnce(makeSessionRow())
@@ -241,7 +241,7 @@ describe('SessionService pin & archive', () => {
 
 		findSpy.mockResolvedValueOnce(makeSessionRow())
 		await expect(service.rename('user-1', 'sess-1', '   ')).rejects.toMatchObject({
-			statusCode: 400,
+			statusCode: 400
 		})
 	})
 })

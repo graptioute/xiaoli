@@ -1,10 +1,10 @@
 // 安全读取用户 sessions 目录下的会话 JSONL 并交由 parser 归并分页
 // 对应 docs/design.md §6.2 与 §13.3
-import {readFile, realpath, stat} from 'node:fs/promises'
-import {sep} from 'node:path'
-import {PathError, resolveSessionFilePath} from '../../paths.ts'
-import type {SessionMessagesResponse} from '../../protocol/protocol.ts'
-import {parseHistoryMessages} from './parser.ts'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { sep } from 'node:path'
+import { PathError, resolveSessionFilePath } from '../../paths.ts'
+import type { SessionMessagesResponse } from '../../protocol/protocol.ts'
+import { parseHistoryMessages } from './parser.ts'
 
 /** 历史文件最大读取限制，防止异常超大文件撑爆 Agent 内存 */
 const MAX_HISTORY_FILE_BYTES = 50 * 1024 * 1024

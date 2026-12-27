@@ -1,11 +1,11 @@
 // 系统类路由：健康检查、节点状态、root 操作（provision）、只读文件
+import type { FastifyInstance } from 'fastify'
 // 对应 docs/design.md §5.3 与 §13.4、§16 路径穿越控制
-import {statfs} from 'node:fs/promises'
-import type {FastifyInstance} from 'fastify'
-import {listDir, openDownload, readTextFile} from '../files.ts'
-import type {AgentStatusResponse} from '../protocol/protocol.ts'
-import {runProvision} from '../provision.ts'
-import type {FilePathQuery, ListFilesQuery, RouteContext} from './types.ts'
+import { statfs } from 'node:fs/promises'
+import { listDir, openDownload, readTextFile } from '../files.ts'
+import type { AgentStatusResponse } from '../protocol/protocol.ts'
+import { runProvision } from '../provision.ts'
+import type { FilePathQuery, ListFilesQuery, RouteContext } from './types.ts'
 
 /** 用户根目录所在分区的可用字节，用于控制面磁盘监控与告警 */
 async function diskFreeBytes(path: string): Promise<number> {

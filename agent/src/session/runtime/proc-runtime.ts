@@ -1,24 +1,24 @@
 // 会话子进程运行时：封装 DownFrame 分发、pi AgentSession 生命周期与并发 prompt 追踪
-// 独立于 process.stdin / stdout / exit，便于直接进行单元测试
-import {mkdirSync} from 'node:fs'
-import {join} from 'node:path'
 import {
 	type AgentSessionEvent,
 	createAgentSession,
 	ModelRuntime,
 	SessionManager,
-	SettingsManager,
+	SettingsManager
 } from '@earendil-works/pi-coding-agent'
-import type {DownFrame, UpFrame} from '../../protocol/frames.ts'
-import type {RuntimeModelConfig, ThinkingLevel} from '../../protocol/protocol.ts'
-import {createEventMapper} from './event-mapper.ts'
+// 独立于 process.stdin / stdout / exit，便于直接进行单元测试
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { DownFrame, UpFrame } from '../../protocol/frames.ts'
+import type { RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
+import { createEventMapper } from './event-mapper.ts'
 import {
 	createModelRegistryState,
 	extractInitModelConfig,
 	type InitConfig,
 	type ModelRegistryState,
 	resolveAndRegisterModel,
-	resolveEffectiveThinkingLevel,
+	resolveEffectiveThinkingLevel
 } from './model-config.ts'
 
 /** SessionProcRuntime 操作单个会话实例的最小句柄契约 */

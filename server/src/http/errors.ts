@@ -1,6 +1,6 @@
-import type {FastifyError} from 'fastify'
-import type {AppInstance} from './context.ts'
-import {AppError} from '../lib/errors.ts'
+import type { FastifyError } from 'fastify'
+import { AppError } from '../lib/errors.ts'
+import type { AppInstance } from './context.ts'
 
 export function registerErrorHandlers(app: AppInstance) {
 	app.setErrorHandler(async (error: FastifyError | AppError, request, reply) => {

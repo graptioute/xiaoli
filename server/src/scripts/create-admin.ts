@@ -1,9 +1,9 @@
-import {randomBytes} from 'node:crypto'
-import {hashPassword, validatePasswordPolicy} from '../auth/password.ts'
-import {loadConfig} from '../config.ts'
-import {uuidv7} from '../lib/id.ts'
-import {createDb, withTransaction} from '../store/db.ts'
-import {createUser, findUserByUsername} from '../store/repositories/users.repo.ts'
+import { randomBytes } from 'node:crypto'
+import { hashPassword, validatePasswordPolicy } from '../auth/password.ts'
+import { loadConfig } from '../config.ts'
+import { uuidv7 } from '../lib/id.ts'
+import { createDb, withTransaction } from '../store/db.ts'
+import { createUser, findUserByUsername } from '../store/repositories/users.repo.ts'
 
 const [usernameArg, passwordArg, displayNameArg] = process.argv.slice(2)
 if (!usernameArg || !passwordArg) {
@@ -41,7 +41,7 @@ try {
 			uid: null,
 			gid: null,
 			created_at: new Date(),
-			last_login_at: null,
+			last_login_at: null
 		})
 	})
 

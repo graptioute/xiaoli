@@ -1,17 +1,17 @@
 // 会话进程池：启动去重（singleflight）、上限控制、空闲回收与退出留痕
 // 对应 docs/design.md §8.1 与 §8.2
-import {EventEmitter} from 'node:events'
-import {loadavg} from 'node:os'
-import {osUser, resolveSessionFilePath} from '../paths.ts'
-import type {LoadSummary, SessionEventFrame, SessionSummary} from '../protocol/protocol.ts'
-import type {EventRing} from '../protocol/ring.ts'
+import { EventEmitter } from 'node:events'
+import { loadavg } from 'node:os'
+import { osUser, resolveSessionFilePath } from '../paths.ts'
+import type { LoadSummary, SessionEventFrame, SessionSummary } from '../protocol/protocol.ts'
+import type { EventRing } from '../protocol/ring.ts'
 import {
 	type LaunchSpec,
 	type SessionExitInfo,
 	type SessionLogEntry,
 	SessionProcess,
 	type SessionProcessHandle,
-	type SessionResultInfo,
+	type SessionResultInfo
 } from './process.ts'
 
 /** 会话启动超时：sudo + Node 启动 + 加载 pi 与 MCP，给足余量 */

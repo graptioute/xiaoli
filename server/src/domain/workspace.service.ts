@@ -1,8 +1,8 @@
-import type {WorkspaceRow} from '../store/schema.ts'
-import type {AppDb} from '../store/db.ts'
-import {createWorkspace, findWorkspaceById, listWorkspacesByUser} from '../store/repositories/workspaces.repo.ts'
-import {Errors} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
+import { Errors } from '../lib/errors.ts'
+import { uuidv7 } from '../lib/id.ts'
+import type { AppDb } from '../store/db.ts'
+import { createWorkspace, findWorkspaceById, listWorkspacesByUser } from '../store/repositories/workspaces.repo.ts'
+import type { WorkspaceRow } from '../store/schema.ts'
 
 export type WorkspaceView = {
 	id: string,
@@ -68,7 +68,7 @@ export class WorkspaceService {
 
 	async create(
 		actorUserId: string,
-		input: { name: string, description?: string },
+		input: { name: string, description?: string }
 	): Promise<WorkspaceView> {
 		const id = uuidv7()
 		const now = new Date()

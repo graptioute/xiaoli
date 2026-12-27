@@ -1,6 +1,6 @@
-import {isAllowedOrigin} from '../../auth/origin.ts'
-import {Errors} from '../../lib/errors.ts'
-import type {AppInstance, RouteContext} from '../context.ts'
+import { isAllowedOrigin } from '../../auth/origin.ts'
+import { Errors } from '../../lib/errors.ts'
+import type { AppInstance, RouteContext } from '../context.ts'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

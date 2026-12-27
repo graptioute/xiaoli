@@ -1,11 +1,11 @@
-import {afterEach, describe, expect, it} from 'vitest'
-import type {FastifyBaseLogger} from 'fastify'
-import type {IncomingMessage} from 'node:http'
-import {type WebSocket, WebSocketServer} from 'ws'
-import {AppError} from '../../src/lib/errors.ts'
-import type {SessionClientFrame, SessionServerFrame} from '../../src/protocol/protocol.ts'
-import {SessionConnectionPool} from '../../src/worker/transport/session-connection.ts'
-import {SessionEventRing} from '../../src/worker/sse/ring.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import type { IncomingMessage } from 'node:http'
+import { afterEach, describe, expect, it } from 'vitest'
+import { type WebSocket, WebSocketServer } from 'ws'
+import { AppError } from '../../src/lib/errors.ts'
+import type { SessionClientFrame, SessionServerFrame } from '../../src/protocol/protocol.ts'
+import { SessionEventRing } from '../../src/worker/sse/ring.ts'
+import { SessionConnectionPool } from '../../src/worker/transport/session-connection.ts'
 
 const noopLog = {
 	info: () => undefined,
@@ -14,7 +14,7 @@ const noopLog = {
 	debug: () => undefined,
 	fatal: () => undefined,
 	trace: () => undefined,
-	child: () => noopLog,
+	child: () => noopLog
 } as unknown as FastifyBaseLogger
 
 async function startWsServer(opts?: {
@@ -32,7 +32,7 @@ async function startWsServer(opts?: {
 				return
 			}
 			cb(true)
-		},
+		}
 	})
 
 	wss.on('connection', (ws, req) => {
@@ -54,7 +54,7 @@ async function startWsServer(opts?: {
 				client.terminate()
 			}
 			await new Promise<void>((resolve) => wss.close(() => resolve()))
-		},
+		}
 	}
 }
 
@@ -98,8 +98,8 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 							epoch: 'e-1',
 							seq: 1,
 							kind: 'assistant_delta',
-							payload: { text: 'hi' },
-						}),
+							payload: { text: 'hi' }
+						})
 					)
 					// duplicate seq 1 should be ignored
 					ws.send(
@@ -109,8 +109,8 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 							epoch: 'e-1',
 							seq: 1,
 							kind: 'assistant_delta',
-							payload: { text: 'dup' },
-						}),
+							payload: { text: 'dup' }
+						})
 					)
 					ws.send(
 						JSON.stringify({
@@ -119,11 +119,11 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 							epoch: 'e-1',
 							seq: 2,
 							kind: 'done',
-							payload: { aborted: false },
-						}),
+							payload: { aborted: false }
+						})
 					)
 				})
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -154,8 +154,8 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 							epoch: 'e-1',
 							seq: 1,
 							kind: 'assistant_delta',
-							payload: { text: '1' },
-						}),
+							payload: { text: '1' }
+						})
 					)
 					setTimeout(() => ws.terminate(), 30)
 				} else if (count === 2) {
@@ -166,11 +166,11 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 							epoch: 'e-1',
 							seq: 2,
 							kind: 'assistant_delta',
-							payload: { text: '2' },
-						}),
+							payload: { text: '2' }
+						})
 					)
 				}
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -198,11 +198,11 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 						epoch: 'e-1',
 						pid: 100,
 						exit_code: 0,
-						signal: null,
-					}),
+						signal: null
+					})
 				)
 				ws.close(1000, 'session exited')
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -222,7 +222,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			onUpgradeCheck: () => {
 				attempts += 1
 				return 404
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -230,7 +230,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 		cleanups.push(async () => pool.closeAll())
 
 		await expect(pool.ensureConnected('missing', 'e-1')).rejects.toMatchObject({
-			statusCode: 404,
+			statusCode: 404
 		})
 		await new Promise((r) => setTimeout(r, 200))
 		expect(attempts).toBe(1)
@@ -243,7 +243,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 				ws.on('message', () => {
 					ws.terminate()
 				})
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -252,7 +252,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 
 		await pool.ensureConnected('s-1', 'e-1')
 		await expect(
-			pool.sendCommand('s-1', { type: 'prompt', req_id: 'req-drop', text: 'hi' }),
+			pool.sendCommand('s-1', { type: 'prompt', req_id: 'req-drop', text: 'hi' })
 		).rejects.toBeInstanceOf(AppError)
 	})
 
@@ -264,7 +264,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			epoch: 'e-1',
 			seq: 1,
 			kind: 'assistant_delta',
-			payload: { text: 'a' },
+			payload: { text: 'a' }
 		})
 		ring.push({
 			type: 'event',
@@ -272,7 +272,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			epoch: 'e-1',
 			seq: 2,
 			kind: 'assistant_delta',
-			payload: { text: 'b' },
+			payload: { text: 'b' }
 		})
 		expect(ring.latestSeq).toBe(2)
 
@@ -283,7 +283,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			epoch: 'e-1',
 			seq: 2,
 			kind: 'assistant_delta',
-			payload: { text: 'dup' },
+			payload: { text: 'dup' }
 		})
 		expect(ring.since(1)).toHaveLength(2)
 
@@ -294,7 +294,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			epoch: 'e-2',
 			seq: 1,
 			kind: 'assistant_delta',
-			payload: { text: 'fresh' },
+			payload: { text: 'fresh' }
 		})
 		expect(ring.epoch).toBe('e-2')
 		expect(ring.latestSeq).toBe(1)
@@ -321,8 +321,8 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 									epoch: 'e-1',
 									req_id: cmd.req_id,
 									ok: false,
-									error: 'invalid api key',
-								}),
+									error: 'invalid api key'
+								})
 							)
 						}, 20)
 					} else if (cmd.req_id === 'req-ack-fail') {
@@ -333,12 +333,12 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 								epoch: 'e-1',
 								req_id: cmd.req_id,
 								ok: false,
-								error: 'bad frame',
-							}),
+								error: 'bad frame'
+							})
 						)
 					}
 				})
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -350,23 +350,23 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 		await pool.sendCommandAndWaitResult('s-1', {
 			type: 'set_model',
 			req_id: 'req-ok',
-			model_config: { provider: 'deepseek', model: 'deepseek-chat' },
+			model_config: { provider: 'deepseek', model: 'deepseek-chat' }
 		})
 
 		await expect(
 			pool.sendCommandAndWaitResult('s-1', {
 				type: 'set_model',
 				req_id: 'req-res-fail',
-				model_config: { provider: 'deepseek', model: 'deepseek-chat' },
-			}),
+				model_config: { provider: 'deepseek', model: 'deepseek-chat' }
+			})
 		).rejects.toMatchObject({ message: 'invalid api key' })
 
 		await expect(
 			pool.sendCommandAndWaitResult('s-1', {
 				type: 'set_model',
 				req_id: 'req-ack-fail',
-				model_config: { provider: 'deepseek', model: 'deepseek-chat' },
-			}),
+				model_config: { provider: 'deepseek', model: 'deepseek-chat' }
+			})
 		).rejects.toMatchObject({ message: 'bad frame' })
 	})
 
@@ -383,13 +383,13 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			resumed: false,
 			replay: [],
 			epoch: 'e-1',
-			latestSeq: 2500,
+			latestSeq: 2500
 		})
 		expect(ring.planResume(2500, 'e-1')).toEqual({
 			resumed: true,
 			replay: [],
 			epoch: 'e-1',
-			latestSeq: 2500,
+			latestSeq: 2500
 		})
 
 		ring.push({
@@ -398,7 +398,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 			epoch: 'e-1',
 			seq: 2501,
 			kind: 'assistant_delta',
-			payload: { text: 'after-snapshot' },
+			payload: { text: 'after-snapshot' }
 		})
 		const resume = ring.planResume(2500, 'e-1')
 		expect(resume.resumed).toBe(true)
@@ -408,7 +408,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 
 	it('times out sendCommand with 504 AppError when server does not ack', async () => {
 		const srv = await startWsServer({
-			onConnection: () => undefined,
+			onConnection: () => undefined
 		})
 		cleanups.push(srv.close)
 
@@ -417,9 +417,9 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 
 		await pool.ensureConnected('s-1', 'e-1')
 		await expect(
-			pool.sendCommand('s-1', { type: 'prompt', req_id: 'req-timeout', text: 'hi' }, 100),
+			pool.sendCommand('s-1', { type: 'prompt', req_id: 'req-timeout', text: 'hi' }, 100)
 		).rejects.toMatchObject({
-			statusCode: 504,
+			statusCode: 504
 		})
 	})
 
@@ -428,7 +428,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 		const srv = await startWsServer({
 			onConnection: () => {
 				connections += 1
-			},
+			}
 		})
 		cleanups.push(srv.close)
 
@@ -438,7 +438,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 		const sendPromise = pool.sendCommand(
 			's-1',
 			{ type: 'prompt', req_id: 'req-close', text: 'hi' },
-			2000,
+			2000
 		)
 		pool.closeAll()
 
@@ -453,7 +453,7 @@ describe('SessionConnectionPool & SessionEventRing', () => {
 		const srv = await startWsServer({
 			onConnection: (_ws, req) => {
 				urls.push(req.url ?? '')
-			},
+			}
 		})
 		cleanups.push(srv.close)
 

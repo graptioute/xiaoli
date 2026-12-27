@@ -1,6 +1,6 @@
-import {sql} from 'kysely'
-import type {DbExecutor} from '../db.ts'
-import type {NewUser, UserRow} from '../schema.ts'
+import { sql } from 'kysely'
+import type { DbExecutor } from '../db.ts'
+import type { NewUser, UserRow } from '../schema.ts'
 
 export async function findUserByUsername(db: DbExecutor, username: string): Promise<UserRow | undefined> {
 	return db
@@ -22,7 +22,7 @@ export async function createUser(db: DbExecutor, user: NewUser): Promise<void> {
 			user_id: user.id,
 			issuer: 'local',
 			subject: user.username.toLowerCase(),
-			created_at: user.created_at,
+			created_at: user.created_at
 		})
 		.execute()
 }
@@ -34,14 +34,14 @@ export async function updateLastLogin(db: DbExecutor, userId: string, at: Date):
 export async function updatePasswordAndBumpVersion(
 	db: DbExecutor,
 	userId: string,
-	passwordHash: string,
+	passwordHash: string
 ): Promise<number> {
 	await db
 		.updateTable('users')
 		.set({
 			password_hash: passwordHash,
 			must_change_password: 0,
-			token_version: sql`token_version + 1`,
+			token_version: sql`token_version + 1`
 		})
 		.where('id', '=', userId)
 		.execute()

@@ -1,6 +1,6 @@
-import type {WebSocket} from 'ws'
-import {AppError} from '../../lib/errors.ts'
-import type {SessionClientFrame} from '../../protocol/protocol.ts'
+import type { WebSocket } from 'ws'
+import { AppError } from '../../lib/errors.ts'
+import type { SessionClientFrame } from '../../protocol/protocol.ts'
 
 type PendingEntry = {
 	resolve: () => void
@@ -72,12 +72,12 @@ export class PendingCommandTracker {
 
 			this.pendingAcks.set(frame.req_id, {
 				resolve: () => undefined,
-				reject: finishReject,
+				reject: finishReject
 			})
 			this.pendingResults.set(frame.req_id, {
 				resolve: finishResolve,
 				reject: finishReject,
-				timer,
+				timer
 			})
 
 			this.writeFrame(ws, frame, finishReject)
@@ -135,7 +135,7 @@ export class PendingCommandTracker {
 	private writeFrame(
 		ws: WebSocket,
 		frame: SessionClientFrame,
-		onError: (err: Error) => void,
+		onError: (err: Error) => void
 	): void {
 		try {
 			ws.send(JSON.stringify(frame), (err) => {

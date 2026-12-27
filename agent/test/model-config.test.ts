@@ -1,14 +1,14 @@
+import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import assert from 'node:assert/strict'
-import {mkdtempSync, rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {afterEach, describe, it} from 'node:test'
-import {ModelRuntime} from '@earendil-works/pi-coding-agent'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, it } from 'node:test'
 import {
 	createModelRegistryState,
 	extractInitModelConfig,
 	resolveAndRegisterModel,
-	resolveEffectiveThinkingLevel,
+	resolveEffectiveThinkingLevel
 } from '../src/session/runtime/model-config.ts'
 
 describe('agent runtime model-config', () => {

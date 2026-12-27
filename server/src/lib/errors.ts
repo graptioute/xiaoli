@@ -31,5 +31,5 @@ export const Errors = {
 	notFound: (message = 'Not found') => new AppError(404, 'not_found', message),
 	conflict: (message: string) => new AppError(409, 'conflict', message),
 	unprocessable: (message: string, details?: unknown) => new AppError(422, 'unprocessable', message, details),
-	tooManyRequests: (message = 'Too many requests') => new AppError(429, 'too_many_requests', message),
+	tooManyRequests: (message = 'Too many requests') => new AppError(429, 'too_many_requests', message)
 }

@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest'
-import {loadConfig} from '../../src/config.ts'
-import {type ControlPlaneService, createServer} from '../../src/http/server.ts'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { loadConfig } from '../../src/config.ts'
+import { type ControlPlaneService, createServer } from '../../src/http/server.ts'
 
 describe('control plane skeleton', () => {
 	let service: ControlPlaneService
@@ -25,7 +25,7 @@ describe('control plane skeleton', () => {
 		const res = await service.app.inject({ method: 'GET', url: '/api/nope' })
 		expect(res.statusCode).toBe(404)
 		expect(res.json()).toEqual({
-			error: { code: 'not_found', message: 'Route not found' },
+			error: { code: 'not_found', message: 'Route not found' }
 		})
 	})
 })

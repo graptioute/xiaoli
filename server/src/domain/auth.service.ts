@@ -1,19 +1,19 @@
-import type {UserRole, UserRow} from '../store/schema.ts'
-import type {AppDb} from '../store/db.ts'
-import type {ServerConfig} from '../config.ts'
-import type {LoginGuard} from '../auth/guard/LoginGuard.ts'
+import type { LoginGuard } from '../auth/guard/LoginGuard.ts'
+import { signAccessToken, verifyAccessToken } from '../auth/jwt.ts'
+import { hashPassword, validatePasswordPolicy, verifyPassword } from '../auth/password.ts'
+import type { ServerConfig } from '../config.ts'
+import { randomToken, sha256Hex } from '../lib/crypto.ts'
+import { Errors } from '../lib/errors.ts'
+import { uuidv7 } from '../lib/id.ts'
+import type { AppDb } from '../store/db.ts'
+import type { RedisAuthTokenStore } from '../store/repositories/auth-token.redis.ts'
 import {
 	findUserById,
 	findUserByUsername,
 	updateLastLogin,
-	updatePasswordAndBumpVersion,
+	updatePasswordAndBumpVersion
 } from '../store/repositories/users.repo.ts'
-import {hashPassword, validatePasswordPolicy, verifyPassword} from '../auth/password.ts'
-import {Errors} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
-import {randomToken, sha256Hex} from '../lib/crypto.ts'
-import {signAccessToken, verifyAccessToken} from '../auth/jwt.ts'
-import type {RedisAuthTokenStore} from '../store/repositories/auth-token.redis.ts'
+import type { UserRole, UserRow } from '../store/schema.ts'
 
 export type AuthUser = {
 	userId: string;
@@ -42,7 +42,7 @@ function toPublicUser(row: UserRow): PublicUser {
 		username: row.username,
 		displayName: row.display_name,
 		role: row.role,
-		mustChangePassword: row.must_change_password === 1,
+		mustChangePassword: row.must_change_password === 1
 	}
 }
 
@@ -56,7 +56,7 @@ export class AuthService {
 		db: AppDb,
 		tokenStore: RedisAuthTokenStore,
 		guard: LoginGuard,
-		authConfig: ServerConfig['auth'],
+		authConfig: ServerConfig['auth']
 	) {
 		this.db = db
 		this.tokenStore = tokenStore
@@ -95,7 +95,7 @@ export class AuthService {
 
 		await this.tokenStore.setUserAuthState(user.id, {
 			disabled: false,
-			tokenVersion: user.token_version,
+			tokenVersion: user.token_version
 		})
 		return { user: toPublicUser(user), tokens }
 	}
@@ -137,15 +137,15 @@ export class AuthService {
 				status: 'active',
 				ip: input.ip,
 				userAgent: input.userAgent ? input.userAgent.slice(0, 512) : null,
-				createdAt: Date.now(),
-			},
+				createdAt: Date.now()
+			}
 		})
 
 		if (result !== 'OK') {
 			throw Errors.unauthorized(
 				result === 'REUSE_DETECTED'
 					? 'Refresh token reuse detected'
-					: 'Refresh token expired or revoked',
+					: 'Refresh token expired or revoked'
 			)
 		}
 
@@ -156,18 +156,18 @@ export class AuthService {
 				tokenVersion: user.token_version,
 				familyId: record.familyId,
 				jti: uuidv7(),
-				ttlSec: this.config.accessTtlSec,
+				ttlSec: this.config.accessTtlSec
 			},
-			this.config.jwtSecret,
+			this.config.jwtSecret
 		)
 
 		await this.tokenStore.setUserAuthState(user.id, {
 			disabled: false,
-			tokenVersion: user.token_version,
+			tokenVersion: user.token_version
 		})
 		return {
 			user: toPublicUser(user),
-			tokens: { accessToken, refreshToken: newRefreshToken },
+			tokens: { accessToken, refreshToken: newRefreshToken }
 		}
 	}
 
@@ -220,11 +220,11 @@ export class AuthService {
 
 		await this.tokenStore.setUserAuthState(user.id, {
 			disabled: false,
-			tokenVersion: nextVersion,
+			tokenVersion: nextVersion
 		})
 		return {
 			user: toPublicUser(updatedUser),
-			tokens,
+			tokens
 		}
 	}
 
@@ -257,7 +257,7 @@ export class AuthService {
 			role: claims.role,
 			familyId: claims.sid,
 			jti: claims.jti,
-			exp: claims.exp,
+			exp: claims.exp
 		}
 	}
 
@@ -265,7 +265,7 @@ export class AuthService {
 		user: UserRow,
 		familyId: string,
 		ip: string,
-		userAgent: string | null,
+		userAgent: string | null
 	): Promise<TokenPair> {
 		const refreshToken = randomToken(32)
 		await this.tokenStore.saveRefreshToken(
@@ -278,9 +278,9 @@ export class AuthService {
 				status: 'active',
 				ip,
 				userAgent: userAgent ? userAgent.slice(0, 512) : null,
-				createdAt: Date.now(),
+				createdAt: Date.now()
 			},
-			this.config.refreshTtlSec,
+			this.config.refreshTtlSec
 		)
 
 		const accessToken = await signAccessToken(
@@ -290,9 +290,9 @@ export class AuthService {
 				tokenVersion: user.token_version,
 				familyId,
 				jti: uuidv7(),
-				ttlSec: this.config.accessTtlSec,
+				ttlSec: this.config.accessTtlSec
 			},
-			this.config.jwtSecret,
+			this.config.jwtSecret
 		)
 
 		return { accessToken, refreshToken }

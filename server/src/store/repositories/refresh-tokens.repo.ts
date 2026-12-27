@@ -1,5 +1,5 @@
-import type {DbExecutor} from '../db.ts'
-import type {NewRefreshTokenRow, RefreshTokenRow} from '../schema.ts'
+import type { DbExecutor } from '../db.ts'
+import type { NewRefreshTokenRow, RefreshTokenRow } from '../schema.ts'
 
 export async function insertRefreshToken(db: DbExecutor, token: NewRefreshTokenRow): Promise<void> {
 	await db.insertInto('refresh_tokens').values(token).execute()
@@ -7,7 +7,7 @@ export async function insertRefreshToken(db: DbExecutor, token: NewRefreshTokenR
 
 export async function findRefreshTokenByHash(
 	db: DbExecutor,
-	tokenHash: Buffer,
+	tokenHash: Buffer
 ): Promise<RefreshTokenRow | undefined> {
 	return db
 		.selectFrom('refresh_tokens')
@@ -20,7 +20,7 @@ export async function markRefreshTokenReplaced(
 	db: DbExecutor,
 	id: string,
 	replacedById: string,
-	revokedAt: Date,
+	revokedAt: Date
 ): Promise<void> {
 	await db
 		.updateTable('refresh_tokens')
@@ -32,7 +32,7 @@ export async function markRefreshTokenReplaced(
 export async function revokeRefreshTokenFamily(
 	db: DbExecutor,
 	familyId: string,
-	revokedAt: Date,
+	revokedAt: Date
 ): Promise<void> {
 	await db
 		.updateTable('refresh_tokens')
@@ -45,7 +45,7 @@ export async function revokeRefreshTokenFamily(
 export async function revokeAllUserRefreshTokens(
 	db: DbExecutor,
 	userId: string,
-	revokedAt: Date,
+	revokedAt: Date
 ): Promise<void> {
 	await db
 		.updateTable('refresh_tokens')

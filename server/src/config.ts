@@ -1,4 +1,4 @@
-import {deriveMasterKey} from './lib/crypto.ts'
+import { deriveMasterKey } from './lib/crypto.ts'
 
 export type ServerConfig = {
 	env: 'development' | 'production' | 'test',

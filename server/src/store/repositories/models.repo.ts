@@ -1,11 +1,11 @@
-import type {DbExecutor} from '../db.ts'
+import type { DbExecutor } from '../db.ts'
 import type {
 	ModelPatch,
 	ModelProviderPatch,
 	ModelProviderRow,
 	ModelRow,
 	NewModel,
-	NewModelProvider,
+	NewModelProvider
 } from '../schema.ts'
 
 export type ModelWithProviderRow = {
@@ -67,7 +67,7 @@ function selectModelsWithProviderQuery(db: DbExecutor) {
 			'p.api_key_enc as provider_api_key_enc',
 			'p.headers_json as provider_headers_json',
 			'p.enabled as provider_enabled',
-			'p.sort_order as provider_sort_order',
+			'p.sort_order as provider_sort_order'
 		])
 }
 
@@ -137,7 +137,7 @@ export async function countModelsByProvider(db: DbExecutor, providerId: string):
 
 export function listModelsWithProvider(
 	db: DbExecutor,
-	options?: { enabledOnly?: boolean },
+	options?: { enabledOnly?: boolean }
 ): Promise<ModelWithProviderRow[]> {
 	let query = selectModelsWithProviderQuery(db)
 	if (options?.enabledOnly) {
@@ -152,7 +152,7 @@ export function listModelsWithProvider(
 
 export function findModelWithProviderById(
 	db: DbExecutor,
-	id: string,
+	id: string
 ): Promise<ModelWithProviderRow | undefined> {
 	return selectModelsWithProviderQuery(db)
 		.where('m.id', '=', id)
@@ -170,7 +170,7 @@ export function findModelById(db: DbExecutor, id: string): Promise<ModelRow | un
 export function findModelByProviderAndModelId(
 	db: DbExecutor,
 	providerId: string,
-	modelId: string,
+	modelId: string
 ): Promise<ModelRow | undefined> {
 	return db
 		.selectFrom('models')
@@ -181,7 +181,7 @@ export function findModelByProviderAndModelId(
 }
 
 export async function findDefaultEnabledModelWithProvider(
-	db: DbExecutor,
+	db: DbExecutor
 ): Promise<ModelWithProviderRow | undefined> {
 	const explicit = await selectModelsWithProviderQuery(db)
 		.where('m.enabled', '=', 1)

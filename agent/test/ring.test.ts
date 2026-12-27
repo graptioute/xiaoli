@@ -1,8 +1,8 @@
 // EventRing 的容量、补发与淘汰行为
 import assert from 'node:assert/strict'
-import {describe, it} from 'node:test'
-import {EventRing} from '../src/protocol/ring.ts'
-import type {SessionEventFrame} from '../src/protocol/protocol.ts'
+import { describe, it } from 'node:test'
+import type { SessionEventFrame } from '../src/protocol/protocol.ts'
+import { EventRing } from '../src/protocol/ring.ts'
 
 function frame(seq: number): SessionEventFrame {
 	return {

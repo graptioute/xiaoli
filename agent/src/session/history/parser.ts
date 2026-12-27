@@ -1,13 +1,13 @@
 // 纯函数：把 pi 会话 JSONL 解析并归并为平台 HistoryMessage 分页结果
 // 支持沿活跃叶子分支还原（保留 compaction 之前历史）与 before 游标分页
-import {migrateSessionEntries, parseSessionEntries, type SessionEntry} from '@earendil-works/pi-coding-agent'
+import { migrateSessionEntries, parseSessionEntries, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import type {
 	HistoryAssistantPart,
 	HistoryMessage,
 	HistoryToolCallPart,
-	SessionMessagesResponse,
+	SessionMessagesResponse
 } from '../../protocol/protocol.ts'
-import {DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE, summarizeValue} from '../shared.ts'
+import { DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE, summarizeValue } from '../shared.ts'
 
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 100

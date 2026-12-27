@@ -6,7 +6,9 @@
  * - `onDone` 必须在返回给 `useSessionEvents` 判断后台释放前同步触发下一条本地队列发送。
  */
 import type {
+	SseModelChangedData,
 	SseSnapshotData,
+	UserSessionModelEvent,
 	UserSessionStatusEvent,
 	UserSessionTitleEvent
 } from '@/api/types.ts'
@@ -65,6 +67,7 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		const effectiveStatus = resolveSnapshotStatus(data, runtime.sending)
 		catalogStore.patchSession(data.sessionId, {
 			status: effectiveStatus,
+			modelId: data.modelId,
 			model: data.model,
 			thinking: data.thinking
 		})
@@ -196,14 +199,18 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 	function handleDone(
 		sessionId: string,
 		seq: number,
-		payload: { aborted?: boolean },
+		payload: { aborted?: boolean; provider?: string; model?: string },
 		epoch?: string
 	): void {
 		const runtime = chatStore.ensureRuntime(sessionId)
 		if (!acceptDetailSeq(runtime, seq, epoch)) return
 		const { alreadyClaimed } = claimDoneKey(runtime, seq, epoch)
 
-		chatStore.endStreaming(sessionId, { aborted: payload.aborted })
+		chatStore.endStreaming(sessionId, {
+			aborted: payload.aborted,
+			provider: payload.provider,
+			model: payload.model
+		})
 		catalogStore.patchSession(sessionId, { status: 'idle' })
 
 		if (consumeReloadOnDone(runtime)) {
@@ -219,6 +226,14 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		}
 	}
 
+	function handleModelChanged(data: SseModelChangedData): void {
+		catalogStore.patchSession(data.sessionId, {
+			modelId: data.modelId,
+			model: data.model,
+			thinking: data.thinking
+		})
+	}
+
 	const detailHandlers: SessionEventHandlers = {
 		getResumeCursor,
 		shouldKeepAliveInBackground: shouldKeepStreamAlive,
@@ -231,6 +246,7 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		onToolEnd: handleToolEnd,
 		onQueue: acceptSeqOnly,
 		onTitle: handleTitle,
+		onModelChanged: handleModelChanged,
 		onError: handleError,
 		onDone: handleDone
 	}
@@ -289,9 +305,19 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		})
 	}
 
+	function handleUserSessionModel(data: UserSessionModelEvent): void {
+		catalogStore.patchSession(data.sessionId, {
+			modelId: data.modelId,
+			model: data.model,
+			thinking: data.thinking,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {})
+		})
+	}
+
 	return {
 		detailHandlers,
 		handleUserSessionStatus,
-		handleUserSessionTitle
+		handleUserSessionTitle,
+		handleUserSessionModel
 	}
 }

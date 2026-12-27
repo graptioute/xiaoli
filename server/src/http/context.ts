@@ -12,6 +12,7 @@ import type {ServerConfig} from '../config.ts'
 import type {AppDb} from '../store/db.ts'
 import type {AppRedis} from '../store/redis.ts'
 import type {AuthService} from '../domain/auth.service.ts'
+import type {ModelService} from '../domain/models.service.ts'
 import type {WorkspaceService} from '../domain/workspace.service.ts'
 import type {WorkerManager} from '../worker/manager.ts'
 import type {SessionService} from '../domain/sessions.service.ts'
@@ -31,6 +32,7 @@ export type RouteContext = {
 	db?: AppDb,
 	redis?: AppRedis,
 	authService?: AuthService,
+	modelsService?: ModelService,
 	sessionsService?: SessionService,
 	workspacesService?: WorkspaceService,
 	workerManager?: WorkerManager

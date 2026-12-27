@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon } from '@lucide/vue'
+import type { ThinkingLevel } from '@/api/types.ts'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,14 +15,17 @@ import {
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import {
 	useAuthStore,
+	useModelStore,
 	useSessionCatalogStore,
 	useSessionChatStore,
 	useUiStore,
 	useWorkspaceStore
 } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
+import ModelSelector from './ModelSelector.vue'
 
 const authStore = useAuthStore()
+const modelStore = useModelStore()
 const workspaceStore = useWorkspaceStore()
 const catalogStore = useSessionCatalogStore()
 const chatStore = useSessionChatStore()
@@ -56,11 +60,18 @@ function handleSelectWorkspace(workspaceId: string): void {
 	focusInput()
 }
 
+function handleSelectModel(payload: { modelId: string; thinking: ThinkingLevel | null }): void {
+	modelStore.setDraftSelection(payload.modelId, payload.thinking)
+}
+
 async function handleSubmit(): Promise<void> {
 	if (!canSubmit.value) return
 	const text = draftText.value.trim()
 	try {
-		const created = await chatStore.createSessionAndSend(text)
+		const created = await chatStore.createSessionAndSend(text, {
+			modelId: modelStore.draftModelId ?? undefined,
+			thinking: modelStore.draftThinking
+		})
 		if (created) {
 			draftText.value = ''
 		}
@@ -137,6 +148,16 @@ async function handleSubmit(): Promise<void> {
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
+				</template>
+
+				<template #toolbar-left>
+					<ModelSelector
+						:disabled="isSubmitting"
+						:model-id="modelStore.draftModelId"
+						:thinking="modelStore.draftThinking"
+						disabled-reason="正在创建会话…"
+						@select="handleSelectModel"
+					/>
 				</template>
 			</MessageComposerBox>
 		</div>

@@ -8,7 +8,7 @@
  */
 import { onUnmounted, ref, type Ref, watch } from 'vue'
 import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
-import type { SseEventEnvelope, SseSnapshotData } from '@/api/types.ts'
+import type { SseEventEnvelope, SseModelChangedData, SseSnapshotData } from '@/api/types.ts'
 
 /**
  * 单条 SSE 连接的状态：
@@ -82,6 +82,8 @@ export type SessionEventHandlers = {
 		payload: { title?: string },
 		epoch?: string
 	) => void
+	/** 收到会话模型切换事件（跨标签页同步） */
+	onModelChanged?: (data: SseModelChangedData) => void
 	/** 收到用量统计事件 */
 	onUsage?: (sessionId: string, seq: number, payload: unknown, epoch?: string) => void
 	/** 收到业务级错误事件（`event: error` 且为 MessageEvent） */
@@ -95,7 +97,7 @@ export type SessionEventHandlers = {
 	onDone?: (
 		sessionId: string,
 		seq: number,
-		payload: { aborted?: boolean },
+		payload: { aborted?: boolean; provider?: string; model?: string },
 		epoch?: string
 	) => void
 }
@@ -434,6 +436,14 @@ export function useSessionEvents(
 			}
 		})
 
+		es.addEventListener('model_changed', (event) => {
+			if (entry.source !== es) return
+			const data = safeParseJson<SseModelChangedData>(event.data)
+			if (data && typeof data.sessionId === 'string') {
+				handlers.onModelChanged?.(data)
+			}
+		})
+
 		es.addEventListener('usage', (event) => {
 			if (entry.source !== es) return
 			const env = safeParseJson<SseEventEnvelope<unknown>>(event.data)
@@ -484,7 +494,10 @@ export function useSessionEvents(
 
 		es.addEventListener('done', (event) => {
 			if (entry.source !== es) return
-			const env = safeParseJson<SseEventEnvelope<{ aborted?: boolean }>>(event.data)
+			const env =
+				safeParseJson<SseEventEnvelope<{ aborted?: boolean; provider?: string; model?: string }>>(
+					event.data
+				)
 			if (env) {
 				// onDone 会先同步处理待发队列；若下一轮被触发，下面的保活判断会继续保留连接
 				handlers.onDone?.(env.sessionId, env.seq, env.payload ?? {}, env.epoch)

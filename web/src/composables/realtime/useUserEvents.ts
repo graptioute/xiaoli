@@ -1,11 +1,16 @@
 import { onUnmounted, ref, type Ref, watch } from 'vue'
 import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
-import type { UserSessionStatusEvent, UserSessionTitleEvent } from '@/api/types.ts'
+import type {
+	UserSessionModelEvent,
+	UserSessionStatusEvent,
+	UserSessionTitleEvent
+} from '@/api/types.ts'
 import type { SseConnectionState } from './useSessionEvents.ts'
 
 export type UserEventHandlers = {
 	onSessionStatus?: (data: UserSessionStatusEvent) => void
 	onSessionTitle?: (data: UserSessionTitleEvent) => void
+	onSessionModel?: (data: UserSessionModelEvent) => void
 	onReconnected?: () => void
 }
 
@@ -94,6 +99,14 @@ export function useUserEvents(enabled: Ref<boolean>, handlers: UserEventHandlers
 			const data = safeParseJson<UserSessionTitleEvent>(event.data)
 			if (data && typeof data.sessionId === 'string' && typeof data.title === 'string') {
 				handlers.onSessionTitle?.(data)
+			}
+		})
+
+		es.addEventListener('session_model', (event) => {
+			if (source !== es) return
+			const data = safeParseJson<UserSessionModelEvent>(event.data)
+			if (data && typeof data.sessionId === 'string') {
+				handlers.onSessionModel?.(data)
 			}
 		})
 

@@ -1,19 +1,42 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue'
 import { ArchiveRestoreIcon, SquareIcon } from '@lucide/vue'
+import type { ThinkingLevel } from '@/api/types.ts'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useSessionCatalogStore, useSessionChatStore } from '@/stores'
+import { useModelStore, useSessionCatalogStore, useSessionChatStore } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
+import ModelSelector from './ModelSelector.vue'
 import QueuedMessagesCard from './QueuedMessagesCard.vue'
 
+const modelStore = useModelStore()
 const catalogStore = useSessionCatalogStore()
 const chatStore = useSessionChatStore()
 
 const draftText = ref('')
+const switchingModel = ref(false)
+
+const activeModelId = computed(() => catalogStore.activeSession?.modelId ?? null)
+const isCurrentModelUnavailable = computed(() => {
+	const session = catalogStore.activeSession
+	if (!session?.modelId || !modelStore.loaded) return false
+	return !modelStore.findById(session.modelId)
+})
+
+const isModelSelectorDisabled = computed(
+	() => catalogStore.isActiveSessionBusy || chatStore.sendingMessage || switchingModel.value
+)
+
+const modelDisabledReason = computed(() => {
+	if (switchingModel.value) return '正在切换模型…'
+	if (catalogStore.isActiveSessionBusy || chatStore.sendingMessage) {
+		return '回复生成中，完成后可切换模型'
+	}
+	return ''
+})
 
 const canSend = computed(() =>
-	Boolean(draftText.value.trim() && !chatStore.sendingMessage)
+	Boolean(draftText.value.trim() && !chatStore.sendingMessage && !switchingModel.value)
 )
 
 const showStopOnly = computed(
@@ -23,6 +46,27 @@ const showStopOnly = computed(
 const submitLabel = computed(() =>
 	catalogStore.isActiveSessionBusy ? '加入待发送队列' : '发送消息'
 )
+
+async function handleSelectModel(payload: {
+	modelId: string
+	thinking: ThinkingLevel | null
+}): Promise<void> {
+	const session = catalogStore.activeSession
+	if (!session || isModelSelectorDisabled.value) return
+	if (payload.modelId === session.modelId && payload.thinking === (session.thinking ?? null)) {
+		return
+	}
+
+	switchingModel.value = true
+	try {
+		await catalogStore.updateSessionModel(session.id, payload.modelId, payload.thinking)
+		modelStore.rememberModelSelection(payload.modelId, payload.thinking)
+	} catch {
+		// 错误已写入 catalogStore.error
+	} finally {
+		switchingModel.value = false
+	}
+}
 
 async function handleSend(): Promise<void> {
 	const text = draftText.value.trim()
@@ -69,6 +113,13 @@ async function handleSend(): Promise<void> {
 		<div v-else class="space-y-2.5">
 			<QueuedMessagesCard/>
 
+			<div
+				v-if="isCurrentModelUnavailable && modelStore.models.length > 0"
+				class="mx-auto max-w-[var(--chat-max-width,56rem)] rounded-lg border border-amber-300/70 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
+			>
+				当前会话使用的模型已停用，请在发送消息前切换到其他可用模型。
+			</div>
+
 			<MessageComposerBox
 				v-model="draftText"
 				:can-submit="canSend"
@@ -78,6 +129,18 @@ async function handleSend(): Promise<void> {
 				placeholder="输入消息…"
 				@submit="handleSend"
 			>
+				<template #toolbar-left>
+					<ModelSelector
+						:disabled="isModelSelectorDisabled"
+						:disabled-reason="modelDisabledReason"
+						:loading="switchingModel"
+						:model-fallback-label="catalogStore.activeSession.model"
+						:model-id="activeModelId"
+						:thinking="catalogStore.activeSession.thinking"
+						@select="handleSelectModel"
+					/>
+				</template>
+
 				<template #actions-after>
 					<Tooltip v-if="catalogStore.isActiveSessionBusy && !chatStore.sendingMessage">
 						<TooltipTrigger as-child>

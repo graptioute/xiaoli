@@ -5,8 +5,25 @@ import {getAuth, requireAuth} from '../hooks/guards.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) })
 
+const ThinkingLevelSchema = Type.Union([
+	Type.Literal('off'),
+	Type.Literal('minimal'),
+	Type.Literal('low'),
+	Type.Literal('medium'),
+	Type.Literal('high'),
+	Type.Literal('xhigh'),
+	Type.Literal('max'),
+])
+
 const CreateSessionBody = Type.Object({
 	title: Type.Optional(Type.String({ maxLength: 255 })),
+	modelId: Type.Optional(Type.String({ minLength: 1, maxLength: 36 })),
+	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()])),
+})
+
+const UpdateSessionModelBody = Type.Object({
+	modelId: Type.String({ minLength: 1, maxLength: 36 }),
+	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()])),
 })
 
 const ListSessionsQuery = Type.Object({
@@ -68,7 +85,7 @@ export async function registerSessionRoutes(
 			const session = await sessionsService.create(
 				getAuth(request).userId,
 				request.params.id,
-				request.body.title,
+				request.body,
 			)
 			return reply.code(201).send({ session })
 		},
@@ -88,6 +105,19 @@ export async function registerSessionRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams, body: UpdateSessionBody } },
 		async (request) => {
 			const session = await sessionsService.updateFlags(
+				getAuth(request).userId,
+				request.params.id,
+				request.body,
+			)
+			return { session }
+		},
+	)
+
+	app.patch(
+		'/api/sessions/:id/model',
+		{ preHandler: [requireAuth], schema: { params: IdParams, body: UpdateSessionModelBody } },
+		async (request) => {
+			const session = await sessionsService.updateModel(
 				getAuth(request).userId,
 				request.params.id,
 				request.body,
@@ -212,6 +242,7 @@ export async function registerSessionRoutes(
 				formatSse('snapshot', {
 					sessionId: session.id,
 					status: session.status,
+					modelId: session.model_id,
 					model: session.model,
 					thinking: session.thinking,
 					epoch: ring.epoch,

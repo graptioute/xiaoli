@@ -31,6 +31,43 @@ export type SessionEventFrame = {
 	payload: unknown;
 };
 
+/** 思考级别 */
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** OpenAI 兼容层参数 */
+export type ModelCompatConfig = {
+	supportsStore?: boolean;
+	maxTokensField?: 'max_completion_tokens' | 'max_tokens';
+	thinkingFormat?: 'openai' | 'zai' | 'qwen' | 'qwen-chat-template' | 'deepseek';
+	requiresReasoningContentOnAssistantMessages?: boolean;
+};
+
+/** 模型单价配置（美元 / 百万 token） */
+export type ModelCostConfig = {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+};
+
+/** 运行时模型配置（由控制面解密后通过内存下发，绝不落盘） */
+export type RuntimeModelConfig = {
+	provider: string;
+	model: string;
+	display_name?: string;
+	api?: string;
+	base_url?: string;
+	api_key?: string;
+	headers?: Record<string, string>;
+	reasoning?: boolean;
+	context_window?: number;
+	max_tokens?: number;
+	input?: ('text' | 'image')[];
+	cost?: ModelCostConfig;
+	compat?: ModelCompatConfig;
+	thinking_level?: ThinkingLevel;
+};
+
 /** 单会话全双工 WS 的下行帧（控制面 → Agent） */
 export type SessionClientFrame =
 	| {
@@ -42,7 +79,7 @@ export type SessionClientFrame =
 }
 	| { type: 'abort'; req_id: string }
 	| { type: 'compact'; req_id: string }
-	| { type: 'set_model'; req_id: string; model: string; thinking?: string }
+	| { type: 'set_model'; req_id: string; model_config: RuntimeModelConfig }
 	| { type: 'shutdown'; req_id: string };
 
 /** 单会话全双工 WS 的上行帧（Agent → 控制面） */
@@ -116,13 +153,14 @@ export type EnsureSessionBody = {
 	user_id: string;
 	workspace_id: string;
 	session_file?: string | null;
+	model_config?: RuntimeModelConfig;
 	provider?: string;
 	model?: string;
 	api?: string;
 	base_url?: string;
 	api_key?: string;
 	max_tokens?: number;
-	thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'max';
+	thinking_level?: ThinkingLevel;
 };
 
 /** POST /sessions 的响应体 */
@@ -162,6 +200,8 @@ export type HistoryMessage = {
 	text?: string;
 	parts?: HistoryAssistantPart[];
 	aborted?: boolean;
+	provider?: string;
+	model?: string;
 };
 
 /** GET /sessions/:id/messages 的响应体 */

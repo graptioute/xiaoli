@@ -167,4 +167,21 @@ describe('pi 事件到平台事件的映射', () => {
 			[{ kind: 'done', payload: { aborted: true } }],
 		)
 	})
+
+	it('done 事件附带最近一次 assistant 消息的 provider 与 model 并按轮次重置', () => {
+		const mapEvent = createEventMapper()
+		mapEvent(asEvent({ type: 'agent_start' }))
+		mapEvent(asEvent({
+			type: 'message_end',
+			message: { role: 'assistant', stopReason: 'stop', provider: 'deepseek', model: 'deepseek-chat' },
+		}))
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[{ kind: 'done', payload: { aborted: false, provider: 'deepseek', model: 'deepseek-chat' } }],
+		)
+		assert.deepEqual(
+			mapEvent(asEvent({ type: 'agent_settled', aborted: false })),
+			[{ kind: 'done', payload: { aborted: false } }],
+		)
+	})
 })

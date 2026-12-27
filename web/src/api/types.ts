@@ -18,11 +18,30 @@ export type WorkspaceView = {
 	updatedAt: string
 }
 
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+export type PublicModelView = {
+	id: string
+	providerCode: string
+	providerName: string
+	modelId: string
+	displayName: string
+	description: string | null
+	reasoning: boolean
+	defaultThinking: ThinkingLevel | null
+	contextWindow: number
+	maxTokens: number
+	inputModalities: ('text' | 'image')[]
+	isDefault: boolean
+	sortOrder: number
+}
+
 export type SessionView = {
 	id: string
 	workspaceId: string
 	title: string
 	status: string
+	modelId: string | null
 	model: string | null
 	thinking: string | null
 	lastError: string | null
@@ -62,11 +81,19 @@ export type SseEventKind =
 export type SseSnapshotData = {
 	sessionId: string
 	status: string
+	modelId: string | null
 	model: string | null
 	thinking: string | null
 	epoch?: string | null
 	latestSeq: number
 	resumed?: boolean
+}
+
+export type SseModelChangedData = {
+	sessionId: string
+	modelId: string | null
+	model: string | null
+	thinking: string | null
 }
 
 export type SseEventEnvelope<T = unknown> = {
@@ -96,6 +123,14 @@ export type UserSessionTitleEvent = {
 	updatedAt?: string
 }
 
+export type UserSessionModelEvent = {
+	sessionId: string
+	modelId: string | null
+	model: string | null
+	thinking: string | null
+	updatedAt?: string
+}
+
 export type ToolCallPart = {
 	type: 'tool'
 	callId: string
@@ -121,6 +156,8 @@ export type ChatMessage = {
 	parts?: AssistantPart[]
 	streaming?: boolean
 	aborted?: boolean
+	provider?: string
+	model?: string
 }
 
 export type QueueState = {

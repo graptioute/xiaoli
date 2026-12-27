@@ -1,6 +1,7 @@
 import type {SessionRow} from '../store/schema.ts'
 import type {AppDb} from '../store/db.ts'
 import type {WorkspaceService} from './workspace.service.ts'
+import type {ModelService, ThinkingLevel} from './models.service.ts'
 import type {WorkerManager} from '../worker/manager.ts'
 import type {SessionMessageView} from '../protocol/protocol.ts'
 import {
@@ -11,6 +12,7 @@ import {
 	tryInsertMessageReceipt,
 	updateSessionArchive,
 	updateSessionBinding,
+	updateSessionModel,
 	updateSessionPin,
 	updateSessionStatus,
 	updateSessionTitle,
@@ -23,6 +25,7 @@ export type SessionView = {
 	workspaceId: string,
 	title: string,
 	status: string,
+	modelId: string | null,
 	model: string | null,
 	thinking: string | null,
 	lastError: string | null,
@@ -43,6 +46,7 @@ function toView(row: SessionRow): SessionView {
 		workspaceId: row.workspace_id,
 		title: row.title,
 		status: row.status,
+		modelId: row.model_id,
 		model: row.model,
 		thinking: row.thinking,
 		lastError: row.last_error,
@@ -53,16 +57,17 @@ function toView(row: SessionRow): SessionView {
 	}
 }
 
-
 export class SessionService {
 	private readonly db: AppDb
 	private readonly workspaces: WorkspaceService
 	private readonly workers: WorkerManager
+	private readonly models: ModelService
 
-	constructor(db: AppDb, workspaces: WorkspaceService, workers: WorkerManager) {
+	constructor(db: AppDb, workspaces: WorkspaceService, workers: WorkerManager, models: ModelService) {
 		this.db = db
 		this.workspaces = workspaces
 		this.workers = workers
+		this.models = models
 	}
 
 	async getOwned(actorUserId: string, sessionId: string): Promise<SessionRow> {
@@ -88,8 +93,13 @@ export class SessionService {
 		return rows.map(toView)
 	}
 
-	async create(actorUserId: string, workspaceId: string, title?: string) {
+	async create(
+		actorUserId: string,
+		workspaceId: string,
+		input?: { title?: string, modelId?: string, thinking?: ThinkingLevel | null },
+	) {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
+		const resolvedModel = await this.models.resolveForSessionCreate(input?.modelId, input?.thinking)
 		const id = uuidv7()
 		const now = new Date()
 
@@ -97,12 +107,13 @@ export class SessionService {
 			id,
 			user_id: actorUserId,
 			workspace_id: workspaceId,
-			title: title?.trim() || '新会话',
+			title: input?.title?.trim() || '新会话',
 			pi_session_id: null,
 			session_file: defaultSessionFile(workspaceId, id),
 			status: 'idle',
-			model: null,
-			thinking: null,
+			model_id: resolvedModel?.modelId ?? null,
+			model: resolvedModel?.snapshot ?? null,
+			thinking: resolvedModel?.thinking ?? null,
 			last_run_at: null,
 			last_error: null,
 			created_at: now,
@@ -113,6 +124,41 @@ export class SessionService {
 
 		await createSession(this.db, row)
 		return toView(row)
+	}
+
+	async updateModel(
+		actorUserId: string,
+		sessionId: string,
+		input: { modelId: string, thinking?: ThinkingLevel | null },
+	): Promise<SessionView> {
+		const session = await this.getOwned(actorUserId, sessionId)
+		if (session.archived_at !== null) {
+			throw Errors.conflict('会话已归档，请先取消归档后再切换模型')
+		}
+		if (session.status === 'running' || session.status === 'starting') {
+			throw Errors.conflict('会话正在回复中，请等待本轮完成后再切换模型')
+		}
+
+		const resolved = await this.models.resolveExplicitModel(input.modelId, input.thinking)
+		await this.workers.syncLiveModel(session.id, resolved.runtimeConfig, resolved.cacheKey)
+		await updateSessionModel(this.db, session.id, {
+			modelId: resolved.modelId,
+			model: resolved.snapshot,
+			thinking: resolved.thinking,
+		})
+		this.workers.notifySessionModel(session.user_id, session.id, {
+			modelId: resolved.modelId,
+			model: resolved.snapshot,
+			thinking: resolved.thinking,
+		})
+
+		return toView({
+			...session,
+			model_id: resolved.modelId,
+			model: resolved.snapshot,
+			thinking: resolved.thinking,
+			updated_at: new Date(),
+		})
 	}
 
 
@@ -225,6 +271,20 @@ export class SessionService {
 			}
 		}
 
+		const resolvedModel = await this.models.resolveForSessionRun(session.model_id, session.thinking)
+		if (resolvedModel && !session.model_id) {
+			await updateSessionModel(this.db, session.id, {
+				modelId: resolvedModel.modelId,
+				model: resolvedModel.snapshot,
+				thinking: resolvedModel.thinking,
+			})
+			this.workers.notifySessionModel(session.user_id, session.id, {
+				modelId: resolvedModel.modelId,
+				model: resolvedModel.snapshot,
+				thinking: resolvedModel.thinking,
+			})
+		}
+
 		await updateSessionStatus(this.db, session.id, 'starting')
 		this.workers.notifySessionStatus(session.user_id, session.id, 'starting', { lastError: null })
 
@@ -234,6 +294,8 @@ export class SessionService {
 			userId: session.user_id,
 			workspaceId: session.workspace_id,
 			sessionFile: expectedSessionFile,
+			modelConfig: resolvedModel?.runtimeConfig,
+			modelCacheKey: resolvedModel?.cacheKey,
 			text: input.text,
 			behaviour: input.behavior,
 			clientMessageId: input.clientMessageId

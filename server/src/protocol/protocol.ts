@@ -47,6 +47,39 @@ export type UpstreamEvent = {
 	payload: unknown
 }
 
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+export type ModelCompatConfig = {
+	supportsStore?: boolean,
+	maxTokensField?: 'max_completion_tokens' | 'max_tokens',
+	thinkingFormat?: 'openai' | 'zai' | 'qwen' | 'qwen-chat-template' | 'deepseek',
+	requiresReasoningContentOnAssistantMessages?: boolean
+}
+
+export type ModelCostConfig = {
+	input: number,
+	output: number,
+	cacheRead: number,
+	cacheWrite: number
+}
+
+export type RuntimeModelConfig = {
+	provider: string,
+	model: string,
+	display_name?: string,
+	api?: string,
+	base_url?: string,
+	api_key?: string,
+	headers?: Record<string, string>,
+	reasoning?: boolean,
+	context_window?: number,
+	max_tokens?: number,
+	input?: ('text' | 'image')[],
+	cost?: ModelCostConfig,
+	compat?: ModelCompatConfig,
+	thinking_level?: ThinkingLevel
+}
+
 export type SessionClientFrame =
 	| {
 	type: 'prompt',
@@ -57,7 +90,7 @@ export type SessionClientFrame =
 }
 	| { type: 'abort', req_id: string }
 	| { type: 'compact', req_id: string }
-	| { type: 'set_model', req_id: string, model: string, thinking?: string }
+	| { type: 'set_model', req_id: string, model_config: RuntimeModelConfig }
 	| { type: 'shutdown', req_id: string }
 
 export type SessionServerFrame =
@@ -100,7 +133,8 @@ export type EnsureSessionBody = {
 	session_id: string,
 	user_id: string,
 	workspace_id: string,
-	session_file?: string | null
+	session_file?: string | null,
+	model_config?: RuntimeModelConfig
 }
 
 export type EnsureSessionResponse = {
@@ -135,7 +169,9 @@ export type SessionMessageView = {
 	createdAt: string,
 	text?: string,
 	parts?: SessionAssistantPart[],
-	aborted?: boolean
+	aborted?: boolean,
+	provider?: string,
+	model?: string
 }
 
 export type AgentSessionMessagesResponse = {

@@ -184,6 +184,12 @@ export function parseHistoryMessages(
 
 		if (role === 'assistant') {
 			const assistant = ensureAssistant(entry)
+			if (typeof rawMsg.provider === 'string' && rawMsg.provider.length > 0) {
+				assistant.provider = rawMsg.provider
+			}
+			if (typeof rawMsg.model === 'string' && rawMsg.model.length > 0) {
+				assistant.model = rawMsg.model
+			}
 			const parts = assistant.parts ?? (assistant.parts = [])
 			const blocks = Array.isArray(rawMsg.content) ? rawMsg.content : []
 			let hasToolCall = false

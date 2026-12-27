@@ -9,7 +9,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import * as sessionsApi from '../../../api/sessions.ts'
-import type { MessageBehavior, SessionMessagesPage } from '@/api/types.ts'
+import type { MessageBehavior, SessionMessagesPage, ThinkingLevel } from '@/api/types.ts'
 import { useSessionCatalogStore } from '../catalog/catalogStore.ts'
 import {
 	createEmptySessionRuntime,
@@ -129,7 +129,10 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		appendErrorAndStopStreaming(ensureRuntime(sessionId).messages, message)
 	}
 
-	function endStreaming(sessionId: string, options?: { aborted?: boolean }): void {
+	function endStreaming(
+		sessionId: string,
+		options?: { aborted?: boolean; provider?: string; model?: string }
+	): void {
 		deltaBuffer.flushSession(sessionId)
 		endStreamingTail(runtimeBySession.value[sessionId]?.messages, options)
 	}
@@ -408,14 +411,19 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 	}
 
 	/** 创建新会话并立即发送首条消息（先初始化空运行时再激活，避免多余 GET 历史请求） */
-	async function createSessionAndSend(text: string, workspaceId?: string) {
+	async function createSessionAndSend(
+		text: string,
+		options?: { workspaceId?: string; modelId?: string; thinking?: ThinkingLevel | null }
+	) {
 		const trimmed = text.trim()
 		if (!trimmed || catalogStore.creatingSession) {
 			return null
 		}
 
-		const created = await catalogStore.createSession(undefined, workspaceId, {
-			activate: false
+		const created = await catalogStore.createSession(undefined, options?.workspaceId, {
+			activate: false,
+			modelId: options?.modelId,
+			thinking: options?.thinking
 		})
 		if (!created) {
 			return null

@@ -1,3 +1,5 @@
+import {deriveMasterKey} from './lib/crypto.ts'
+
 export type ServerConfig = {
 	env: 'development' | 'production' | 'test',
 	host: string,
@@ -16,6 +18,7 @@ export type ServerConfig = {
 
 	redisUrl: string,
 
+	masterKey: Buffer,
 
 	auth: {
 		jwtSecret: string,
@@ -53,6 +56,12 @@ export function loadConfig(): ServerConfig {
 		throw new Error('XIAOLI_JWT_SECRET must be at least 32 characters')
 	}
 
+	const rawMasterKey = process.env.XIAOLI_MASTER_KEY ?? (env === 'production' ? '' : 'dev-only-master-key-change-me-32bytes!')
+
+	if (rawMasterKey.length < 32) {
+		throw new Error('XIAOLI_MASTER_KEY must be at least 32 characters')
+	}
+
 	const rawOrigins = process.env.XIAOLI_ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173'
 
 	return {
@@ -66,6 +75,7 @@ export function loadConfig(): ServerConfig {
 		databaseMigrateUrl: process.env.DATABASE_MIGRATE_URL ?? 'mysql://xiaoli_migrate:devpassword@127.0.0.1:3306/xiaoli?allowPublicKeyRetrieval=true',
 		dbPoolLimit: parseNumber(process.env.XIAOLI_DB_POOL_LIMIT, 10, 'XIAOLI_DB_POOL_LIMIT'),
 		redisUrl: process.env.REDIS_URL ?? process.env.XIAOLI_REDIS_URL ?? 'redis://127.0.0.1:6379',
+		masterKey: deriveMasterKey(rawMasterKey),
 		auth: {
 			jwtSecret,
 			accessTtlSec: parseNumber(process.env.XIAOLI_JWT_ACCESS_TTL_SEC, 15 * 60, 'XIAOLI_JWT_ACCESS_TTL_SEC'),

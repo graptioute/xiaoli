@@ -250,13 +250,15 @@ describe('messageOps', () => {
 		assert.deepEqual(assistant?.parts?.[5], { type: 'error', message: 'boom' })
 	})
 
-	it('ends streaming tail and marks aborted even if streaming was already false', () => {
+	it('ends streaming tail, records provider/model, and marks aborted even if streaming was already false', () => {
 		const messages: ChatMessage[] = [
 			{ id: 'a1', role: 'assistant', createdAt: 't', parts: [], streaming: true }
 		]
-		endStreamingTail(messages)
+		endStreamingTail(messages, { provider: 'deepseek', model: 'deepseek-chat' })
 		assert.equal(messages[0]?.streaming, false)
 		assert.equal(messages[0]?.aborted, undefined)
+		assert.equal(messages[0]?.provider, 'deepseek')
+		assert.equal(messages[0]?.model, 'deepseek-chat')
 
 		endStreamingTail(messages, { aborted: true })
 		assert.equal(messages[0]?.aborted, true)

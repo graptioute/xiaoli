@@ -9,6 +9,12 @@ type PendingAck = {
 	timer: NodeJS.Timeout
 }
 
+type PendingResult = {
+	resolve: () => void
+	reject: (err: Error) => void
+	timer: NodeJS.Timeout
+}
+
 export class SessionStream {
 	private readonly sessionId: string
 	private readonly agentHttpUrl: string
@@ -26,6 +32,7 @@ export class SessionStream {
 	private attempt = 0
 	private closed = false
 	private readonly pendingAcks = new Map<string, PendingAck>()
+	private readonly pendingResults = new Map<string, PendingResult>()
 
 	constructor(params: {
 		sessionId: string
@@ -152,6 +159,78 @@ export class SessionStream {
 				reject(new AppError(502, 'internal_error', `Worker command send failed: ${(err as Error).message}`))
 			}
 		})
+	}
+
+	async sendCommandAndWaitResult(frame: SessionClientFrame, timeoutMs = 15_000): Promise<void> {
+		await this.ensureConnected(timeoutMs)
+
+		const ws = this.socket
+		if (!ws || ws.readyState !== WebSocket.OPEN) {
+			throw new AppError(502, 'internal_error', 'Worker session stream is not open')
+		}
+
+		await new Promise<void>((resolve, reject) => {
+			let settled = false
+			const finishResolve = () => {
+				if (settled) return
+				settled = true
+				this.clearPending(frame.req_id)
+				resolve()
+			}
+			const finishReject = (err: Error) => {
+				if (settled) return
+				settled = true
+				this.clearPending(frame.req_id)
+				reject(err)
+			}
+
+			const ackTimer = setTimeout(() => {
+				finishReject(new AppError(504, 'internal_error', `Worker command timed out: ${frame.type}`))
+			}, timeoutMs)
+			ackTimer.unref()
+
+			const resultTimer = setTimeout(() => {
+				finishReject(new AppError(504, 'internal_error', `Worker command result timed out: ${frame.type}`))
+			}, timeoutMs)
+			resultTimer.unref()
+
+			this.pendingAcks.set(frame.req_id, {
+				resolve: () => {
+					clearTimeout(ackTimer)
+					this.pendingAcks.delete(frame.req_id)
+				},
+				reject: finishReject,
+				timer: ackTimer,
+			})
+			this.pendingResults.set(frame.req_id, {
+				resolve: finishResolve,
+				reject: finishReject,
+				timer: resultTimer,
+			})
+
+			try {
+				ws.send(JSON.stringify(frame), (err) => {
+					if (err) {
+						finishReject(new AppError(502, 'internal_error', `Worker command send failed: ${err.message}`))
+					}
+				})
+			} catch (err) {
+				finishReject(new AppError(502, 'internal_error', `Worker command send failed: ${(err as Error).message}`))
+			}
+		})
+	}
+
+	private clearPending(reqId: string): void {
+		const pendingAck = this.pendingAcks.get(reqId)
+		if (pendingAck) {
+			clearTimeout(pendingAck.timer)
+			this.pendingAcks.delete(reqId)
+		}
+		const pendingResult = this.pendingResults.get(reqId)
+		if (pendingResult) {
+			clearTimeout(pendingResult.timer)
+			this.pendingResults.delete(reqId)
+		}
 	}
 
 	close(): void {
@@ -331,6 +410,16 @@ export class SessionStream {
 		}
 
 		if (frame.type === 'result') {
+			const pending = this.pendingResults.get(frame.req_id)
+			if (pending) {
+				clearTimeout(pending.timer)
+				this.pendingResults.delete(frame.req_id)
+				if (frame.ok) {
+					pending.resolve()
+				} else {
+					pending.reject(new AppError(502, 'internal_error', frame.error ?? 'Worker command failed'))
+				}
+			}
 			this.onFrame(frame)
 			return
 		}
@@ -348,6 +437,11 @@ export class SessionStream {
 			clearTimeout(pending.timer)
 			pending.reject(err)
 			this.pendingAcks.delete(reqId)
+		}
+		for (const [reqId, pending] of this.pendingResults) {
+			clearTimeout(pending.timer)
+			pending.reject(err)
+			this.pendingResults.delete(reqId)
 		}
 	}
 
@@ -406,6 +500,15 @@ export class SessionStreamPool {
 
 	sendCommand(sessionId: string, frame: SessionClientFrame, timeoutMs?: number): Promise<void> {
 		return this.getOrCreate(sessionId).sendCommand(frame, timeoutMs)
+	}
+
+	sendCommandAndWaitResult(sessionId: string, frame: SessionClientFrame, timeoutMs?: number): Promise<void> {
+		return this.getOrCreate(sessionId).sendCommandAndWaitResult(frame, timeoutMs)
+	}
+
+	has(sessionId: string): boolean {
+		const stream = this.streams.get(sessionId)
+		return Boolean(stream && !stream.isClosed)
 	}
 
 	activeSessionIds(): string[] {

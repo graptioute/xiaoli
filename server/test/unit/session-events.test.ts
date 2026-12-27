@@ -53,6 +53,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		pi_session_id: null,
 		session_file: null,
 		status: 'running',
+		model_id: 'model-1',
 		model: 'deepseek-chat',
 		thinking: 'medium',
 		last_run_at: null,
@@ -184,6 +185,7 @@ describe('SSE resume & user-level events', () => {
 			data: {
 				sessionId: 'sess-1',
 				status: 'running',
+				modelId: 'model-1',
 				model: 'deepseek-chat',
 				thinking: 'medium',
 				epoch: 'e1',

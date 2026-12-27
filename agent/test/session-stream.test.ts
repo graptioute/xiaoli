@@ -444,4 +444,44 @@ describe('Agent per-session full-duplex WS & /agent/status', () => {
 		assert.equal(body.sessions[0]?.session_id, 's-1')
 		assert.equal(body.sessions[0]?.epoch, 'epoch-9')
 	})
+
+	it('validates and forwards set_model with model_config over WS', async () => {
+		const { app, wsUrl, manager, hub } = await createTestApp(null)
+		cleanups.push(async () => {
+			hub.close()
+			await app.close()
+		})
+
+		const session = new FakeSession('s-1', 'epoch-1')
+		manager.sessions.set('s-1', session)
+
+		const { ws, frames } = await connectWs(`${wsUrl}/sessions/s-1`)
+		cleanups.push(async () => {
+			if (ws.readyState === ws.OPEN) ws.close()
+		})
+
+		await waitFor(() => frames.length === 1)
+
+		ws.send(JSON.stringify({ type: 'set_model', req_id: 'm-bad', model: 'legacy' }))
+		ws.send(
+			JSON.stringify({
+				type: 'set_model',
+				req_id: 'm-ok',
+				model_config: { provider: 'deepseek', model: 'deepseek-reasoner', thinking_level: 'high' },
+			}),
+		)
+
+		await waitFor(() => frames.length === 3)
+		const badAck = frames.find((f) => f.type === 'ack' && f.req_id === 'm-bad')
+		const okAck = frames.find((f) => f.type === 'ack' && f.req_id === 'm-ok')
+		assert.equal(badAck?.type === 'ack' && badAck.ok, false)
+		assert.equal(okAck?.type === 'ack' && okAck.ok, true)
+		assert.deepEqual(session.sentFrames, [
+			{
+				type: 'set_model',
+				req_id: 'm-ok',
+				model_config: { provider: 'deepseek', model: 'deepseek-reasoner', thinking_level: 'high' },
+			},
+		])
+	})
 })

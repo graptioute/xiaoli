@@ -15,6 +15,7 @@
 		"test:watch": "vitest",
 		"migrate": "node src/scripts/migrate.ts",
 		"create-admin": "node src/scripts/create-admin.ts",
+		"seed-models": "node src/scripts/seed-models.ts",
 		"seed-session": "node src/scripts/seed-session.ts"
 	},
 	"devDependencies": {

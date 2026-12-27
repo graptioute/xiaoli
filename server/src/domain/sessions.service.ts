@@ -297,7 +297,7 @@ export class SessionService {
 			modelConfig: resolvedModel?.runtimeConfig,
 			modelCacheKey: resolvedModel?.cacheKey,
 			text: input.text,
-			behaviour: input.behavior,
+			behavior: input.behavior,
 			clientMessageId: input.clientMessageId
 		})
 

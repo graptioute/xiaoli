@@ -4,8 +4,8 @@ import type {IncomingMessage} from 'node:http'
 import {type WebSocket, WebSocketServer} from 'ws'
 import {AppError} from '../../src/lib/errors.ts'
 import type {SessionClientFrame, SessionServerFrame} from '../../src/protocol/protocol.ts'
-import {SessionStreamPool} from '../../src/worker/events-stream.ts'
-import {SessionEventRing} from '../../src/worker/ring.ts'
+import {SessionConnectionPool} from '../../src/worker/transport/session-connection.ts'
+import {SessionEventRing} from '../../src/worker/sse/ring.ts'
 
 const noopLog = {
 	info: () => undefined,
@@ -69,7 +69,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void
 	throw new Error('timed out waiting for condition')
 }
 
-describe('SessionStreamPool & SessionEventRing', () => {
+describe('SessionConnectionPool & SessionEventRing', () => {
 	const cleanups: Array<() => Promise<void>> = []
 
 	afterEach(async () => {
@@ -127,7 +127,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, (f) => receivedFrames.push(f))
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, (f) => receivedFrames.push(f))
 		cleanups.push(async () => pool.closeAll())
 
 		await pool.ensureConnected('s-1', 'e-1')
@@ -174,7 +174,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, (f) => received.push(f))
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, (f) => received.push(f))
 		cleanups.push(async () => pool.closeAll())
 
 		await pool.ensureConnected('s-1', 'e-1')
@@ -206,7 +206,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, (f) => received.push(f))
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, (f) => received.push(f))
 		cleanups.push(async () => pool.closeAll())
 
 		await pool.ensureConnected('s-1', 'e-1')
@@ -226,7 +226,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, () => undefined)
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
 		cleanups.push(async () => pool.closeAll())
 
 		await expect(pool.ensureConnected('missing', 'e-1')).rejects.toMatchObject({
@@ -247,7 +247,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, () => undefined)
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
 		cleanups.push(async () => pool.closeAll())
 
 		await pool.ensureConnected('s-1', 'e-1')
@@ -342,7 +342,7 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		})
 		cleanups.push(srv.close)
 
-		const pool = new SessionStreamPool(srv.url, null, noopLog, () => undefined)
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
 		cleanups.push(async () => pool.closeAll())
 
 		await pool.ensureConnected('s-1', 'e-1')
@@ -368,5 +368,103 @@ describe('SessionStreamPool & SessionEventRing', () => {
 				model_config: { provider: 'deepseek', model: 'deepseek-chat' },
 			}),
 		).rejects.toMatchObject({ message: 'bad frame' })
+	})
+
+	it('applySnapshot advances baseline on the same epoch and planResume reports gaps', () => {
+		const ring = new SessionEventRing(10)
+		ring.syncEpoch('e-1')
+		expect(ring.latestSeq).toBe(0)
+
+		ring.applySnapshot('e-1', 2500)
+		expect(ring.epoch).toBe('e-1')
+		expect(ring.latestSeq).toBe(2500)
+
+		expect(ring.planResume(100, 'e-1')).toEqual({
+			resumed: false,
+			replay: [],
+			epoch: 'e-1',
+			latestSeq: 2500,
+		})
+		expect(ring.planResume(2500, 'e-1')).toEqual({
+			resumed: true,
+			replay: [],
+			epoch: 'e-1',
+			latestSeq: 2500,
+		})
+
+		ring.push({
+			type: 'event',
+			session_id: 's-1',
+			epoch: 'e-1',
+			seq: 2501,
+			kind: 'assistant_delta',
+			payload: { text: 'after-snapshot' },
+		})
+		const resume = ring.planResume(2500, 'e-1')
+		expect(resume.resumed).toBe(true)
+		expect(resume.latestSeq).toBe(2501)
+		expect(resume.replay.map((f) => f.seq)).toEqual([2501])
+	})
+
+	it('times out sendCommand with 504 AppError when server does not ack', async () => {
+		const srv = await startWsServer({
+			onConnection: () => undefined,
+		})
+		cleanups.push(srv.close)
+
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
+		cleanups.push(async () => pool.closeAll())
+
+		await pool.ensureConnected('s-1', 'e-1')
+		await expect(
+			pool.sendCommand('s-1', { type: 'prompt', req_id: 'req-timeout', text: 'hi' }, 100),
+		).rejects.toMatchObject({
+			statusCode: 504,
+		})
+	})
+
+	it('rejects pending sendCommand and does not reconnect when closeAll is called', async () => {
+		let connections = 0
+		const srv = await startWsServer({
+			onConnection: () => {
+				connections += 1
+			},
+		})
+		cleanups.push(srv.close)
+
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
+		await pool.ensureConnected('s-1', 'e-1')
+
+		const sendPromise = pool.sendCommand(
+			's-1',
+			{ type: 'prompt', req_id: 'req-close', text: 'hi' },
+			2000,
+		)
+		pool.closeAll()
+
+		await expect(sendPromise).rejects.toBeInstanceOf(AppError)
+		await new Promise((r) => setTimeout(r, 200))
+		expect(connections).toBe(1)
+		expect(pool.activeSessionIds()).toEqual([])
+	})
+
+	it('attachIfNeeded reconnects when an existing connection switches epoch', async () => {
+		const urls: string[] = []
+		const srv = await startWsServer({
+			onConnection: (_ws, req) => {
+				urls.push(req.url ?? '')
+			},
+		})
+		cleanups.push(srv.close)
+
+		const pool = new SessionConnectionPool(srv.url, null, noopLog, () => undefined)
+		cleanups.push(async () => pool.closeAll())
+
+		await pool.ensureConnected('s-1', 'e-1')
+		pool.attachIfNeeded('s-1', 'e-2')
+
+		await waitFor(() => urls.length === 2, 3000)
+		expect(urls[0]).toContain('/sessions/s-1?from_seq=1&epoch=e-1')
+		expect(urls[1]).toContain('/sessions/s-1?from_seq=1&epoch=e-2')
 	})
 })

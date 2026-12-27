@@ -1,5 +1,5 @@
 import {Type} from '@fastify/type-provider-typebox'
-import {formatSse} from '../../worker/sse-hub.ts'
+import {formatEventSse, formatSse} from '../../worker/sse/sse-hub.ts'
 import type {AppInstance, RouteContext} from '../context.ts'
 import {getAuth, requireAuth} from '../hooks/guards.ts'
 
@@ -210,32 +210,9 @@ export async function registerSessionRoutes(
 						? request.query.after_seq
 						: null
 
-			const ring = workerManager.getRing(session.id)
-			const queryEpoch = request.query.epoch
-			const epochMatches =
-				ring.epoch !== null && (queryEpoch === undefined || queryEpoch === ring.epoch)
-			const canResume =
-				lastSeq !== null &&
-				epochMatches &&
-				lastSeq <= ring.latestSeq &&
-				ring.has(lastSeq + 1)
-
-			if (canResume) {
-				for (const frame of ring.since(lastSeq + 1)) {
-					raw.write(
-						formatSse(
-							frame.kind,
-							{
-								sessionId: frame.session_id,
-								epoch: frame.epoch,
-								seq: frame.seq,
-								kind: frame.kind,
-								payload: frame.payload,
-							},
-							frame.seq,
-						),
-					)
-				}
+			const resume = workerManager.getRing(session.id).planResume(lastSeq, request.query.epoch)
+			for (const frame of resume.replay) {
+				raw.write(formatEventSse(frame))
 			}
 
 			raw.write(
@@ -245,9 +222,9 @@ export async function registerSessionRoutes(
 					modelId: session.model_id,
 					model: session.model,
 					thinking: session.thinking,
-					epoch: ring.epoch,
-					latestSeq: ring.latestSeq,
-					resumed: canResume,
+					epoch: resume.epoch,
+					latestSeq: resume.latestSeq,
+					resumed: resume.resumed,
 				}),
 			)
 		},

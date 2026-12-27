@@ -1,87 +1,99 @@
-import {SseHub} from './sse-hub.ts'
-import {AgentClient} from './client.ts'
-import type {
-	AgentSessionMessagesResponse,
-	RuntimeModelConfig,
-	SessionServerFrame,
-	UpstreamEvent,
-} from '../protocol/protocol.ts'
-import {SessionStreamPool} from './events-stream.ts'
-import type {AppDb} from '../store/db.ts'
 import type {FastifyBaseLogger} from 'fastify'
-import {SessionEventRing} from './ring.ts'
 import {AppError} from '../lib/errors.ts'
 import {uuidv7} from '../lib/id.ts'
-import {updateSessionStatus} from '../store/repositories/sessions.repo.ts'
+import type {
+	AgentSessionMessagesResponse,
+	EnsureSessionResponse,
+	RuntimeModelConfig,
+} from '../protocol/protocol.ts'
+import type {AppDb} from '../store/db.ts'
+import {AgentClient} from './transport/client.ts'
+import {type SessionRuntime, UpstreamFrameHandler} from './frame-handler.ts'
+import {AgentHealthMonitor} from './transport/health-monitor.ts'
+import {SessionEventRing} from './sse/ring.ts'
+import {SessionConnectionPool} from './transport/session-connection.ts'
+import {SseHub} from './sse/sse-hub.ts'
 
-const DEFAULT_STATUS_POLL_MS = 10_000
-const DEFAULT_OFFLINE_THRESHOLD_MS = 30_000
-
+/**
+ * 控制面与 Worker Agent 交互的统一门面。
+ * - 用单张 `runtimes` 表聚合每会话运行时状态（归属用户、事件环形缓冲、已应用模型）。
+ * - 组合上游通信（`transport/`）、事件投射（`frame-handler.ts`）与下游广播（`sse/`）。
+ * - 上游 WS 连接生命周期与浏览器 SSE 订阅完全解耦，切页/断网不中断后台执行。
+ */
 export class WorkerManager {
 	readonly sse = new SseHub()
-	private readonly client: AgentClient
-	private readonly streams: SessionStreamPool
-	private readonly db: AppDb
-	private readonly log: FastifyBaseLogger
-	private readonly rings = new Map<string, SessionEventRing>()
-	private readonly sessionOwners = new Map<string, string>()
-	private readonly appliedModelKeys = new Map<string, { epoch: string, key: string }>()
-	private readonly statusPollMs: number
-	private readonly offlineThresholdMs: number
 
-	private pollTimer: NodeJS.Timeout | null = null
-	private lastHealthyAt = 0
-	private agentOffline = false
+	private readonly client: AgentClient
+	private readonly connections: SessionConnectionPool
+	private readonly frameHandler: UpstreamFrameHandler
+	private readonly healthMonitor: AgentHealthMonitor
+	private readonly runtimes = new Map<string, SessionRuntime>()
 
 	constructor(params: {
-		agentUrl: string,
-		joinToken: string | null,
-		db: AppDb,
-		log: FastifyBaseLogger,
-		statusPollMs?: number,
-		offlineThresholdMs?: number,
+		agentUrl: string
+		joinToken: string | null
+		db: AppDb
+		log: FastifyBaseLogger
+		statusPollMs?: number
+		offlineThresholdMs?: number
 	}) {
-		this.db = params.db
-		this.log = params.log
-		this.statusPollMs = params.statusPollMs ?? DEFAULT_STATUS_POLL_MS
-		this.offlineThresholdMs = params.offlineThresholdMs ?? DEFAULT_OFFLINE_THRESHOLD_MS
 		this.client = new AgentClient(params.agentUrl, params.joinToken)
-		this.streams = new SessionStreamPool(params.agentUrl, params.joinToken, params.log, (frame) => {
-			this.handleSessionFrame(frame)
+		this.frameHandler = new UpstreamFrameHandler({
+			db: params.db,
+			sse: this.sse,
+			log: params.log,
+			getRuntime: (sessionId: string) => this.getOrCreateRuntime(sessionId),
+		})
+		this.connections = new SessionConnectionPool(
+			params.agentUrl,
+			params.joinToken,
+			params.log,
+			(frame) => {
+				this.frameHandler.handleFrame(frame)
+			},
+		)
+		this.healthMonitor = new AgentHealthMonitor({
+			client: this.client,
+			log: params.log,
+			pollMs: params.statusPollMs,
+			offlineThresholdMs: params.offlineThresholdMs,
+			onSessionsDiscovered: (sessions) => {
+				for (const s of sessions) {
+					this.registerSessionOwner(s.session_id, s.user_id)
+					if (s.state !== 'failed') {
+						this.connections.attachIfNeeded(s.session_id, s.epoch)
+					}
+				}
+			},
+			onAgentOffline: () => {
+				this.frameHandler.handleAgentOffline(this.connections.activeSessionIds())
+			},
 		})
 	}
 
+	/** 启动 Agent 健康轮询与存量运行中会话的自动重挂。 */
 	start(): void {
-		void this.pollAgentStatus()
-		this.pollTimer = setInterval(() => {
-			void this.pollAgentStatus()
-		}, this.statusPollMs)
-		this.pollTimer.unref()
+		this.healthMonitor.start()
 	}
 
+	/** 停止轮询并关闭所有上游 WS 与下游 SSE 连接。 */
 	close(): void {
-		if (this.pollTimer) {
-			clearInterval(this.pollTimer)
-			this.pollTimer = null
-		}
-		this.streams.closeAll()
+		this.healthMonitor.stop()
+		this.connections.closeAll()
 		this.sse.close()
 	}
 
+	/** 获取（或惰性创建）指定会话的事件环形缓冲，供 SSE 路由规划断点续传。 */
 	getRing(sessionId: string): SessionEventRing {
-		let ring = this.rings.get(sessionId)
-		if (!ring) {
-			ring = new SessionEventRing()
-			this.rings.set(sessionId, ring)
-		}
-
-		return ring
+		return this.getOrCreateRuntime(sessionId).ring
 	}
 
+	/** 登记会话与用户的归属映射，供用户级 `/api/events` 定向推送使用。 */
 	registerSessionOwner(sessionId: string, userId: string): void {
-		this.sessionOwners.set(sessionId, userId)
+		this.getOrCreateRuntime(sessionId).ownerUserId = userId
 	}
 
+	/** 向用户级 SSE 推送会话状态变更（如 `sendMessage` 入队前的 `starting` 通知）。 */
 	notifySessionStatus(
 		userId: string,
 		sessionId: string,
@@ -89,19 +101,18 @@ export class WorkerManager {
 		extra?: { lastError?: string | null },
 	): void {
 		this.registerSessionOwner(sessionId, userId)
-		this.sse.publishUser(userId, 'session_status', {
-			sessionId,
+		this.sse.publishUserSessionStatus(userId, sessionId, {
 			status,
 			kind: 'status',
 			...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {}),
-			updatedAt: new Date().toISOString(),
 		})
 	}
 
+	/** 同时向会话明细流与用户级流广播模型配置变更。 */
 	notifySessionModel(
 		userId: string,
 		sessionId: string,
-		payload: { modelId: string | null, model: string | null, thinking: string | null },
+		payload: { modelId: string | null; model: string | null; thinking: string | null },
 	): void {
 		this.registerSessionOwner(sessionId, userId)
 		this.sse.publishRaw(sessionId, 'model_changed', {
@@ -115,41 +126,51 @@ export class WorkerManager {
 		})
 	}
 
+	/**
+	 * 尝试向仍在运行的 Worker 会话热更新模型配置，并记录已应用的 `(epoch, key)`。
+	 * 若会话进程不存在（404）则静默忽略，待下次 `sendMessage` 拉起进程时生效。
+	 */
 	async syncLiveModel(
 		sessionId: string,
 		modelConfig: RuntimeModelConfig,
 		modelCacheKey: string,
-	): Promise<boolean> {
+	): Promise<void> {
 		try {
-			await this.streams.sendCommandAndWaitResult(sessionId, {
+			await this.connections.sendCommandAndWaitResult(sessionId, {
 				type: 'set_model',
 				req_id: uuidv7(),
 				model_config: modelConfig,
 			})
-			const epoch = this.getRing(sessionId).epoch
-			if (epoch) {
-				this.appliedModelKeys.set(sessionId, { epoch, key: modelCacheKey })
+			const runtime = this.getOrCreateRuntime(sessionId)
+			if (runtime.ring.epoch) {
+				runtime.appliedModel = { epoch: runtime.ring.epoch, key: modelCacheKey }
 			}
-			return true
 		} catch (err) {
 			if (err instanceof AppError && err.statusCode === 404) {
-				return false
+				return
 			}
 			throw err
 		}
 	}
 
+	/**
+	 * 发送用户消息到 Worker 会话：
+	 * 1. 通过 HTTP `ensureSession` 确保子进程就绪并获取 `epoch`；
+	 * 2. 同步 Ring 的 `epoch` 并建立/复用上游 WS；
+	 * 3. 若复用旧进程且模型缓存键变化，先等待 `set_model` 完成；
+	 * 4. 下发 `prompt` 指令并等待 `ack`。
+	 */
 	async sendMessage(input: {
-		sessionId: string,
-		userId: string,
-		workspaceId: string,
-		sessionFile?: string | null,
-		modelConfig?: RuntimeModelConfig,
-		modelCacheKey?: string,
-		text: string,
-		behaviour?: 'new' | 'steer' | 'follow_up',
+		sessionId: string
+		userId: string
+		workspaceId: string
+		sessionFile?: string | null
+		modelConfig?: RuntimeModelConfig
+		modelCacheKey?: string
+		text: string
+		behavior?: 'new' | 'steer' | 'follow_up'
 		clientMessageId?: string
-	}): Promise<{ reqId: string, sessionFile: string, piSessionId: string }> {
+	}): Promise<{ reqId: string; sessionFile: string; piSessionId: string }> {
 		this.registerSessionOwner(input.sessionId, input.userId)
 		const ensured = await this.client.ensureSession({
 			req_id: uuidv7(),
@@ -161,27 +182,16 @@ export class WorkerManager {
 		})
 
 		this.getRing(input.sessionId).syncEpoch(ensured.epoch)
-		await this.streams.ensureConnected(input.sessionId, ensured.epoch)
-
-		if (input.modelConfig && input.modelCacheKey) {
-			const applied = this.appliedModelKeys.get(input.sessionId)
-			if (ensured.reused && (!applied || applied.epoch !== ensured.epoch || applied.key !== input.modelCacheKey)) {
-				await this.streams.sendCommandAndWaitResult(input.sessionId, {
-					type: 'set_model',
-					req_id: uuidv7(),
-					model_config: input.modelConfig,
-				})
-			}
-			this.appliedModelKeys.set(input.sessionId, { epoch: ensured.epoch, key: input.modelCacheKey })
-		}
+		await this.connections.ensureConnected(input.sessionId, ensured.epoch)
+		await this.syncModelIfNeeded(input.sessionId, ensured, input.modelConfig, input.modelCacheKey)
 
 		const reqId = uuidv7()
-		await this.streams.sendCommand(input.sessionId, {
+		await this.connections.sendCommand(input.sessionId, {
 			type: 'prompt',
 			req_id: reqId,
 			text: input.text,
-			behavior: input.behaviour,
-			client_message_id: input.clientMessageId
+			behavior: input.behavior,
+			client_message_id: input.clientMessageId,
 		})
 
 		return {
@@ -191,209 +201,64 @@ export class WorkerManager {
 		}
 	}
 
+	/** 向 Agent 拉取指定会话的 JSONL 分页历史消息。 */
 	getSessionMessages(params: {
-		sessionId: string,
-		userId: string,
-		workspaceId: string,
-		sessionFile?: string | null,
-		limit?: number,
+		sessionId: string
+		userId: string
+		workspaceId: string
+		sessionFile?: string | null
+		limit?: number
 		before?: string
 	}): Promise<AgentSessionMessagesResponse> {
 		return this.client.getSessionMessages(params)
 	}
 
+	/** 向运行中的 Worker 会话下发中止指令（等待 `ack`）。 */
 	async abort(sessionId: string): Promise<void> {
-		await this.streams.sendCommand(sessionId, {
+		await this.connections.sendCommand(sessionId, {
 			type: 'abort',
-			req_id: uuidv7()
+			req_id: uuidv7(),
 		})
 	}
 
-	async shutdown(sessionId: string) {
-		await this.client.shutdownSession(sessionId).catch(() => undefined)
-		this.streams.closeSession(sessionId)
-		this.rings.delete(sessionId)
-		this.sessionOwners.delete(sessionId)
-		this.appliedModelKeys.delete(sessionId)
+	private getOrCreateRuntime(sessionId: string): SessionRuntime {
+		let runtime = this.runtimes.get(sessionId)
+		if (!runtime) {
+			runtime = {
+				ownerUserId: null,
+				ring: new SessionEventRing(),
+				appliedModel: null,
+			}
+			this.runtimes.set(sessionId, runtime)
+		}
+		return runtime
 	}
 
-	private publishUserSessionStatus(
+	/**
+	 * 仅在复用已有进程（`ensured.reused === true`）且 `(epoch, key)` 与本地记录不一致时
+	 * 补发 `set_model`；新建进程已通过 `ensureSession` 传入最新 `model_config`。
+	 */
+	private async syncModelIfNeeded(
 		sessionId: string,
-		payload: {
-			status: string,
-			kind: 'status' | 'done' | 'error' | 'worker_exited' | 'agent_offline',
-			aborted?: boolean,
-			lastError?: string | null,
-			seq?: number,
-			epoch?: string,
-		},
-	): void {
-		const userId = this.sessionOwners.get(sessionId)
-		if (!userId) {
+		ensured: EnsureSessionResponse,
+		modelConfig?: RuntimeModelConfig,
+		modelCacheKey?: string,
+	): Promise<void> {
+		if (!modelConfig || !modelCacheKey) {
 			return
 		}
-		this.sse.publishUser(userId, 'session_status', {
-			sessionId,
-			...payload,
-			updatedAt: new Date().toISOString(),
-		})
-	}
-
-	private publishUserSessionTitle(
-		sessionId: string,
-		payload: { title: string, seq?: number, epoch?: string },
-	): void {
-		const userId = this.sessionOwners.get(sessionId)
-		if (!userId) {
-			return
-		}
-		this.sse.publishUser(userId, 'session_title', {
-			sessionId,
-			...payload,
-			updatedAt: new Date().toISOString(),
-		})
-	}
-
-	private async pollAgentStatus(): Promise<void> {
-		try {
-			const status = await this.client.getStatus()
-			this.lastHealthyAt = Date.now()
-			this.agentOffline = false
-
-			for (const s of status.sessions) {
-				this.registerSessionOwner(s.session_id, s.user_id)
-				if (s.state !== 'failed') {
-					this.streams.attachIfNeeded(s.session_id, s.epoch)
-				}
-			}
-		} catch (err) {
-			this.log.warn({ err: (err as Error).message }, 'worker agent status poll failed')
-			if (
-				this.lastHealthyAt > 0 &&
-				!this.agentOffline &&
-				Date.now() - this.lastHealthyAt >= this.offlineThresholdMs
-			) {
-				this.agentOffline = true
-				for (const sid of this.streams.activeSessionIds()) {
-					void updateSessionStatus(this.db, sid, 'interrupted', {
-						lastError: 'worker agent unreachable'
-					}).catch((dbErr) => {
-						this.log.error({ err: dbErr, sessionId: sid }, 'failed to mark session interrupted on agent offline')
-					})
-					this.sse.publishRaw(sid, 'status', {
-						sessionId: sid,
-						state: 'interrupted',
-					})
-					this.publishUserSessionStatus(sid, {
-						status: 'interrupted',
-						kind: 'agent_offline',
-						lastError: 'worker agent unreachable',
-					})
-				}
-			}
-		}
-	}
-
-	private handleSessionFrame(frame: SessionServerFrame): void {
-		if (frame.type === 'event') {
-			this.onSessionEvent(frame)
-			return
-		}
-
-		if (frame.type === 'session_snapshot') {
-			this.registerSessionOwner(frame.session_id, frame.summary.user_id)
-			this.getRing(frame.session_id).syncEpoch(frame.epoch, frame.latest_seq)
-			return
-		}
-
-		if (frame.type === 'result') {
-			if (!frame.ok) {
-				this.log.warn({
-					sessionId: frame.session_id,
-					reqId: frame.req_id,
-					error: frame.error
-				}, 'worker command result failed')
-			}
-			return
-		}
-
-		if (frame.type === 'worker_exited') {
-			this.appliedModelKeys.delete(frame.session_id)
-			const nextStatus = frame.exit_code === 0 ? 'idle' : 'interrupted'
-			const lastError =
-				frame.exit_code === 0
-					? null
-					: `worker exited (${frame.exit_code ?? frame.signal ?? 'unknown'})`
-			void updateSessionStatus(this.db, frame.session_id, nextStatus, {
-				lastError
-			}).catch(err => {
-				this.log.error({ err }, 'failed to sync worker_exited status')
-			})
-
-			this.sse.publishRaw(frame.session_id, 'status', {
-				sessionId: frame.session_id,
-				state: nextStatus,
-			})
-			this.publishUserSessionStatus(frame.session_id, {
-				status: nextStatus,
-				kind: 'worker_exited',
-				lastError,
+		const runtime = this.getOrCreateRuntime(sessionId)
+		const applied = runtime.appliedModel
+		if (
+			ensured.reused &&
+			(!applied || applied.epoch !== ensured.epoch || applied.key !== modelCacheKey)
+		) {
+			await this.connections.sendCommandAndWaitResult(sessionId, {
+				type: 'set_model',
+				req_id: uuidv7(),
+				model_config: modelConfig,
 			})
 		}
-	}
-
-	private onSessionEvent(frame: UpstreamEvent): void {
-		this.getRing(frame.session_id).push(frame)
-		this.sse.publishEvent(frame)
-
-		if (frame.kind === 'status') {
-			void updateSessionStatus(this.db, frame.session_id, 'running', {
-				lastRunAt: new Date()
-			}).catch(err => {
-				this.log.error({ err }, 'failed, to mark session running')
-			})
-			this.publishUserSessionStatus(frame.session_id, {
-				status: 'running',
-				kind: 'status',
-				seq: frame.seq,
-				epoch: frame.epoch,
-			})
-		} else if (frame.kind === 'done') {
-			const aborted = Boolean((frame.payload as { aborted?: boolean } | null)?.aborted)
-			void updateSessionStatus(this.db, frame.session_id, 'idle', { lastError: null })
-				.catch((err) => {
-					this.log.error({ err }, 'failed to mark session idle')
-				})
-			this.publishUserSessionStatus(frame.session_id, {
-				status: 'idle',
-				kind: 'done',
-				aborted,
-				lastError: null,
-				seq: frame.seq,
-				epoch: frame.epoch,
-			})
-		} else if (frame.kind === 'error') {
-			const msg = (frame.payload as { message?: string } | null)?.message ?? 'unknown error'
-			void updateSessionStatus(this.db, frame.session_id, 'failed', { lastError: msg })
-				.catch(err => {
-					this.log.error({ err }, 'failed to mark session failed')
-				})
-			this.publishUserSessionStatus(frame.session_id, {
-				status: 'failed',
-				kind: 'error',
-				lastError: msg,
-				seq: frame.seq,
-				epoch: frame.epoch,
-			})
-		} else if (frame.kind === 'title') {
-			const title = (frame.payload as { title?: string } | null)?.title
-			if (typeof title === 'string' && title.length > 0) {
-				this.publishUserSessionTitle(frame.session_id, {
-					title,
-					seq: frame.seq,
-					epoch: frame.epoch,
-				})
-			}
-		}
+		runtime.appliedModel = { epoch: ensured.epoch, key: modelCacheKey }
 	}
 }

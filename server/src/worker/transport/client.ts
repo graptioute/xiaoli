@@ -1,12 +1,17 @@
-import {AppError, Errors} from '../lib/errors.ts'
+import {AppError, Errors} from '../../lib/errors.ts'
 import type {
 	AgentSessionMessagesResponse,
 	AgentStatusResponse,
 	EnsureSessionBody,
 	EnsureSessionResponse
-} from '../protocol/protocol.ts'
+} from '../../protocol/protocol.ts'
 
 
+/**
+ * Worker Agent 控制面 HTTP 客户端。
+ * 统一附带 Bearer `joinToken` 鉴权头，并将 HTTP 404 映射为 `Errors.notFound`、
+ * 网络异常与其他非 2xx 响应映射为 `AppError(502)`。
+ */
 export class AgentClient {
 	private readonly baseUrl: string
 	private readonly joinToken: string | null
@@ -16,18 +21,17 @@ export class AgentClient {
 		this.joinToken = joinToken
 	}
 
+	/** 确保指定会话的 Worker 子进程已启动就绪（已存在则复用并标记 `reused: true`）。 */
 	ensureSession(body: EnsureSessionBody): Promise<EnsureSessionResponse> {
 		return this.request<EnsureSessionResponse>('POST', '/sessions', body)
 	}
 
+	/** 获取 Agent 当前负载及所有活跃会话摘要，供健康巡检与断线自动重挂使用。 */
 	getStatus(): Promise<AgentStatusResponse> {
 		return this.request<AgentStatusResponse>('GET', '/agent/status')
 	}
 
-	shutdownSession(sessionId: string): Promise<{ ok: boolean }> {
-		return this.request('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
-	}
-
+	/** 拉取指定会话 JSONL 文件中的分页历史消息。 */
 	getSessionMessages(params: {
 		sessionId: string,
 		userId: string,

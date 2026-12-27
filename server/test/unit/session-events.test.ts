@@ -8,8 +8,8 @@ import {registerSessionRoutes} from '../../src/http/routes/sessions.routes.ts'
 import type {RouteContext} from '../../src/http/context.ts'
 import type {SessionRow} from '../../src/store/schema.ts'
 import type {WorkerManager} from '../../src/worker/manager.ts'
-import {SessionEventRing} from '../../src/worker/ring.ts'
-import {SseHub} from '../../src/worker/sse-hub.ts'
+import {SessionEventRing} from '../../src/worker/sse/ring.ts'
+import {SseHub} from '../../src/worker/sse/sse-hub.ts'
 
 type ParsedSseEvent = {
 	id?: string

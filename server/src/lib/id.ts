@@ -1,17 +1,22 @@
-import { randomBytes } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { Snowflake } from './snowflake.ts'
 
-export function uuidv7(): string {
-	const bytes = randomBytes(16)
-	const now = Date.now()
+let generator: Snowflake | null = null
 
-	// 写入 48-bit 毫秒时间戳（大端序）
-	bytes.writeUIntBE(now, 0, 6)
-	// version = 7 (0111xxxx)
-	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70
-	// variant = RFC 4122 (10xxxxxx)
-	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+/** 进程启动时以配置的 nodeId 初始化全局 Snowflake 生成器 */
+export function initIdGenerator(nodeId: number): void {
+	generator = new Snowflake(nodeId)
+}
 
-	const hex = bytes.toString('hex')
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+/** 生成落库实体 ID（Snowflake 十进制字符串） */
+export function newId(): string {
+	if (!generator) {
+		throw new Error('id generator not initialized: call initIdGenerator() first')
+	}
+	return generator.next()
+}
 
+/** 生成不落库的关联 ID（如 worker 指令 req_id、JWT jti） */
+export function newRequestId(): string {
+	return randomUUID()
 }

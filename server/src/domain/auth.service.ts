@@ -4,7 +4,7 @@ import { hashPassword, validatePasswordPolicy, verifyPassword } from '../auth/pa
 import type { ServerConfig } from '../config.ts'
 import { randomToken, sha256Hex } from '../lib/crypto.ts'
 import { Errors } from '../lib/errors.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { newId, newRequestId } from '../lib/id.ts'
 import type { AppDb } from '../store/db.ts'
 import type { RedisAuthTokenStore } from '../store/repositories/auth-token.redis.ts'
 import {
@@ -89,7 +89,7 @@ export class AuthService {
 
 		await this.guard.reset(input.ip, username)
 		const now = new Date()
-		const familyId = uuidv7()
+		const familyId = newId()
 		await updateLastLogin(this.db, user.id, now)
 		const tokens = await this.issuePair(user, familyId, input.ip, input.userAgent)
 
@@ -130,7 +130,7 @@ export class AuthService {
 			expectedTokenVersion: user.token_version,
 			ttlSec: this.config.refreshTtlSec,
 			newRecord: {
-				id: uuidv7(),
+				id: newId(),
 				userId: user.id,
 				familyId: record.familyId,
 				tokenVersion: user.token_version,
@@ -155,7 +155,7 @@ export class AuthService {
 				role: user.role,
 				tokenVersion: user.token_version,
 				familyId: record.familyId,
-				jti: uuidv7(),
+				jti: newRequestId(),
 				ttlSec: this.config.accessTtlSec
 			},
 			this.config.jwtSecret
@@ -216,7 +216,7 @@ export class AuthService {
 		const newHash = await hashPassword(input.newPassword)
 		const nextVersion = await updatePasswordAndBumpVersion(this.db, user.id, newHash)
 		const updatedUser: UserRow = { ...user, token_version: nextVersion, must_change_password: 0 }
-		const tokens = await this.issuePair(updatedUser, uuidv7(), input.ip, input.userAgent)
+		const tokens = await this.issuePair(updatedUser, newId(), input.ip, input.userAgent)
 
 		await this.tokenStore.setUserAuthState(user.id, {
 			disabled: false,
@@ -271,7 +271,7 @@ export class AuthService {
 		await this.tokenStore.saveRefreshToken(
 			sha256Hex(refreshToken),
 			{
-				id: uuidv7(),
+				id: newId(),
 				userId: user.id,
 				familyId,
 				tokenVersion: user.token_version,
@@ -289,7 +289,7 @@ export class AuthService {
 				role: user.role,
 				tokenVersion: user.token_version,
 				familyId,
-				jti: uuidv7(),
+				jti: newRequestId(),
 				ttlSec: this.config.accessTtlSec
 			},
 			this.config.jwtSecret

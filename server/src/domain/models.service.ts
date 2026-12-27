@@ -1,6 +1,6 @@
 import { decryptSecret, encryptSecret } from '../lib/crypto.ts'
 import { Errors } from '../lib/errors.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { newId } from '../lib/id.ts'
 import type { ModelCompatConfig, ModelCostConfig, RuntimeModelConfig, ThinkingLevel } from '../protocol/protocol.ts'
 import { type AppDb, withTransaction } from '../store/db.ts'
 import {
@@ -316,7 +316,7 @@ export class ModelService {
 				? encryptSecret(input.apiKey.trim(), this.masterKey)
 				: null
 
-		const id = uuidv7()
+		const id = newId()
 		await createProvider(this.db, {
 			id,
 			code,
@@ -412,7 +412,7 @@ export class ModelService {
 			throw Errors.conflict(`模型已存在: ${provider.code}/${modelId}`)
 		}
 
-		const id = uuidv7()
+		const id = newId()
 		const now = new Date()
 		const reasoning = input.reasoning ? 1 : 0
 

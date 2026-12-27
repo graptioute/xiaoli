@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify'
 import { AppError } from '../lib/errors.ts'
-import { uuidv7 } from '../lib/id.ts'
+import { newRequestId } from '../lib/id.ts'
 import type { AgentSessionMessagesResponse, EnsureSessionResponse, RuntimeModelConfig } from '../protocol/protocol.ts'
 import type { AppDb } from '../store/db.ts'
 import { type SessionRuntime, UpstreamFrameHandler } from './frame-handler.ts'
@@ -135,7 +135,7 @@ export class WorkerManager {
 		try {
 			await this.connections.sendCommandAndWaitResult(sessionId, {
 				type: 'set_model',
-				req_id: uuidv7(),
+				req_id: newRequestId(),
 				model_config: modelConfig
 			})
 			const runtime = this.getOrCreateRuntime(sessionId)
@@ -171,7 +171,7 @@ export class WorkerManager {
 	}): Promise<{ reqId: string; sessionFile: string; piSessionId: string }> {
 		this.registerSessionOwner(input.sessionId, input.userId)
 		const ensured = await this.client.ensureSession({
-			req_id: uuidv7(),
+			req_id: newRequestId(),
 			session_id: input.sessionId,
 			user_id: input.userId,
 			workspace_id: input.workspaceId,
@@ -185,7 +185,7 @@ export class WorkerManager {
 		// 必须在下发 prompt 前确认模型切换完成，保证本轮生成使用最新模型
 		await this.syncModelIfNeeded(input.sessionId, ensured, input.modelConfig, input.modelCacheKey)
 
-		const reqId = uuidv7()
+		const reqId = newRequestId()
 		await this.connections.sendCommand(input.sessionId, {
 			type: 'prompt',
 			req_id: reqId,
@@ -217,7 +217,7 @@ export class WorkerManager {
 	async abort(sessionId: string): Promise<void> {
 		await this.connections.sendCommand(sessionId, {
 			type: 'abort',
-			req_id: uuidv7()
+			req_id: newRequestId()
 		})
 	}
 
@@ -256,7 +256,7 @@ export class WorkerManager {
 		) {
 			await this.connections.sendCommandAndWaitResult(sessionId, {
 				type: 'set_model',
-				req_id: uuidv7(),
+				req_id: newRequestId(),
 				model_config: modelConfig
 			})
 		}

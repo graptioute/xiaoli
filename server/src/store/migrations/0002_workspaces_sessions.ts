@@ -4,8 +4,8 @@ import { sql } from 'kysely'
 export async function up(db: Kysely<unknown>): Promise<void> {
 	await sql`
     CREATE TABLE workspaces (
-      id CHAR(36) NOT NULL,
-      user_id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
+      user_id BIGINT UNSIGNED NOT NULL,
       name VARCHAR(128) NOT NULL,
       slug VARCHAR(128) NOT NULL,
       path VARCHAR(512) NOT NULL,
@@ -28,9 +28,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE sessions (
-      id CHAR(36) NOT NULL,
-      user_id CHAR(36) NOT NULL,
-      workspace_id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
+      user_id BIGINT UNSIGNED NOT NULL,
+      workspace_id BIGINT UNSIGNED NOT NULL,
       title VARCHAR(255) NOT NULL,
       pi_session_id VARCHAR(128) NULL,
       session_file VARCHAR(512) NULL,
@@ -54,8 +54,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE message_receipts (
-      id CHAR(36) NOT NULL,
-      session_id CHAR(36) NOT NULL,
+      id BIGINT UNSIGNED NOT NULL,
+      session_id BIGINT UNSIGNED NOT NULL,
       client_message_id VARCHAR(128) NOT NULL,
       created_at DATETIME(3) NOT NULL,
       PRIMARY KEY (id),
@@ -67,7 +67,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 	await sql`
     CREATE TABLE worker_sessions (
-      session_id CHAR(36) NOT NULL,
+      session_id BIGINT UNSIGNED NOT NULL,
       pid INT NOT NULL,
       state VARCHAR(16) NOT NULL,
       started_at DATETIME(3) NOT NULL,

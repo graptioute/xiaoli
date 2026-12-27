@@ -625,6 +625,8 @@ describe('readSessionMessages, HTTP route & pi SessionManager round-trip', () =>
 		assert.equal(body.messages.length, 2)
 		assert.equal(body.messages[0]?.text, '你好小荔')
 		assert.deepEqual(body.messages[1]?.parts, [{ type: 'text', text: '你好，有什么可以帮您？' }])
+		assert.equal((body.messages[1] as { provider?: string }).provider, 'deepseek')
+		assert.equal((body.messages[1] as { model?: string }).model, 'deepseek-chat')
 
 		const badLimit = await app.inject({
 			method: 'GET',

@@ -17,17 +17,27 @@ export type MappedEvent = {
  */
 export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[] {
 	let pendingTerminalError: { message: string; retryable: boolean } | null = null
+	let lastProvider: string | null = null
+	let lastModel: string | null = null
 
 	return (event: AgentSessionEvent): MappedEvent[] => {
 		switch (event.type) {
 			case 'agent_start':
 				pendingTerminalError = null
+				lastProvider = null
+				lastModel = null
 				return [{ kind: 'status', payload: { state: 'running' } }]
 
 			case 'message_end': {
 				const msg = event.message
 				if (msg && typeof msg === 'object' && msg.role === 'assistant') {
 					const raw = msg as unknown as Record<string, unknown>
+					if (typeof raw.provider === 'string' && raw.provider.length > 0) {
+						lastProvider = raw.provider
+					}
+					if (typeof raw.model === 'string' && raw.model.length > 0) {
+						lastModel = raw.model
+					}
 					if (raw.stopReason === 'error') {
 						const errText =
 							typeof raw.errorMessage === 'string' && raw.errorMessage.trim().length > 0
@@ -45,8 +55,19 @@ export function createEventMapper(): (event: AgentSessionEvent) => MappedEvent[]
 
 			case 'agent_settled': {
 				const terminalError = pendingTerminalError
+				const provider = lastProvider
+				const model = lastModel
 				pendingTerminalError = null
-				const doneEvent: MappedEvent = { kind: 'done', payload: { aborted: event.aborted } }
+				lastProvider = null
+				lastModel = null
+				const doneEvent: MappedEvent = {
+					kind: 'done',
+					payload: {
+						aborted: event.aborted,
+						...(provider ? { provider } : {}),
+						...(model ? { model } : {}),
+					},
+				}
 				if (!event.aborted && terminalError) {
 					return [{ kind: 'error', payload: terminalError }, doneEvent]
 				}

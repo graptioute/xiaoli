@@ -66,8 +66,7 @@ function toDownFrame(msg: SessionClientFrame): DownFrame | null {
 			return {
 				type: 'set_model',
 				req_id: msg.req_id,
-				model: msg.model,
-				thinking: msg.thinking,
+				model_config: msg.model_config,
 			}
 		default:
 			return null
@@ -211,14 +210,21 @@ export async function registerEventRoutes(app: FastifyInstance, { manager }: Rou
 			return
 		}
 
-		if (msg.type === 'set_model' && typeof msg.model !== 'string') {
+		if (
+			msg.type === 'set_model' &&
+			(!msg.model_config ||
+				typeof msg.model_config.provider !== 'string' ||
+				!msg.model_config.provider.trim() ||
+				typeof msg.model_config.model !== 'string' ||
+				!msg.model_config.model.trim())
+		) {
 			sendFrame(socket, {
 				type: 'ack',
 				session_id: sessionId,
 				epoch: current.epoch,
 				req_id: reqId,
 				ok: false,
-				error: 'set_model command requires string model',
+				error: 'set_model command requires model_config with provider and model',
 			})
 			return
 		}

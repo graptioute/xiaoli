@@ -10,20 +10,27 @@ import type {RouteContext, SessionMessagesQuery, SessionParams} from './types.ts
 export async function registerSessionRoutes(app: FastifyInstance, { config, manager }: RouteContext): Promise<void> {
 	app.post('/sessions', async (request, reply) => {
 		const body = request.body as EnsureSessionBody
-		const provider = body.provider ?? config.defaultModel.provider
-		const model = body.model ?? config.defaultModel.model
-		const api = body.api ?? config.defaultModel.api
-		const baseUrl = body.base_url ?? config.defaultModel.baseUrl
-		const apiKey = body.api_key ?? config.defaultModel.apiKey
-		const maxTokens = body.max_tokens ?? config.defaultModel.maxTokens
-		const initConfig: Record<string, unknown> = {
-			provider,
-			model,
-			...(api ? { api } : {}),
-			...(baseUrl ? { base_url: baseUrl } : {}),
-			...(apiKey ? { api_key: apiKey } : {}),
-			...(maxTokens ? { max_tokens: maxTokens } : {}),
-			...(body.thinking_level ? { thinking_level: body.thinking_level } : {}),
+		let initConfig: Record<string, unknown>
+		if (body.model_config && body.model_config.provider && body.model_config.model) {
+			initConfig = {
+				model_config: body.model_config,
+			}
+		} else {
+			const provider = body.provider ?? config.defaultModel.provider
+			const model = body.model ?? config.defaultModel.model
+			const api = body.api ?? config.defaultModel.api
+			const baseUrl = body.base_url ?? config.defaultModel.baseUrl
+			const apiKey = body.api_key ?? config.defaultModel.apiKey
+			const maxTokens = body.max_tokens ?? config.defaultModel.maxTokens
+			initConfig = {
+				provider,
+				model,
+				...(api ? { api } : {}),
+				...(baseUrl ? { base_url: baseUrl } : {}),
+				...(apiKey ? { api_key: apiKey } : {}),
+				...(maxTokens ? { max_tokens: maxTokens } : {}),
+				...(body.thinking_level ? { thinking_level: body.thinking_level } : {}),
+			}
 		}
 		const start: StartRequest = {
 			sessionId: body.session_id,

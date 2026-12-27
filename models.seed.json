@@ -1,0 +1,65 @@
+{
+	"providers": [
+		{
+			"code": "deepseek",
+			"name": "DeepSeek",
+			"api": "openai-completions",
+			"baseUrl": "https://api.deepseek.com",
+			"apiKeyEnv": "DEEPSEEK_API_KEY",
+			"enabled": true,
+			"sortOrder": 10,
+			"models": [
+				{
+					"modelId": "deepseek-flash",
+					"displayName": "DeepSeek V4.1 Flash",
+					"description": "DeepSeek-V4.1-Flash，支持思考与非思考模式切换、图文输入与工具调用",
+					"reasoning": true,
+					"defaultThinking": "high",
+					"contextWindow": 1000000,
+					"maxTokens": 384000,
+					"inputModalities": ["text", "image"],
+					"cost": {
+						"input": 0.3,
+						"output": 1.2,
+						"cacheRead": 0.006,
+						"cacheWrite": 0
+					},
+					"compat": {
+						"supportsStore": false,
+						"maxTokensField": "max_tokens",
+						"thinkingFormat": "deepseek",
+						"requiresReasoningContentOnAssistantMessages": true
+					},
+					"isDefault": true,
+					"enabled": true,
+					"sortOrder": 10
+				},
+				{
+					"modelId": "deepseek-v4-pro",
+					"displayName": "DeepSeek V4 Pro",
+					"description": "DeepSeek-V4-Pro，面向高阶复杂推理与生成任务，支持思考与非思考模式",
+					"reasoning": true,
+					"defaultThinking": "high",
+					"contextWindow": 1000000,
+					"maxTokens": 384000,
+					"inputModalities": ["text"],
+					"cost": {
+						"input": 1.32,
+						"output": 3.96,
+						"cacheRead": 0.044,
+						"cacheWrite": 0
+					},
+					"compat": {
+						"supportsStore": false,
+						"maxTokensField": "max_tokens",
+						"thinkingFormat": "deepseek",
+						"requiresReasoningContentOnAssistantMessages": true
+					},
+					"isDefault": false,
+					"enabled": true,
+					"sortOrder": 20
+				}
+			]
+		}
+	]
+}

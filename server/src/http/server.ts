@@ -2,6 +2,7 @@ import type {AppInstance, RouteContext} from './context.ts'
 import type {ServerConfig} from '../config.ts'
 import type {AppDb} from '../store/db.ts'
 import {AuthService} from '../domain/auth.service.ts'
+import {ModelService} from '../domain/models.service.ts'
 import {SessionService} from '../domain/sessions.service.ts'
 import {WorkspaceService} from '../domain/workspace.service.ts'
 import {RedisLoginGuard} from '../auth/guard/RedisLoginGuard.ts'
@@ -14,6 +15,7 @@ import {registerAuthHook} from './hooks/auth.ts'
 import {registerOriginCheck} from './hooks/origin.ts'
 import {registerAuthRoutes} from './routes/auth.routes.ts'
 import {registerHealthRoutes} from './routes/health.routes.ts'
+import {registerModelRoutes} from './routes/models.routes.ts'
 import {registerSessionRoutes} from './routes/sessions.routes.ts'
 import {registerWorkspaceRoutes} from './routes/workspaces.routes.ts'
 import type {AppRedis} from '../store/redis.ts'
@@ -46,6 +48,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 	}
 
 	let workerManager: WorkerManager | undefined
+	let modelsService: ModelService | undefined
 	let workspacesService: WorkspaceService | undefined
 	let sessionsService: SessionService | undefined
 	if (deps.db) {
@@ -58,8 +61,9 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		if (deps.connectAgent ?? true) {
 			workerManager.start()
 		}
+		modelsService = new ModelService(deps.db, config.masterKey)
 		workspacesService = new WorkspaceService(deps.db)
-		sessionsService = new SessionService(deps.db, workspacesService, workerManager)
+		sessionsService = new SessionService(deps.db, workspacesService, workerManager, modelsService)
 	}
 
 	const context: RouteContext = {
@@ -68,6 +72,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		db: deps.db,
 		redis: deps.redis,
 		authService,
+		modelsService,
 		workspacesService,
 		sessionsService,
 		workerManager,
@@ -79,6 +84,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 
 	await registerHealthRoutes(app, context)
 	await registerAuthRoutes(app, context)
+	await registerModelRoutes(app, context)
 	await registerWorkspaceRoutes(app, context)
 	await registerSessionRoutes(app, context)
 

@@ -1,10 +1,16 @@
 import {SseHub} from './sse-hub.ts'
 import {AgentClient} from './client.ts'
-import type {AgentSessionMessagesResponse, SessionServerFrame, UpstreamEvent} from '../protocol/protocol.ts'
+import type {
+	AgentSessionMessagesResponse,
+	RuntimeModelConfig,
+	SessionServerFrame,
+	UpstreamEvent,
+} from '../protocol/protocol.ts'
 import {SessionStreamPool} from './events-stream.ts'
 import type {AppDb} from '../store/db.ts'
 import type {FastifyBaseLogger} from 'fastify'
 import {SessionEventRing} from './ring.ts'
+import {AppError} from '../lib/errors.ts'
 import {uuidv7} from '../lib/id.ts'
 import {updateSessionStatus} from '../store/repositories/sessions.repo.ts'
 
@@ -19,6 +25,7 @@ export class WorkerManager {
 	private readonly log: FastifyBaseLogger
 	private readonly rings = new Map<string, SessionEventRing>()
 	private readonly sessionOwners = new Map<string, string>()
+	private readonly appliedModelKeys = new Map<string, { epoch: string, key: string }>()
 	private readonly statusPollMs: number
 	private readonly offlineThresholdMs: number
 
@@ -91,11 +98,54 @@ export class WorkerManager {
 		})
 	}
 
+	notifySessionModel(
+		userId: string,
+		sessionId: string,
+		payload: { modelId: string | null, model: string | null, thinking: string | null },
+	): void {
+		this.registerSessionOwner(sessionId, userId)
+		this.sse.publishRaw(sessionId, 'model_changed', {
+			sessionId,
+			...payload,
+		})
+		this.sse.publishUser(userId, 'session_model', {
+			sessionId,
+			...payload,
+			updatedAt: new Date().toISOString(),
+		})
+	}
+
+	async syncLiveModel(
+		sessionId: string,
+		modelConfig: RuntimeModelConfig,
+		modelCacheKey: string,
+	): Promise<boolean> {
+		try {
+			await this.streams.sendCommandAndWaitResult(sessionId, {
+				type: 'set_model',
+				req_id: uuidv7(),
+				model_config: modelConfig,
+			})
+			const epoch = this.getRing(sessionId).epoch
+			if (epoch) {
+				this.appliedModelKeys.set(sessionId, { epoch, key: modelCacheKey })
+			}
+			return true
+		} catch (err) {
+			if (err instanceof AppError && err.statusCode === 404) {
+				return false
+			}
+			throw err
+		}
+	}
+
 	async sendMessage(input: {
 		sessionId: string,
 		userId: string,
 		workspaceId: string,
 		sessionFile?: string | null,
+		modelConfig?: RuntimeModelConfig,
+		modelCacheKey?: string,
 		text: string,
 		behaviour?: 'new' | 'steer' | 'follow_up',
 		clientMessageId?: string
@@ -107,10 +157,23 @@ export class WorkerManager {
 			user_id: input.userId,
 			workspace_id: input.workspaceId,
 			session_file: input.sessionFile ?? null,
+			...(input.modelConfig ? { model_config: input.modelConfig } : {}),
 		})
 
 		this.getRing(input.sessionId).syncEpoch(ensured.epoch)
 		await this.streams.ensureConnected(input.sessionId, ensured.epoch)
+
+		if (input.modelConfig && input.modelCacheKey) {
+			const applied = this.appliedModelKeys.get(input.sessionId)
+			if (ensured.reused && (!applied || applied.epoch !== ensured.epoch || applied.key !== input.modelCacheKey)) {
+				await this.streams.sendCommandAndWaitResult(input.sessionId, {
+					type: 'set_model',
+					req_id: uuidv7(),
+					model_config: input.modelConfig,
+				})
+			}
+			this.appliedModelKeys.set(input.sessionId, { epoch: ensured.epoch, key: input.modelCacheKey })
+		}
 
 		const reqId = uuidv7()
 		await this.streams.sendCommand(input.sessionId, {
@@ -151,6 +214,7 @@ export class WorkerManager {
 		this.streams.closeSession(sessionId)
 		this.rings.delete(sessionId)
 		this.sessionOwners.delete(sessionId)
+		this.appliedModelKeys.delete(sessionId)
 	}
 
 	private publishUserSessionStatus(
@@ -254,6 +318,7 @@ export class WorkerManager {
 		}
 
 		if (frame.type === 'worker_exited') {
+			this.appliedModelKeys.delete(frame.session_id)
 			const nextStatus = frame.exit_code === 0 ? 'idle' : 'interrupted'
 			const lastError =
 				frame.exit_code === 0

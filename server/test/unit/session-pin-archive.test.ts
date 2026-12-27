@@ -2,6 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import Fastify from 'fastify'
 import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
 import {SessionService} from '../../src/domain/sessions.service.ts'
+import type {ModelService} from '../../src/domain/models.service.ts'
 import type {WorkspaceService} from '../../src/domain/workspace.service.ts'
 import {registerErrorHandlers} from '../../src/http/errors.ts'
 import {registerSessionRoutes} from '../../src/http/routes/sessions.routes.ts'
@@ -21,6 +22,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		pi_session_id: null,
 		session_file: null,
 		status: 'idle',
+		model_id: null,
 		model: null,
 		thinking: null,
 		last_run_at: null,
@@ -66,6 +68,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
+			{} as ModelService,
 		)
 
 		findSpy.mockResolvedValueOnce(makeSessionRow())
@@ -95,6 +98,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
+			{} as ModelService,
 		)
 
 		findSpy.mockResolvedValueOnce(
@@ -130,6 +134,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ sendMessage } as unknown as WorkerManager,
+			{} as ModelService,
 		)
 
 		await expect(
@@ -146,6 +151,7 @@ describe('SessionService pin & archive', () => {
 			workspaceId: 'ws-1',
 			title: '测试会话',
 			status: 'idle',
+			modelId: null,
 			model: null,
 			thinking: null,
 			lastError: null,
@@ -225,6 +231,7 @@ describe('SessionService pin & archive', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{} as WorkerManager,
+			{} as ModelService,
 		)
 
 		findSpy.mockResolvedValueOnce(makeSessionRow())

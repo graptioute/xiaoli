@@ -49,7 +49,9 @@ export interface Database {
 	workspaces: WorkspacesTable,
 	sessions: SessionsTable,
 	message_receipts: MessageReceiptsTable,
-	worker_sessions: WorkerSessionTable
+	worker_sessions: WorkerSessionTable,
+	model_providers: ModelProvidersTable,
+	models: ModelsTable
 }
 
 export type UserRow = Selectable<UsersTable>
@@ -83,6 +85,7 @@ export interface SessionsTable {
 	pi_session_id: string | null,
 	session_file: string | null,
 	status: Generated<SessionStatus>,
+	model_id: string | null,
 	model: string | null,
 	thinking: string | null,
 	last_run_at: Date | null,
@@ -109,7 +112,50 @@ export interface WorkerSessionTable {
 	lease_expires_at: Date,
 }
 
+export interface ModelProvidersTable {
+	id: string,
+	code: string,
+	name: string,
+	api: Generated<string>,
+	base_url: string | null,
+	api_key_enc: Buffer | null,
+	headers_json: unknown,
+	enabled: Generated<number>,
+	sort_order: Generated<number>,
+	created_at: Date,
+	updated_at: Date,
+}
+
+export interface ModelsTable {
+	id: string,
+	provider_id: string,
+	model_id: string,
+	display_name: string,
+	description: string | null,
+	api: string | null,
+	reasoning: Generated<number>,
+	default_thinking: string | null,
+	context_window: Generated<number>,
+	max_tokens: Generated<number>,
+	input_modalities_json: unknown,
+	cost_json: unknown,
+	compat_json: unknown,
+	is_default: Generated<number>,
+	enabled: Generated<number>,
+	sort_order: Generated<number>,
+	created_at: Date,
+	updated_at: Date,
+}
+
 export type WorkspaceRow = Selectable<WorkspacesTable>
 export type NewWorkSpace = Insertable<WorkspacesTable>
 export type SessionRow = Selectable<SessionsTable>
 export type NewSession = Insertable<SessionsTable>
+
+export type ModelProviderRow = Selectable<ModelProvidersTable>
+export type NewModelProvider = Insertable<ModelProvidersTable>
+export type ModelProviderPatch = Updateable<ModelProvidersTable>
+
+export type ModelRow = Selectable<ModelsTable>
+export type NewModel = Insertable<ModelsTable>
+export type ModelPatch = Updateable<ModelsTable>

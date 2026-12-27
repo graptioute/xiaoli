@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import Fastify from 'fastify'
 import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
 import {SessionService} from '../../src/domain/sessions.service.ts'
+import type {ModelService} from '../../src/domain/models.service.ts'
 import type {WorkspaceService} from '../../src/domain/workspace.service.ts'
 import {AppError} from '../../src/lib/errors.ts'
 import {registerErrorHandlers} from '../../src/http/errors.ts'
@@ -22,6 +23,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		pi_session_id: null,
 		session_file: null,
 		status: 'idle',
+		model_id: null,
 		model: null,
 		thinking: null,
 		last_run_at: null,
@@ -43,6 +45,7 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ getSessionMessages } as unknown as WorkerManager,
+			{} as ModelService,
 		)
 
 		findSpy.mockResolvedValueOnce(undefined)
@@ -77,6 +80,7 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ getSessionMessages } as unknown as WorkerManager,
+			{} as ModelService,
 		)
 
 		const result = await service.getMessages('user-1', 'sess-1', { limit: 25, before: 'm2' })

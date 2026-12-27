@@ -58,6 +58,22 @@ export async function updateSessionTitle(db: DbExecutor, id: string, title: stri
 		.execute()
 }
 
+export async function updateSessionModel(
+	db: DbExecutor,
+	id: string,
+	patch: { modelId: string | null, model: string | null, thinking: string | null },
+): Promise<void> {
+	await db.updateTable('sessions')
+		.set({
+			model_id: patch.modelId,
+			model: patch.model,
+			thinking: patch.thinking,
+			updated_at: new Date(),
+		})
+		.where('id', '=', id)
+		.execute()
+}
+
 export async function updateSessionPin(db: DbExecutor, id: string, pinnedAt: Date | null): Promise<void> {
 	await db.updateTable('sessions')
 		.set({ pinned_at: pinnedAt })

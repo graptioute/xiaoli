@@ -300,4 +300,73 @@ describe('SessionStreamPool & SessionEventRing', () => {
 		expect(ring.latestSeq).toBe(1)
 		expect(ring.since(1).map((f) => (f.payload as { text: string }).text)).toEqual(['fresh'])
 	})
+
+	it('sendCommandAndWaitResult resolves only after result ok=true and rejects on ack/result errors', async () => {
+		const srv = await startWsServer({
+			onConnection: (ws) => {
+				ws.on('message', (raw) => {
+					const cmd = JSON.parse(raw.toString('utf8')) as SessionClientFrame
+					if (cmd.req_id === 'req-ok') {
+						ws.send(JSON.stringify({ type: 'ack', session_id: 's-1', epoch: 'e-1', req_id: cmd.req_id, ok: true }))
+						setTimeout(() => {
+							ws.send(JSON.stringify({ type: 'result', session_id: 's-1', epoch: 'e-1', req_id: cmd.req_id, ok: true }))
+						}, 20)
+					} else if (cmd.req_id === 'req-res-fail') {
+						ws.send(JSON.stringify({ type: 'ack', session_id: 's-1', epoch: 'e-1', req_id: cmd.req_id, ok: true }))
+						setTimeout(() => {
+							ws.send(
+								JSON.stringify({
+									type: 'result',
+									session_id: 's-1',
+									epoch: 'e-1',
+									req_id: cmd.req_id,
+									ok: false,
+									error: 'invalid api key',
+								}),
+							)
+						}, 20)
+					} else if (cmd.req_id === 'req-ack-fail') {
+						ws.send(
+							JSON.stringify({
+								type: 'ack',
+								session_id: 's-1',
+								epoch: 'e-1',
+								req_id: cmd.req_id,
+								ok: false,
+								error: 'bad frame',
+							}),
+						)
+					}
+				})
+			},
+		})
+		cleanups.push(srv.close)
+
+		const pool = new SessionStreamPool(srv.url, null, noopLog, () => undefined)
+		cleanups.push(async () => pool.closeAll())
+
+		await pool.ensureConnected('s-1', 'e-1')
+
+		await pool.sendCommandAndWaitResult('s-1', {
+			type: 'set_model',
+			req_id: 'req-ok',
+			model_config: { provider: 'deepseek', model: 'deepseek-chat' },
+		})
+
+		await expect(
+			pool.sendCommandAndWaitResult('s-1', {
+				type: 'set_model',
+				req_id: 'req-res-fail',
+				model_config: { provider: 'deepseek', model: 'deepseek-chat' },
+			}),
+		).rejects.toMatchObject({ message: 'invalid api key' })
+
+		await expect(
+			pool.sendCommandAndWaitResult('s-1', {
+				type: 'set_model',
+				req_id: 'req-ack-fail',
+				model_config: { provider: 'deepseek', model: 'deepseek-chat' },
+			}),
+		).rejects.toMatchObject({ message: 'bad frame' })
+	})
 })

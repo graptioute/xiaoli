@@ -4,13 +4,13 @@
 //   - src/session/runtime/event-mapper.ts（流式增量、工具调用、stopReason 兜底）
 //   - src/session/runtime/proc-runtime.ts（init、并发 prompt/steer、set_model、abort、shutdown）
 
+import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import assert from 'node:assert/strict'
-import {describe, it} from 'node:test'
-import type {AgentSessionEvent} from '@earendil-works/pi-coding-agent'
-import type {UpFrame} from '../src/protocol/frames.ts'
-import {createEventMapper} from '../src/session/runtime/event-mapper.ts'
-import {type ProcSessionHandle, SessionProcRuntime} from '../src/session/runtime/proc-runtime.ts'
-import {DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE} from '../src/session/shared.ts'
+import { describe, it } from 'node:test'
+import type { UpFrame } from '../src/protocol/frames.ts'
+import { createEventMapper } from '../src/session/runtime/event-mapper.ts'
+import { type ProcSessionHandle, SessionProcRuntime } from '../src/session/runtime/proc-runtime.ts'
+import { DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE } from '../src/session/shared.ts'
 
 function asEvent(raw: Record<string, unknown>): AgentSessionEvent {
 	return raw as unknown as AgentSessionEvent

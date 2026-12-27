@@ -1,8 +1,8 @@
-import {decryptSecret, encryptSecret} from '../lib/crypto.ts'
-import {Errors} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
-import type {ModelCompatConfig, ModelCostConfig, RuntimeModelConfig, ThinkingLevel} from '../protocol/protocol.ts'
-import {type AppDb, withTransaction} from '../store/db.ts'
+import { decryptSecret, encryptSecret } from '../lib/crypto.ts'
+import { Errors } from '../lib/errors.ts'
+import { uuidv7 } from '../lib/id.ts'
+import type { ModelCompatConfig, ModelCostConfig, RuntimeModelConfig, ThinkingLevel } from '../protocol/protocol.ts'
+import { type AppDb, withTransaction } from '../store/db.ts'
 import {
 	clearDefaultModels,
 	countModelsByProvider,
@@ -21,12 +21,12 @@ import {
 	type ModelWithProviderRow,
 	parseJsonField,
 	updateModel,
-	updateProvider,
+	updateProvider
 } from '../store/repositories/models.repo.ts'
-import type {ModelProviderRow} from '../store/schema.ts'
+import type { ModelProviderRow } from '../store/schema.ts'
 
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
-export type {ThinkingLevel}
+export type { ThinkingLevel }
 
 const PROVIDER_CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
@@ -174,7 +174,7 @@ function toPublicModelView(row: ModelWithProviderRow): PublicModelView {
 		maxTokens: row.max_tokens,
 		inputModalities: parseInputModalities(row.input_modalities_json),
 		isDefault: row.is_default === 1,
-		sortOrder: row.sort_order,
+		sortOrder: row.sort_order
 	}
 }
 
@@ -190,7 +190,7 @@ function toAdminProviderView(row: ModelProviderRow): AdminProviderView {
 		enabled: row.enabled === 1,
 		sortOrder: row.sort_order,
 		createdAt: row.created_at.toISOString(),
-		updatedAt: row.updated_at.toISOString(),
+		updatedAt: row.updated_at.toISOString()
 	}
 }
 
@@ -216,13 +216,13 @@ function toAdminModelView(row: ModelWithProviderRow): AdminModelView {
 		enabled: row.enabled === 1,
 		sortOrder: row.sort_order,
 		createdAt: row.created_at.toISOString(),
-		updatedAt: row.updated_at.toISOString(),
+		updatedAt: row.updated_at.toISOString()
 	}
 }
 
 function normalizeEffectiveThinking(
 	row: ModelWithProviderRow,
-	requested?: string | null,
+	requested?: string | null
 ): ThinkingLevel | null {
 	if (row.reasoning !== 1) {
 		return null
@@ -252,7 +252,7 @@ export class ModelService {
 
 	async resolveExplicitModel(
 		modelId: string,
-		thinking?: ThinkingLevel | string | null,
+		thinking?: ThinkingLevel | string | null
 	): Promise<ResolvedSessionModel> {
 		const row = await findModelWithProviderById(this.db, modelId)
 		if (!row || row.enabled !== 1 || row.provider_enabled !== 1) {
@@ -263,7 +263,7 @@ export class ModelService {
 
 	async resolveForSessionCreate(
 		modelId?: string,
-		thinking?: ThinkingLevel | null,
+		thinking?: ThinkingLevel | null
 	): Promise<ResolvedSessionModel | null> {
 		if (modelId) {
 			return this.resolveExplicitModel(modelId, thinking)
@@ -277,7 +277,7 @@ export class ModelService {
 
 	async resolveForSessionRun(
 		modelId: string | null,
-		thinking: string | null,
+		thinking: string | null
 	): Promise<ResolvedSessionModel | null> {
 		if (modelId) {
 			return this.resolveExplicitModel(modelId, thinking)
@@ -328,7 +328,7 @@ export class ModelService {
 			enabled: input.enabled === false ? 0 : 1,
 			sort_order: input.sortOrder ?? 0,
 			created_at: now,
-			updated_at: now,
+			updated_at: now
 		})
 
 		const created = await findProviderById(this.db, id)
@@ -438,7 +438,7 @@ export class ModelService {
 				enabled: input.enabled === false ? 0 : 1,
 				sort_order: input.sortOrder ?? 0,
 				created_at: now,
-				updated_at: now,
+				updated_at: now
 			})
 		})
 
@@ -522,7 +522,7 @@ export class ModelService {
 
 	private buildResolvedModel(
 		row: ModelWithProviderRow,
-		requestedThinking?: string | null,
+		requestedThinking?: string | null
 	): ResolvedSessionModel {
 		const effectiveThinking = normalizeEffectiveThinking(row, requestedThinking)
 		const apiKey =
@@ -549,7 +549,7 @@ export class ModelService {
 			input: inputModalities,
 			...(cost ? { cost } : {}),
 			...(compat ? { compat } : {}),
-			...(effectiveThinking ? { thinking_level: effectiveThinking } : {}),
+			...(effectiveThinking ? { thinking_level: effectiveThinking } : {})
 		}
 
 		return {
@@ -557,7 +557,7 @@ export class ModelService {
 			snapshot: `${row.provider_code}/${row.model_id}`,
 			thinking: effectiveThinking,
 			cacheKey: `${row.id}:${effectiveThinking ?? ''}`,
-			runtimeConfig,
+			runtimeConfig
 		}
 	}
 }

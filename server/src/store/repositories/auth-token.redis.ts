@@ -1,4 +1,4 @@
-import type {AppRedis} from '../redis.ts'
+import type { AppRedis } from '../redis.ts'
 
 const PREFIX = 'xiaoli:'
 

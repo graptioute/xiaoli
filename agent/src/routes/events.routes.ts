@@ -1,12 +1,12 @@
 // 单会话全双工 WS 路由：GET /sessions/:id
 // 下行接收 prompt / abort / compact / set_model / shutdown 并回 ack
 // 上行推送 session_snapshot / event / result / worker_exited，支持按 from_seq + epoch 断线补发
-import type {FastifyInstance} from 'fastify'
-import type {WebSocket} from 'ws'
-import type {DownFrame} from '../protocol/frames.ts'
-import type {SessionClientFrame, SessionServerFrame} from '../protocol/protocol.ts'
-import type {SessionExitInfo} from '../session/process.ts'
-import type {RouteContext, SessionParams, SessionStreamQuery} from './types.ts'
+import type { FastifyInstance } from 'fastify'
+import type { WebSocket } from 'ws'
+import type { DownFrame } from '../protocol/frames.ts'
+import type { SessionClientFrame, SessionServerFrame } from '../protocol/protocol.ts'
+import type { SessionExitInfo } from '../session/process.ts'
+import type { RouteContext, SessionParams, SessionStreamQuery } from './types.ts'
 
 export type {SessionExitInfo}
 

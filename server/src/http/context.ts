@@ -1,3 +1,4 @@
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import type {
 	FastifyBaseLogger,
 	FastifyInstance,
@@ -5,17 +6,14 @@ import type {
 	RawRequestDefaultExpression,
 	RawServerDefault
 } from 'fastify'
-
-
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import type {ServerConfig} from '../config.ts'
-import type {AppDb} from '../store/db.ts'
-import type {AppRedis} from '../store/redis.ts'
-import type {AuthService} from '../domain/auth.service.ts'
-import type {ModelService} from '../domain/models.service.ts'
-import type {WorkspaceService} from '../domain/workspace.service.ts'
-import type {WorkerManager} from '../worker/manager.ts'
-import type {SessionService} from '../domain/sessions.service.ts'
+import type { ServerConfig } from '../config.ts'
+import type { AuthService } from '../domain/auth.service.ts'
+import type { ModelService } from '../domain/models.service.ts'
+import type { SessionService } from '../domain/sessions.service.ts'
+import type { WorkspaceService } from '../domain/workspace.service.ts'
+import type { AppDb } from '../store/db.ts'
+import type { AppRedis } from '../store/redis.ts'
+import type { WorkerManager } from '../worker/manager.ts'
 
 
 export type AppInstance = FastifyInstance<

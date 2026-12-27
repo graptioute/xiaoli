@@ -1,11 +1,11 @@
 // 会话生命周期路由：创建/复用（POST /sessions）、强制关闭（DELETE /sessions/:id）与只读历史读取（GET /sessions/:id/messages）
 // 会话运行期间的控制指令（prompt/abort/compact/set_model/shutdown）全部走 WS /sessions/:id
-import type {FastifyInstance} from 'fastify'
-import {PathError} from '../paths.ts'
-import {readSessionMessages} from '../session/history/reader.ts'
-import type {StartRequest} from '../session/manager.ts'
-import type {EnsureSessionBody} from '../protocol/protocol.ts'
-import type {RouteContext, SessionMessagesQuery, SessionParams} from './types.ts'
+import type { FastifyInstance } from 'fastify'
+import { PathError } from '../paths.ts'
+import type { EnsureSessionBody } from '../protocol/protocol.ts'
+import { readSessionMessages } from '../session/history/reader.ts'
+import type { StartRequest } from '../session/manager.ts'
+import type { RouteContext, SessionMessagesQuery, SessionParams } from './types.ts'
 
 export async function registerSessionRoutes(app: FastifyInstance, { config, manager }: RouteContext): Promise<void> {
 	app.post('/sessions', async (request, reply) => {

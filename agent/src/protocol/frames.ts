@@ -1,7 +1,7 @@
 // 会话进程帧的编解码：Agent ↔ session-proc 走换行分隔 JSON
 // 对应 docs/design.md §8.3.2
-import {createInterface} from 'node:readline'
-import type {EventKind, RuntimeModelConfig} from './protocol.ts'
+import { createInterface } from 'node:readline'
+import type { EventKind, RuntimeModelConfig } from './protocol.ts'
 
 /** 单帧上限 1 MiB，超出视为协议错误 */
 export const MAX_FRAME_BYTES = 1024 * 1024

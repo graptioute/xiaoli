@@ -1,17 +1,16 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
-import type {FastifyBaseLogger} from 'fastify'
-import type {AgentStatusResponse, SessionSummary} from '../../src/protocol/protocol.ts'
-import type {AppDb} from '../../src/store/db.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentStatusResponse, SessionSummary } from '../../src/protocol/protocol.ts'
+import type { AppDb } from '../../src/store/db.ts'
+import { updateSessionStatus } from '../../src/store/repositories/sessions.repo.ts'
+import { type SessionRuntime, UpstreamFrameHandler } from '../../src/worker/frame-handler.ts'
+import { SessionEventRing } from '../../src/worker/sse/ring.ts'
+import { SseHub } from '../../src/worker/sse/sse-hub.ts'
+import { AgentHealthMonitor } from '../../src/worker/transport/health-monitor.ts'
 
 vi.mock('../../src/store/repositories/sessions.repo.ts', () => ({
-	updateSessionStatus: vi.fn().mockResolvedValue(undefined),
+	updateSessionStatus: vi.fn().mockResolvedValue(undefined)
 }))
-
-import {updateSessionStatus} from '../../src/store/repositories/sessions.repo.ts'
-import {type SessionRuntime, UpstreamFrameHandler} from '../../src/worker/frame-handler.ts'
-import {AgentHealthMonitor} from '../../src/worker/transport/health-monitor.ts'
-import {SessionEventRing} from '../../src/worker/sse/ring.ts'
-import {SseHub} from '../../src/worker/sse/sse-hub.ts'
 
 const noopLog = {
 	info: () => undefined,
@@ -20,7 +19,7 @@ const noopLog = {
 	debug: () => undefined,
 	fatal: () => undefined,
 	trace: () => undefined,
-	child: () => noopLog,
+	child: () => noopLog
 } as unknown as FastifyBaseLogger
 
 function makeSummary(overrides?: Partial<SessionSummary>): SessionSummary {
@@ -32,7 +31,7 @@ function makeSummary(overrides?: Partial<SessionSummary>): SessionSummary {
 		state: 'running',
 		started_at: '2026-01-01T00:00:00.000Z',
 		last_seen_at: '2026-01-01T00:00:00.000Z',
-		...overrides,
+		...overrides
 	}
 }
 
@@ -43,9 +42,9 @@ function makeStatusResponse(sessions: SessionSummary[]): AgentStatusResponse {
 			sessions: sessions.length,
 			max_sessions: 10,
 			load1: 0.1,
-			free_bytes: 1024,
+			free_bytes: 1024
 		},
-		sessions,
+		sessions
 	}
 }
 
@@ -60,13 +59,13 @@ describe('AgentHealthMonitor', () => {
 		const onAgentOffline = vi.fn()
 		const monitor = new AgentHealthMonitor({
 			client: {
-				getStatus: vi.fn().mockResolvedValue(makeStatusResponse([summary])),
+				getStatus: vi.fn().mockResolvedValue(makeStatusResponse([summary]))
 			},
 			log: noopLog,
 			offlineThresholdMs: 30_000,
 			onSessionsDiscovered,
 			onAgentOffline,
-			now: () => 1_000,
+			now: () => 1_000
 		})
 
 		await monitor.pollOnce()
@@ -86,7 +85,7 @@ describe('AgentHealthMonitor', () => {
 			offlineThresholdMs: 30_000,
 			onSessionsDiscovered,
 			onAgentOffline,
-			now: () => nowMs,
+			now: () => nowMs
 		})
 
 		// Healthy baseline
@@ -129,11 +128,11 @@ describe('AgentHealthMonitor', () => {
 				getStatus: () =>
 					new Promise<AgentStatusResponse>((resolve) => {
 						resolvePoll = resolve
-					}),
+					})
 			},
 			log: noopLog,
 			onSessionsDiscovered,
-			onAgentOffline: vi.fn(),
+			onAgentOffline: vi.fn()
 		})
 
 		const pollPromise = monitor.pollOnce()
@@ -159,7 +158,7 @@ describe('UpstreamFrameHandler', () => {
 				runtime = {
 					ownerUserId: null,
 					ring: new SessionEventRing(),
-					appliedModel: null,
+					appliedModel: null
 				}
 				runtimes.set(sessionId, runtime)
 			}
@@ -173,7 +172,7 @@ describe('UpstreamFrameHandler', () => {
 			db: {} as AppDb,
 			sse,
 			log: noopLog,
-			getRuntime: getOrCreateRuntime,
+			getRuntime: getOrCreateRuntime
 		})
 
 		return {
@@ -184,7 +183,7 @@ describe('UpstreamFrameHandler', () => {
 			registerSessionOwner,
 			publishEventSpy,
 			publishRawSpy,
-			publishUserSpy,
+			publishUserSpy
 		}
 	}
 
@@ -198,7 +197,7 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			seq: 1,
 			kind: 'status',
-			payload: { state: 'running' },
+			payload: { state: 'running' }
 		})
 		h.handler.handleFrame({
 			type: 'event',
@@ -206,7 +205,7 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			seq: 2,
 			kind: 'title',
-			payload: { title: '新标题' },
+			payload: { title: '新标题' }
 		})
 		h.handler.handleFrame({
 			type: 'event',
@@ -214,7 +213,7 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			seq: 3,
 			kind: 'error',
-			payload: { message: 'boom' },
+			payload: { message: 'boom' }
 		})
 		h.handler.handleFrame({
 			type: 'event',
@@ -222,7 +221,7 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			seq: 4,
 			kind: 'done',
-			payload: { aborted: true },
+			payload: { aborted: true }
 		})
 
 		expect(h.getOrCreateRuntime('s-1').ring.latestSeq).toBe(4)
@@ -233,34 +232,41 @@ describe('UpstreamFrameHandler', () => {
 			expect.anything(),
 			's-1',
 			'running',
-			expect.objectContaining({ lastRunAt: expect.any(Date) }),
+			expect.objectContaining({ lastRunAt: expect.any(Date) })
 		)
 		expect(updateSessionStatus).toHaveBeenNthCalledWith(2, expect.anything(), 's-1', 'failed', {
-			lastError: 'boom',
+			lastError: 'boom'
 		})
 		expect(updateSessionStatus).toHaveBeenNthCalledWith(3, expect.anything(), 's-1', 'idle', {
-			lastError: null,
+			lastError: null
 		})
 
 		expect(h.publishUserSpy).toHaveBeenCalledWith(
 			'u-1',
 			'session_status',
-			expect.objectContaining({ sessionId: 's-1', status: 'running', kind: 'status', seq: 1, epoch: 'e-1' }),
+			expect.objectContaining({ sessionId: 's-1', status: 'running', kind: 'status', seq: 1, epoch: 'e-1' })
 		)
 		expect(h.publishUserSpy).toHaveBeenCalledWith(
 			'u-1',
 			'session_title',
-			expect.objectContaining({ sessionId: 's-1', title: '新标题', seq: 2, epoch: 'e-1' }),
+			expect.objectContaining({ sessionId: 's-1', title: '新标题', seq: 2, epoch: 'e-1' })
 		)
 		expect(h.publishUserSpy).toHaveBeenCalledWith(
 			'u-1',
 			'session_status',
-			expect.objectContaining({ sessionId: 's-1', status: 'failed', kind: 'error', lastError: 'boom', seq: 3 }),
+			expect.objectContaining({ sessionId: 's-1', status: 'failed', kind: 'error', lastError: 'boom', seq: 3 })
 		)
 		expect(h.publishUserSpy).toHaveBeenCalledWith(
 			'u-1',
 			'session_status',
-			expect.objectContaining({ sessionId: 's-1', status: 'idle', kind: 'done', aborted: true, lastError: null, seq: 4 }),
+			expect.objectContaining({
+				sessionId: 's-1',
+				status: 'idle',
+				kind: 'done',
+				aborted: true,
+				lastError: null,
+				seq: 4
+			})
 		)
 		h.sse.close()
 	})
@@ -274,7 +280,7 @@ describe('UpstreamFrameHandler', () => {
 			session_id: 's-1',
 			epoch: 'e-1',
 			summary: makeSummary({ session_id: 's-1', user_id: 'u-9', epoch: 'e-1' }),
-			latest_seq: 1200,
+			latest_seq: 1200
 		})
 
 		const runtime = h.getOrCreateRuntime('s-1')
@@ -296,15 +302,15 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			pid: 100,
 			exit_code: 0,
-			signal: null,
+			signal: null
 		})
 		expect(runtime.appliedModel).toBeNull()
 		expect(updateSessionStatus).toHaveBeenLastCalledWith(expect.anything(), 's-1', 'idle', {
-			lastError: null,
+			lastError: null
 		})
 		expect(h.publishRawSpy).toHaveBeenLastCalledWith('s-1', 'status', {
 			sessionId: 's-1',
-			state: 'idle',
+			state: 'idle'
 		})
 
 		h.handler.handleFrame({
@@ -313,10 +319,10 @@ describe('UpstreamFrameHandler', () => {
 			epoch: 'e-1',
 			pid: 100,
 			exit_code: 137,
-			signal: 'SIGKILL',
+			signal: 'SIGKILL'
 		})
 		expect(updateSessionStatus).toHaveBeenLastCalledWith(expect.anything(), 's-1', 'interrupted', {
-			lastError: 'worker exited (137)',
+			lastError: 'worker exited (137)'
 		})
 		expect(h.publishUserSpy).toHaveBeenLastCalledWith(
 			'u-1',
@@ -325,8 +331,8 @@ describe('UpstreamFrameHandler', () => {
 				sessionId: 's-1',
 				status: 'interrupted',
 				kind: 'worker_exited',
-				lastError: 'worker exited (137)',
-			}),
+				lastError: 'worker exited (137)'
+			})
 		)
 		h.sse.close()
 	})
@@ -339,14 +345,14 @@ describe('UpstreamFrameHandler', () => {
 		h.handler.handleAgentOffline(['s-1', 's-2'])
 
 		expect(updateSessionStatus).toHaveBeenCalledWith(expect.anything(), 's-1', 'interrupted', {
-			lastError: 'worker agent unreachable',
+			lastError: 'worker agent unreachable'
 		})
 		expect(updateSessionStatus).toHaveBeenCalledWith(expect.anything(), 's-2', 'interrupted', {
-			lastError: 'worker agent unreachable',
+			lastError: 'worker agent unreachable'
 		})
 		expect(h.publishRawSpy).toHaveBeenCalledWith('s-1', 'status', {
 			sessionId: 's-1',
-			state: 'interrupted',
+			state: 'interrupted'
 		})
 		expect(h.publishUserSpy).toHaveBeenCalledWith(
 			'u-2',
@@ -355,8 +361,8 @@ describe('UpstreamFrameHandler', () => {
 				sessionId: 's-2',
 				status: 'interrupted',
 				kind: 'agent_offline',
-				lastError: 'worker agent unreachable',
-			}),
+				lastError: 'worker agent unreachable'
+			})
 		)
 		h.sse.close()
 	})

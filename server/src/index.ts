@@ -1,7 +1,7 @@
-import {loadConfig} from './config.ts'
-import {createServer} from './http/server.ts'
-import {createDb, pingDb} from './store/db.ts'
-import {createRedis, pingRedis} from './store/redis.ts'
+import { loadConfig } from './config.ts'
+import { createServer } from './http/server.ts'
+import { createDb, pingDb } from './store/db.ts'
+import { createRedis, pingRedis } from './store/redis.ts'
 
 const config = loadConfig()
 const db = createDb(config.databaseUrl, config.dbPoolLimit)

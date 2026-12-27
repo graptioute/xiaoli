@@ -1,6 +1,6 @@
 // provision 转发：Worker Agent 是 root 操作的唯一入口
 // 对应 docs/design.md §5.3
-import {spawn} from 'node:child_process'
+import { spawn } from 'node:child_process'
 
 /** provision 支持的操作，其它一律拒绝 */
 export type ProvisionOp = 'create-user' | 'ensure-workspace' | 'chown-tree' | 'remove-user';

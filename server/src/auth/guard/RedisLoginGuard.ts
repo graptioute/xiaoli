@@ -1,6 +1,6 @@
-import type {LoginGuard} from './LoginGuard.ts'
-import type {AppRedis} from '../../store/redis.ts'
-import {Errors} from '../../lib/errors.ts'
+import { Errors } from '../../lib/errors.ts'
+import type { AppRedis } from '../../store/redis.ts'
+import type { LoginGuard } from './LoginGuard.ts'
 
 const WINDOW_SEC = 60
 const MAX_PER_MIN = 5
@@ -24,7 +24,7 @@ export class RedisLoginGuard implements LoginGuard {
 	async assertAllowed(ip: string, username: string): Promise<void> {
 		const [ipLocked, userLocked] = await this.redis.mget(
 			this.lockKey('ip', ip),
-			this.lockKey('user', username),
+			this.lockKey('user', username)
 		)
 
 		if (ipLocked || userLocked) {
@@ -37,7 +37,7 @@ export class RedisLoginGuard implements LoginGuard {
 			this.failKey('ip', ip),
 			this.failKey('user', username),
 			this.lockKey('ip', ip),
-			this.lockKey('user', username),
+			this.lockKey('user', username)
 		)
 	}
 

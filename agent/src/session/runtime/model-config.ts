@@ -3,8 +3,8 @@
 // 关键约束：pi SDK 的 ModelRuntime.registerProvider 在传入 models 数组时会整组替换该 provider
 // 下的模型列表，因此这里按 provider 累积已注册模型，避免切换同 provider 下不同模型时互相覆盖。
 
-import type {ModelRuntime, ProviderModelConfig} from '@earendil-works/pi-coding-agent'
-import type {RuntimeModelConfig, ThinkingLevel} from '../../protocol/protocol.ts'
+import type { ModelRuntime, ProviderModelConfig } from '@earendil-works/pi-coding-agent'
+import type { RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
 
 type ProviderChatModelConfig = Extract<ProviderModelConfig, { type?: 'chat' }>
 type RegisteredApi = NonNullable<ProviderChatModelConfig['api']>

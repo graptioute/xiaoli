@@ -1,7 +1,7 @@
-import {Type} from '@fastify/type-provider-typebox'
-import type {AppInstance, RouteContext} from '../context.ts'
-import {pingDb} from '../../store/db.ts'
-import {pingRedis} from '../../store/redis.ts'
+import { Type } from '@fastify/type-provider-typebox'
+import { pingDb } from '../../store/db.ts'
+import { pingRedis } from '../../store/redis.ts'
+import type { AppInstance, RouteContext } from '../context.ts'
 
 const HealthResponse = Type.Object({
 	ok: Type.Boolean(),

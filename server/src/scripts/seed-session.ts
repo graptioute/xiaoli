@@ -1,5 +1,5 @@
-import {randomUUID} from 'node:crypto'
-import {parseArgs} from 'node:util'
+import { randomUUID } from 'node:crypto'
+import { parseArgs } from 'node:util'
 
 type ParsedOptions = {
 	baseUrl: string;
@@ -83,7 +83,7 @@ const PROMPTS: readonly string[] = [
 	'什么是 CORS 预检请求（OPTIONS）？什么情况下会触发？',
 	'写一段简短的 TypeScript 代码，用 AbortController 给 fetch 加上超时取消。',
 	'用 Markdown 表格对比乐观锁和悲观锁的适用场景与优缺点。',
-	'总结 4 条前端实现向上滚动加载历史消息时保持滚动位置不跳动的要点。',
+	'总结 4 条前端实现向上滚动加载历史消息时保持滚动位置不跳动的要点。'
 ]
 
 function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -120,10 +120,10 @@ function readOptions(): ParsedOptions | null {
 			rounds: { type: 'string' },
 			'timeout-sec': { type: 'string' },
 			'delay-ms': { type: 'string' },
-			help: { type: 'boolean', short: 'h' },
+			help: { type: 'boolean', short: 'h' }
 		},
 		strict: true,
-		allowPositionals: false,
+		allowPositionals: false
 	})
 
 	if (values.help) {
@@ -143,7 +143,7 @@ function readOptions(): ParsedOptions | null {
 		title: values.title ?? process.env.SESSION_TITLE,
 		rounds: parsePositiveInt(values.rounds ?? process.env.ROUNDS, 50, 'rounds'),
 		timeoutSec: parsePositiveInt(values['timeout-sec'] ?? process.env.TURN_TIMEOUT_SEC, 120, 'timeout-sec'),
-		delayMs: parseNonNegativeInt(values['delay-ms'] ?? process.env.DELAY_MS, 200, 'delay-ms'),
+		delayMs: parseNonNegativeInt(values['delay-ms'] ?? process.env.DELAY_MS, 200, 'delay-ms')
 	}
 }
 
@@ -264,7 +264,7 @@ class ApiClient {
 		const res = await fetch(`${this.baseUrl}/api/auth/login`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ username, password }),
+			body: JSON.stringify({ username, password })
 		})
 		this.jar.updateFromResponse(res)
 		if (!res.ok) {
@@ -285,7 +285,7 @@ class ApiClient {
 
 		const res = await fetch(`${this.baseUrl}${path}`, {
 			...init,
-			headers,
+			headers
 		})
 		this.jar.updateFromResponse(res)
 
@@ -309,9 +309,9 @@ class ApiClient {
 		const res = await fetch(`${this.baseUrl}${path}`, {
 			headers: {
 				Accept: 'text/event-stream',
-				...(cookie ? { Cookie: cookie } : {}),
+				...(cookie ? { Cookie: cookie } : {})
 			},
-			signal,
+			signal
 		})
 		this.jar.updateFromResponse(res)
 
@@ -322,9 +322,9 @@ class ApiClient {
 				const retry = await fetch(`${this.baseUrl}${path}`, {
 					headers: {
 						Accept: 'text/event-stream',
-						...(nextCookie ? { Cookie: nextCookie } : {}),
+						...(nextCookie ? { Cookie: nextCookie } : {})
 					},
-					signal,
+					signal
 				})
 				this.jar.updateFromResponse(retry)
 				if (!retry.ok || !retry.body) {
@@ -348,7 +348,7 @@ class ApiClient {
 					const cookie = this.jar.toHeader()
 					const res = await fetch(`${this.baseUrl}/api/auth/refresh`, {
 						method: 'POST',
-						headers: cookie ? { Cookie: cookie } : {},
+						headers: cookie ? { Cookie: cookie } : {}
 					})
 					this.jar.updateFromResponse(res)
 					return res.ok
@@ -378,8 +378,8 @@ async function resolveWorkspaceId(client: ApiClient, requestedId?: string): Prom
 		method: 'POST',
 		body: JSON.stringify({
 			name: 'dev-seed',
-			description: 'Auto-created by seed-session script',
-		}),
+			description: 'Auto-created by seed-session script'
+		})
 	})
 	return created.workspace.id
 }
@@ -387,11 +387,11 @@ async function resolveWorkspaceId(client: ApiClient, requestedId?: string): Prom
 async function resolveSession(
 	client: ApiClient,
 	options: ParsedOptions,
-	workspaceId: string,
+	workspaceId: string
 ): Promise<SessionItem> {
 	if (options.sessionId) {
 		const detail = await client.requestJson<{ session: SessionItem }>(
-			`/api/sessions/${encodeURIComponent(options.sessionId)}`,
+			`/api/sessions/${encodeURIComponent(options.sessionId)}`
 		)
 		return detail.session
 	}
@@ -401,8 +401,8 @@ async function resolveSession(
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
 		{
 			method: 'POST',
-			body: JSON.stringify({ title }),
-		},
+			body: JSON.stringify({ title })
+		}
 	)
 	return created.session
 }
@@ -439,7 +439,7 @@ async function main(): Promise<void> {
 		activeWaiter: null,
 		snapshotResolve: null,
 		snapshotReject: null,
-		snapshotSeen: false,
+		snapshotSeen: false
 	}
 
 	const snapshotPromise = new Promise<void>((resolve, reject) => {
@@ -554,8 +554,8 @@ async function main(): Promise<void> {
 				method: 'POST',
 				body: JSON.stringify({
 					text,
-					clientMessageId: randomUUID(),
-				}),
+					clientMessageId: randomUUID()
+				})
 			})
 
 			await turnPromise
@@ -580,17 +580,17 @@ async function main(): Promise<void> {
 	}
 
 	const page1 = await client.requestJson<MessagesPage>(
-		`/api/sessions/${encodeURIComponent(session.id)}/messages?limit=50`,
+		`/api/sessions/${encodeURIComponent(session.id)}/messages?limit=50`
 	)
 	console.log(
-		`[seed-session] verify page1 limit=50 -> count=${page1.messages.length}, hasMore=${page1.hasMore}, nextBefore=${page1.nextBefore ?? 'null'}`,
+		`[seed-session] verify page1 limit=50 -> count=${page1.messages.length}, hasMore=${page1.hasMore}, nextBefore=${page1.nextBefore ?? 'null'}`
 	)
 	if (page1.hasMore && page1.nextBefore) {
 		const page2 = await client.requestJson<MessagesPage>(
-			`/api/sessions/${encodeURIComponent(session.id)}/messages?limit=50&before=${encodeURIComponent(page1.nextBefore)}`,
+			`/api/sessions/${encodeURIComponent(session.id)}/messages?limit=50&before=${encodeURIComponent(page1.nextBefore)}`
 		)
 		console.log(
-			`[seed-session] verify page2 limit=50&before=${page1.nextBefore} -> count=${page2.messages.length}, hasMore=${page2.hasMore}, nextBefore=${page2.nextBefore ?? 'null'}`,
+			`[seed-session] verify page2 limit=50&before=${page1.nextBefore} -> count=${page2.messages.length}, hasMore=${page2.hasMore}, nextBefore=${page2.nextBefore ?? 'null'}`
 		)
 	}
 	console.log(`[seed-session] ready: workspaceId=${workspaceId}, sessionId=${session.id}`)

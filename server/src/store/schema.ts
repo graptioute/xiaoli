@@ -1,4 +1,4 @@
-import type {Generated, Insertable, Selectable, Updateable} from 'kysely'
+import type { Generated, Insertable, Selectable, Updateable } from 'kysely'
 
 export type UserRole = 'admin' | 'member'
 export type WorkspaceStatus = 'active' | 'archived' | 'deleted'

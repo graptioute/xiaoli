@@ -1,6 +1,6 @@
 // 每会话事件环形缓冲：控制面断线期间保留事件，重连后按序号补发
 // 对应 docs/design.md §8.3.3 重连语义
-import type {Seq, SessionEventFrame} from './protocol.ts'
+import type { Seq, SessionEventFrame } from './protocol.ts'
 
 /** 环形缓冲容量；按 §8.3.3 约等于 5 分钟的事件 */
 export const RING_CAPACITY = 2000

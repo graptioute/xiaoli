@@ -1,15 +1,15 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
-import type {ServerResponse} from 'node:http'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import type {SessionService} from '../../src/domain/sessions.service.ts'
-import {registerErrorHandlers} from '../../src/http/errors.ts'
-import {registerSessionRoutes} from '../../src/http/routes/sessions.routes.ts'
-import type {RouteContext} from '../../src/http/context.ts'
-import type {SessionRow} from '../../src/store/schema.ts'
-import type {WorkerManager} from '../../src/worker/manager.ts'
-import {SessionEventRing} from '../../src/worker/sse/ring.ts'
-import {SseHub} from '../../src/worker/sse/sse-hub.ts'
+import type { ServerResponse } from 'node:http'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SessionService } from '../../src/domain/sessions.service.ts'
+import type { RouteContext } from '../../src/http/context.ts'
+import { registerErrorHandlers } from '../../src/http/errors.ts'
+import { registerSessionRoutes } from '../../src/http/routes/sessions.routes.ts'
+import type { SessionRow } from '../../src/store/schema.ts'
+import type { WorkerManager } from '../../src/worker/manager.ts'
+import { SessionEventRing } from '../../src/worker/sse/ring.ts'
+import { SseHub } from '../../src/worker/sse/sse-hub.ts'
 
 type ParsedSseEvent = {
 	id?: string
@@ -38,7 +38,7 @@ function parseSseBody(raw: string): ParsedSseEvent[] {
 			return {
 				...(id !== undefined ? { id } : {}),
 				event,
-				data: JSON.parse(dataLines.join('\n')) as Record<string, unknown>,
+				data: JSON.parse(dataLines.join('\n')) as Record<string, unknown>
 			}
 		})
 }
@@ -62,7 +62,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		updated_at: now,
 		pinned_at: null,
 		archived_at: null,
-		...overrides,
+		...overrides
 	}
 }
 
@@ -79,12 +79,12 @@ function makeFakeResponse() {
 		end: () => {
 			ended = true
 			res.writableEnded = true
-		},
+		}
 	}
 	return {
 		res: res as unknown as ServerResponse,
 		chunks,
-		isEnded: () => ended,
+		isEnded: () => ended
 	}
 }
 
@@ -105,7 +105,7 @@ function makeTestApp(options: {
 				username: uid,
 				displayName: uid,
 				role: 'member',
-				mustChangePassword: false,
+				mustChangePassword: false
 			}
 		}
 	})
@@ -140,13 +140,13 @@ function makeTestApp(options: {
 	const session = options.session ?? makeSessionRow()
 	const context = {
 		sessionsService: {
-			getOwned: vi.fn().mockResolvedValue(session),
+			getOwned: vi.fn().mockResolvedValue(session)
 		} as unknown as SessionService,
 		workerManager: {
 			sse,
 			getRing: () => ring,
-			registerSessionOwner,
-		} as unknown as WorkerManager,
+			registerSessionOwner
+		} as unknown as WorkerManager
 	} as unknown as RouteContext
 
 	return { app, context, sse, registerSessionOwner, ring }
@@ -165,7 +165,7 @@ describe('SSE resume & user-level events', () => {
 			epoch: 'e1',
 			seq: 1,
 			kind: 'assistant_delta',
-			payload: { text: 'a' },
+			payload: { text: 'a' }
 		})
 
 		const { app, context, sse, registerSessionOwner } = makeTestApp({ ring })
@@ -173,7 +173,7 @@ describe('SSE resume & user-level events', () => {
 
 		const res = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/events',
+			url: '/api/sessions/sess-1/events'
 		})
 
 		expect(res.statusCode).toBe(200)
@@ -190,8 +190,8 @@ describe('SSE resume & user-level events', () => {
 				thinking: 'medium',
 				epoch: 'e1',
 				latestSeq: 1,
-				resumed: false,
-			},
+				resumed: false
+			}
 		})
 
 		sse.close()
@@ -207,7 +207,7 @@ describe('SSE resume & user-level events', () => {
 				epoch: 'e1',
 				seq,
 				kind: 'assistant_delta',
-				payload: { text: `chunk-${seq}` },
+				payload: { text: `chunk-${seq}` }
 			})
 		}
 
@@ -216,7 +216,7 @@ describe('SSE resume & user-level events', () => {
 
 		const res = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/events?after_seq=1&epoch=e1',
+			url: '/api/sessions/sess-1/events?after_seq=1&epoch=e1'
 		})
 
 		expect(res.statusCode).toBe(200)
@@ -230,8 +230,8 @@ describe('SSE resume & user-level events', () => {
 				epoch: 'e1',
 				seq: 2,
 				kind: 'assistant_delta',
-				payload: { text: 'chunk-2' },
-			},
+				payload: { text: 'chunk-2' }
+			}
 		})
 		expect(events[1]).toEqual({
 			id: '3',
@@ -241,14 +241,14 @@ describe('SSE resume & user-level events', () => {
 				epoch: 'e1',
 				seq: 3,
 				kind: 'assistant_delta',
-				payload: { text: 'chunk-3' },
-			},
+				payload: { text: 'chunk-3' }
+			}
 		})
 		expect(events[2]?.data).toMatchObject({
 			sessionId: 'sess-1',
 			epoch: 'e1',
 			latestSeq: 3,
-			resumed: true,
+			resumed: true
 		})
 
 		sse.close()
@@ -264,7 +264,7 @@ describe('SSE resume & user-level events', () => {
 				epoch: 'e1',
 				seq,
 				kind: 'assistant_delta',
-				payload: { text: `chunk-${seq}` },
+				payload: { text: `chunk-${seq}` }
 			})
 		}
 
@@ -274,7 +274,7 @@ describe('SSE resume & user-level events', () => {
 		const res = await app.inject({
 			method: 'GET',
 			url: '/api/sessions/sess-1/events?after_seq=0&epoch=e1',
-			headers: { 'last-event-id': '2' },
+			headers: { 'last-event-id': '2' }
 		})
 
 		expect(res.statusCode).toBe(200)
@@ -296,7 +296,7 @@ describe('SSE resume & user-level events', () => {
 			epoch: 'e2',
 			seq: 1,
 			kind: 'assistant_delta',
-			payload: { text: 'fresh' },
+			payload: { text: 'fresh' }
 		})
 		ring.push({
 			type: 'event',
@@ -304,7 +304,7 @@ describe('SSE resume & user-level events', () => {
 			epoch: 'e2',
 			seq: 2,
 			kind: 'assistant_delta',
-			payload: { text: 'fresh-2' },
+			payload: { text: 'fresh-2' }
 		})
 
 		const { app, context, sse } = makeTestApp({ ring })
@@ -312,7 +312,7 @@ describe('SSE resume & user-level events', () => {
 
 		const res = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/events?after_seq=1&epoch=old-epoch',
+			url: '/api/sessions/sess-1/events?after_seq=1&epoch=old-epoch'
 		})
 
 		expect(res.statusCode).toBe(200)
@@ -322,7 +322,7 @@ describe('SSE resume & user-level events', () => {
 		expect(events[0]?.data).toMatchObject({
 			epoch: 'e2',
 			latestSeq: 2,
-			resumed: false,
+			resumed: false
 		})
 
 		sse.close()
@@ -338,7 +338,7 @@ describe('SSE resume & user-level events', () => {
 				epoch: 'e1',
 				seq,
 				kind: 'assistant_delta',
-				payload: { text: `chunk-${seq}` },
+				payload: { text: `chunk-${seq}` }
 			})
 		}
 
@@ -347,7 +347,7 @@ describe('SSE resume & user-level events', () => {
 
 		const res = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/events?after_seq=1&epoch=e1',
+			url: '/api/sessions/sess-1/events?after_seq=1&epoch=e1'
 		})
 
 		expect(res.statusCode).toBe(200)
@@ -357,7 +357,7 @@ describe('SSE resume & user-level events', () => {
 		expect(events[0]?.data).toMatchObject({
 			epoch: 'e1',
 			latestSeq: 4,
-			resumed: false,
+			resumed: false
 		})
 
 		sse.close()
@@ -378,7 +378,7 @@ describe('SSE resume & user-level events', () => {
 				hub.publishUser('user-2', 'session_status', {
 					sessionId: 'sess-other',
 					status: 'idle',
-					kind: 'done',
+					kind: 'done'
 				})
 				hub.publishUser('user-1', 'session_status', {
 					sessionId: 'sess-1',
@@ -386,15 +386,15 @@ describe('SSE resume & user-level events', () => {
 					kind: 'done',
 					aborted: false,
 					seq: 9,
-					epoch: 'e1',
+					epoch: 'e1'
 				})
 				hub.publishUser('user-1', 'session_title', {
 					sessionId: 'sess-1',
 					title: '新标题',
 					seq: 10,
-					epoch: 'e1',
+					epoch: 'e1'
 				})
-			},
+			}
 		})
 		await registerSessionRoutes(auth.app, auth.context)
 		const okRes = await auth.app.inject({ method: 'GET', url: '/api/events' })
@@ -406,11 +406,11 @@ describe('SSE resume & user-level events', () => {
 			status: 'idle',
 			kind: 'done',
 			seq: 9,
-			epoch: 'e1',
+			epoch: 'e1'
 		})
 		expect(events[2]?.data).toMatchObject({
 			sessionId: 'sess-1',
-			title: '新标题',
+			title: '新标题'
 		})
 
 		auth.sse.close()

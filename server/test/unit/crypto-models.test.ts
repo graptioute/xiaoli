@@ -1,20 +1,20 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import {ModelService} from '../../src/domain/models.service.ts'
-import {SessionService} from '../../src/domain/sessions.service.ts'
-import type {WorkspaceService} from '../../src/domain/workspace.service.ts'
-import {registerErrorHandlers} from '../../src/http/errors.ts'
-import {registerModelRoutes} from '../../src/http/routes/models.routes.ts'
-import type {RouteContext} from '../../src/http/context.ts'
-import {decryptSecret, deriveMasterKey, encryptSecret} from '../../src/lib/crypto.ts'
-import {AppError} from '../../src/lib/errors.ts'
-import type {AppDb} from '../../src/store/db.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ModelService } from '../../src/domain/models.service.ts'
+import { SessionService } from '../../src/domain/sessions.service.ts'
+import type { WorkspaceService } from '../../src/domain/workspace.service.ts'
+import type { RouteContext } from '../../src/http/context.ts'
+import { registerErrorHandlers } from '../../src/http/errors.ts'
+import { registerModelRoutes } from '../../src/http/routes/models.routes.ts'
+import { decryptSecret, deriveMasterKey, encryptSecret } from '../../src/lib/crypto.ts'
+import { AppError } from '../../src/lib/errors.ts'
+import type { AppDb } from '../../src/store/db.ts'
+import type { ModelWithProviderRow } from '../../src/store/repositories/models.repo.ts'
 import * as modelsRepo from '../../src/store/repositories/models.repo.ts'
-import type {ModelWithProviderRow} from '../../src/store/repositories/models.repo.ts'
 import * as sessionsRepo from '../../src/store/repositories/sessions.repo.ts'
-import type {SessionRow} from '../../src/store/schema.ts'
-import type {WorkerManager} from '../../src/worker/manager.ts'
+import type { SessionRow } from '../../src/store/schema.ts'
+import type { WorkerManager } from '../../src/worker/manager.ts'
 
 const MASTER_KEY = deriveMasterKey('test-master-key-at-least-32-bytes-long!')
 
@@ -47,7 +47,7 @@ function makeModelWithProviderRow(overrides?: Partial<ModelWithProviderRow>): Mo
 		provider_headers_json: { 'x-gateway': 'internal' },
 		provider_enabled: 1,
 		provider_sort_order: 10,
-		...overrides,
+		...overrides
 	}
 }
 
@@ -70,7 +70,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		updated_at: now,
 		pinned_at: null,
 		archived_at: null,
-		...overrides,
+		...overrides
 	}
 }
 
@@ -95,7 +95,7 @@ describe('crypto secret encryption', () => {
 describe('ModelService', () => {
 	it('returns sanitized public model views without secrets, baseUrl, or headers', async () => {
 		vi.spyOn(modelsRepo, 'listModelsWithProvider').mockResolvedValueOnce([
-			makeModelWithProviderRow(),
+			makeModelWithProviderRow()
 		])
 
 		const service = new ModelService({} as AppDb, MASTER_KEY)
@@ -114,7 +114,7 @@ describe('ModelService', () => {
 			maxTokens: 8192,
 			inputModalities: ['text'],
 			isDefault: true,
-			sortOrder: 10,
+			sortOrder: 10
 		})
 		const serialized = JSON.stringify(models[0])
 		expect(serialized).not.toContain('sk-secret-value')
@@ -143,19 +143,19 @@ describe('ModelService', () => {
 		// 已停用模型返回 422
 		findSpy.mockResolvedValueOnce(makeModelWithProviderRow({ enabled: 0 }))
 		await expect(service.resolveExplicitModel('model-1')).rejects.toMatchObject({
-			statusCode: 422,
+			statusCode: 422
 		})
 
 		// Provider 停用返回 422
 		findSpy.mockResolvedValueOnce(makeModelWithProviderRow({ provider_enabled: 0 }))
 		await expect(service.resolveExplicitModel('model-1')).rejects.toMatchObject({
-			statusCode: 422,
+			statusCode: 422
 		})
 
 		// 不存在返回 422
 		findSpy.mockResolvedValueOnce(undefined)
 		await expect(service.resolveExplicitModel('missing')).rejects.toMatchObject({
-			statusCode: 422,
+			statusCode: 422
 		})
 	})
 
@@ -170,13 +170,13 @@ describe('ModelService', () => {
 				username: 'alice',
 				displayName: 'Alice',
 				role,
-				mustChangePassword: false,
+				mustChangePassword: false
 			}
 		})
 
 		const modelsService = {
 			listAvailableModels: vi.fn().mockResolvedValue([]),
-			listAdminProviders: vi.fn().mockResolvedValue([]),
+			listAdminProviders: vi.fn().mockResolvedValue([])
 		} as unknown as ModelService
 
 		await registerModelRoutes(app, { modelsService } as unknown as RouteContext)
@@ -190,7 +190,7 @@ describe('ModelService', () => {
 		const adminRes = await app.inject({
 			method: 'GET',
 			url: '/api/admin/providers',
-			headers: { 'x-test-role': 'admin' },
+			headers: { 'x-test-role': 'admin' }
 		})
 		expect(adminRes.statusCode).toBe(200)
 
@@ -210,14 +210,14 @@ describe('SessionService.updateModel', () => {
 			snapshot: 'anthropic/claude-sonnet',
 			thinking: 'high',
 			cacheKey: 'model-2:high',
-			runtimeConfig: { provider: 'anthropic', model: 'claude-sonnet', api_key: 'sk-x', thinking_level: 'high' },
+			runtimeConfig: { provider: 'anthropic', model: 'claude-sonnet', api_key: 'sk-x', thinking_level: 'high' }
 		})
 
 		const service = new SessionService(
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ syncLiveModel, notifySessionModel } as unknown as WorkerManager,
-			{ resolveExplicitModel } as unknown as ModelService,
+			{ resolveExplicitModel } as unknown as ModelService
 		)
 
 		const updated = await service.updateModel('user-1', 'sess-1', { modelId: 'model-2', thinking: 'high' })
@@ -225,12 +225,12 @@ describe('SessionService.updateModel', () => {
 		expect(updateModelSpy).toHaveBeenCalledWith({}, 'sess-1', {
 			modelId: 'model-2',
 			model: 'anthropic/claude-sonnet',
-			thinking: 'high',
+			thinking: 'high'
 		})
 		expect(notifySessionModel).toHaveBeenCalledWith('user-1', 'sess-1', {
 			modelId: 'model-2',
 			model: 'anthropic/claude-sonnet',
-			thinking: 'high',
+			thinking: 'high'
 		})
 		expect(updated.modelId).toBe('model-2')
 		expect(updated.model).toBe('anthropic/claude-sonnet')
@@ -244,22 +244,22 @@ describe('SessionService.updateModel', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ syncLiveModel } as unknown as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ status: 'running' }))
 		await expect(service.updateModel('user-1', 'sess-1', { modelId: 'm2' })).rejects.toMatchObject({
-			statusCode: 409,
+			statusCode: 409
 		})
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ status: 'starting' }))
 		await expect(service.updateModel('user-1', 'sess-1', { modelId: 'm2' })).rejects.toMatchObject({
-			statusCode: 409,
+			statusCode: 409
 		})
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ archived_at: new Date() }))
 		await expect(service.updateModel('user-1', 'sess-1', { modelId: 'm2' })).rejects.toMatchObject({
-			statusCode: 409,
+			statusCode: 409
 		})
 
 		expect(syncLiveModel).not.toHaveBeenCalled()
@@ -274,7 +274,7 @@ describe('SessionService.updateModel', () => {
 			{} as WorkspaceService,
 			{
 				syncLiveModel: vi.fn().mockRejectedValueOnce(new AppError(502, 'internal_error', 'switch failed')),
-				notifySessionModel: vi.fn(),
+				notifySessionModel: vi.fn()
 			} as unknown as WorkerManager,
 			{
 				resolveExplicitModel: vi.fn().mockResolvedValueOnce({
@@ -282,13 +282,13 @@ describe('SessionService.updateModel', () => {
 					snapshot: 'p/m2',
 					thinking: null,
 					cacheKey: 'm2:',
-					runtimeConfig: { provider: 'p', model: 'm2' },
-				}),
-			} as unknown as ModelService,
+					runtimeConfig: { provider: 'p', model: 'm2' }
+				})
+			} as unknown as ModelService
 		)
 
 		await expect(service.updateModel('user-1', 'sess-1', { modelId: 'm2' })).rejects.toMatchObject({
-			statusCode: 502,
+			statusCode: 502
 		})
 		expect(updateModelSpy).not.toHaveBeenCalled()
 	})

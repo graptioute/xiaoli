@@ -1,5 +1,5 @@
-import type {FastifyRequest} from 'fastify'
-import {Errors} from '../../lib/errors.ts'
+import type { FastifyRequest } from 'fastify'
+import { Errors } from '../../lib/errors.ts'
 
 export async function requireAuth(request: FastifyRequest) {
 	if (!request.auth) {

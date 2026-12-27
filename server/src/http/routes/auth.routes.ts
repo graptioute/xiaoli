@@ -1,9 +1,9 @@
-import {Type} from '@fastify/type-provider-typebox'
-import type {FastifyReply} from 'fastify'
-import type {ServerConfig} from '../../config.ts'
-import type {TokenPair} from '../../domain/auth.service.ts'
-import type {AppInstance, RouteContext} from '../context.ts'
-import {getAuth, requireAuth} from '../hooks/guards.ts'
+import { Type } from '@fastify/type-provider-typebox'
+import type { FastifyReply } from 'fastify'
+import type { ServerConfig } from '../../config.ts'
+import type { TokenPair } from '../../domain/auth.service.ts'
+import type { AppInstance, RouteContext } from '../context.ts'
+import { getAuth, requireAuth } from '../hooks/guards.ts'
 
 
 const PublicUserSchema = Type.Object({
@@ -62,7 +62,7 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 			username: request.body.username,
 			password: request.body.password,
 			ip: request.ip,
-			userAgent: request.headers['user-agent'] ?? null,
+			userAgent: request.headers['user-agent'] ?? null
 		})
 
 		setAuthCookies(reply, config.auth, tokens)
@@ -76,7 +76,7 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 		const { user, tokens } = await authService.refresh({
 			rawRefreshToken,
 			ip: request.ip,
-			userAgent: request.headers['user-agent'] ?? null,
+			userAgent: request.headers['user-agent'] ?? null
 		})
 
 		setAuthCookies(reply, config.auth, tokens)
@@ -99,14 +99,14 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 		async (request) => {
 			const user = await authService.getMe(getAuth(request).userId)
 			return { user }
-		},
+		}
 	)
 
 	app.post(
 		'/api/me/password',
 		{
 			preHandler: [requireAuth],
-			schema: { body: ChangePasswordBody, response: { 200: Type.Object({ user: PublicUserSchema }) } },
+			schema: { body: ChangePasswordBody, response: { 200: Type.Object({ user: PublicUserSchema }) } }
 		},
 		async (request, reply) => {
 			const { user, tokens } = await authService.changePassword({
@@ -114,11 +114,11 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 				currentPassword: request.body.currentPassword,
 				newPassword: request.body.newPassword,
 				ip: request.ip,
-				userAgent: request.headers['user-agent'] ?? null,
+				userAgent: request.headers['user-agent'] ?? null
 			})
 			setAuthCookies(reply, config.auth, tokens)
 			return { user }
-		},
+		}
 	)
 
 

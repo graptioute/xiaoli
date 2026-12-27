@@ -1,8 +1,8 @@
 // 只读文件访问：文件面板的数据都由 Worker Agent 提供
 // 对应 docs/design.md §13.4 与 §16 路径穿越控制
-import {open, readdir, realpath, stat} from 'node:fs/promises'
-import {basename, resolve, sep} from 'node:path'
-import {PathError, userPath} from './paths.ts'
+import { open, readdir, realpath, stat } from 'node:fs/promises'
+import { basename, resolve, sep } from 'node:path'
+import { PathError, userPath } from './paths.ts'
 
 /** 文本预览上限；超过只允许下载 */
 export const MAX_PREVIEW_BYTES = 2 * 1024 * 1024

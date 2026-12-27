@@ -1,5 +1,5 @@
-import type {UserRole} from '../store/schema.ts'
-import {jwtVerify, SignJWT} from 'jose'
+import { jwtVerify, SignJWT } from 'jose'
+import type { UserRole } from '../store/schema.ts'
 
 const ISSUER = 'xiaoli'
 
@@ -41,7 +41,7 @@ export async function verifyAccessToken(token: string, secret: string): Promise<
 		const key = new TextEncoder().encode(secret)
 		const { payload } = await jwtVerify(token, key, {
 			issuer: ISSUER,
-			algorithms: ['HS256'],
+			algorithms: ['HS256']
 		})
 
 		if (

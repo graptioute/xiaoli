@@ -1,9 +1,9 @@
-import {describe, expect, it} from 'vitest'
-import {signAccessToken, verifyAccessToken} from '../../src/auth/jwt.ts'
-import {isAllowedOrigin} from '../../src/auth/origin.ts'
-import {hashPassword, validatePasswordPolicy, verifyPassword} from '../../src/auth/password.ts'
-import {AppError} from '../../src/lib/errors.ts'
-import {MemoryLoginGuard} from '../../src/auth/guard/MemoryLoginGuard.ts'
+import { describe, expect, it } from 'vitest'
+import { MemoryLoginGuard } from '../../src/auth/guard/MemoryLoginGuard.ts'
+import { signAccessToken, verifyAccessToken } from '../../src/auth/jwt.ts'
+import { isAllowedOrigin } from '../../src/auth/origin.ts'
+import { hashPassword, validatePasswordPolicy, verifyPassword } from '../../src/auth/password.ts'
+import { AppError } from '../../src/lib/errors.ts'
 
 const SECRET = 'test-jwt-secret-at-least-32-characters-long!'
 
@@ -31,9 +31,9 @@ describe('jwt primitives', () => {
 				tokenVersion: 3,
 				familyId: 'fam-1',
 				jti: 'jti-1',
-				ttlSec: 900,
+				ttlSec: 900
 			},
-			SECRET,
+			SECRET
 		)
 
 		const claims = await verifyAccessToken(token, SECRET)
@@ -53,9 +53,9 @@ describe('jwt primitives', () => {
 				tokenVersion: 0,
 				familyId: 'fam-1',
 				jti: 'jti-1',
-				ttlSec: 900,
+				ttlSec: 900
 			},
-			SECRET,
+			SECRET
 		)
 		expect(await verifyAccessToken(token, 'wrong-secret-at-least-32-characters-long!')).toBeNull()
 
@@ -66,9 +66,9 @@ describe('jwt primitives', () => {
 				tokenVersion: 0,
 				familyId: 'fam-1',
 				jti: 'jti-2',
-				ttlSec: -10,
+				ttlSec: -10
 			},
-			SECRET,
+			SECRET
 		)
 		expect(await verifyAccessToken(expired, SECRET)).toBeNull()
 	})

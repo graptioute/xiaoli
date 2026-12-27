@@ -1,5 +1,5 @@
-import type {AppInstance, RouteContext} from '../context.ts'
-import type {AuthUser} from '../../domain/auth.service.ts'
+import type { AuthUser } from '../../domain/auth.service.ts'
+import type { AppInstance, RouteContext } from '../context.ts'
 
 declare module 'fastify' {
 	interface FastifyRequest {

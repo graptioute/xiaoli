@@ -1,7 +1,7 @@
-import {Type} from '@fastify/type-provider-typebox'
-import {formatEventSse, formatSse} from '../../worker/sse/sse-hub.ts'
-import type {AppInstance, RouteContext} from '../context.ts'
-import {getAuth, requireAuth} from '../hooks/guards.ts'
+import { Type } from '@fastify/type-provider-typebox'
+import { formatEventSse, formatSse } from '../../worker/sse/sse-hub.ts'
+import type { AppInstance, RouteContext } from '../context.ts'
+import { getAuth, requireAuth } from '../hooks/guards.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) })
 
@@ -12,56 +12,56 @@ const ThinkingLevelSchema = Type.Union([
 	Type.Literal('medium'),
 	Type.Literal('high'),
 	Type.Literal('xhigh'),
-	Type.Literal('max'),
+	Type.Literal('max')
 ])
 
 const CreateSessionBody = Type.Object({
 	title: Type.Optional(Type.String({ maxLength: 255 })),
 	modelId: Type.Optional(Type.String({ minLength: 1, maxLength: 36 })),
-	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()])),
+	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()]))
 })
 
 const UpdateSessionModelBody = Type.Object({
 	modelId: Type.String({ minLength: 1, maxLength: 36 }),
-	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()])),
+	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()]))
 })
 
 const ListSessionsQuery = Type.Object({
 	archived: Type.Optional(
-		Type.Union([Type.Literal('exclude'), Type.Literal('include'), Type.Literal('only')]),
-	),
+		Type.Union([Type.Literal('exclude'), Type.Literal('include'), Type.Literal('only')])
+	)
 })
 
 const UpdateSessionBody = Type.Object(
 	{
 		title: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
 		pinned: Type.Optional(Type.Boolean()),
-		archived: Type.Optional(Type.Boolean()),
+		archived: Type.Optional(Type.Boolean())
 	},
-	{ minProperties: 1 },
+	{ minProperties: 1 }
 )
 
 const ListMessagesQuery = Type.Object({
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-	before: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	before: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
 })
 
 const SendMessageBody = Type.Object({
 	text: Type.String({ minLength: 1, maxLength: 64 * 1024 }),
 	behavior: Type.Optional(
-		Type.Union([Type.Literal('new'), Type.Literal('steer'), Type.Literal('follow_up')]),
+		Type.Union([Type.Literal('new'), Type.Literal('steer'), Type.Literal('follow_up')])
 	),
-	clientMessageId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	clientMessageId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
 })
 
 const SessionEventsQuery = Type.Object({
 	after_seq: Type.Optional(Type.Integer({ minimum: 0 })),
-	epoch: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	epoch: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
 })
 
 export async function registerSessionRoutes(
 	app: AppInstance,
-	{ sessionsService, workerManager }: RouteContext,
+	{ sessionsService, workerManager }: RouteContext
 ): Promise<void> {
 	if (!sessionsService || !workerManager) {
 		return
@@ -72,10 +72,10 @@ export async function registerSessionRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams, querystring: ListSessionsQuery } },
 		async (request) => {
 			const sessions = await sessionsService.list(getAuth(request).userId, request.params.id, {
-				archived: request.query.archived,
+				archived: request.query.archived
 			})
 			return { sessions }
-		},
+		}
 	)
 
 	app.post(
@@ -85,10 +85,10 @@ export async function registerSessionRoutes(
 			const session = await sessionsService.create(
 				getAuth(request).userId,
 				request.params.id,
-				request.body,
+				request.body
 			)
 			return reply.code(201).send({ session })
-		},
+		}
 	)
 
 	app.get(
@@ -97,7 +97,7 @@ export async function registerSessionRoutes(
 		async (request) => {
 			const session = await sessionsService.getDetail(getAuth(request).userId, request.params.id)
 			return { session }
-		},
+		}
 	)
 
 	app.patch(
@@ -107,10 +107,10 @@ export async function registerSessionRoutes(
 			const session = await sessionsService.updateFlags(
 				getAuth(request).userId,
 				request.params.id,
-				request.body,
+				request.body
 			)
 			return { session }
-		},
+		}
 	)
 
 	app.patch(
@@ -120,10 +120,10 @@ export async function registerSessionRoutes(
 			const session = await sessionsService.updateModel(
 				getAuth(request).userId,
 				request.params.id,
-				request.body,
+				request.body
 			)
 			return { session }
-		},
+		}
 	)
 
 	app.get(
@@ -131,7 +131,7 @@ export async function registerSessionRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams, querystring: ListMessagesQuery } },
 		async (request) => {
 			return sessionsService.getMessages(getAuth(request).userId, request.params.id, request.query)
-		},
+		}
 	)
 
 	app.post(
@@ -141,10 +141,10 @@ export async function registerSessionRoutes(
 			const result = await sessionsService.sendMessage(
 				getAuth(request).userId,
 				request.params.id,
-				request.body,
+				request.body
 			)
 			return reply.code(202).send(result)
-		},
+		}
 	)
 
 	app.post(
@@ -153,7 +153,7 @@ export async function registerSessionRoutes(
 		async (request, reply) => {
 			await sessionsService.abort(getAuth(request).userId, request.params.id)
 			return reply.code(202).send({ ok: true })
-		},
+		}
 	)
 
 	app.get(
@@ -168,14 +168,14 @@ export async function registerSessionRoutes(
 				'Content-Type': 'text/event-stream; charset=utf-8',
 				'Cache-Control': 'no-cache, no-transform',
 				Connection: 'keep-alive',
-				'X-Accel-Buffering': 'no',
+				'X-Accel-Buffering': 'no'
 			})
 
 			const unsubscribe = workerManager.sse.subscribeUser(userId, raw)
 			request.raw.on('close', unsubscribe)
 
 			raw.write(formatSse('connected', { at: new Date().toISOString() }))
-		},
+		}
 	)
 
 	app.get(
@@ -191,7 +191,7 @@ export async function registerSessionRoutes(
 				'Content-Type': 'text/event-stream; charset=utf-8',
 				'Cache-Control': 'no-cache, no-transform',
 				Connection: 'keep-alive',
-				'X-Accel-Buffering': 'no',
+				'X-Accel-Buffering': 'no'
 			})
 
 			// 先登记订阅，再做补发/快照，避免窗口期漏事件
@@ -224,9 +224,9 @@ export async function registerSessionRoutes(
 					thinking: session.thinking,
 					epoch: resume.epoch,
 					latestSeq: resume.latestSeq,
-					resumed: resume.resumed,
-				}),
+					resumed: resume.resumed
+				})
 			)
-		},
+		}
 	)
 }

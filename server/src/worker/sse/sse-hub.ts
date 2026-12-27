@@ -1,5 +1,5 @@
-import type {ServerResponse} from 'node:http'
-import type {UpstreamEvent} from '../../protocol/protocol.ts'
+import type { ServerResponse } from 'node:http'
+import type { UpstreamEvent } from '../../protocol/protocol.ts'
 
 
 const HEARTBEAT_MS = 15_000
@@ -38,9 +38,9 @@ export function formatEventSse(frame: UpstreamEvent): string {
 			epoch: frame.epoch,
 			seq: frame.seq,
 			kind: frame.kind,
-			payload: frame.payload,
+			payload: frame.payload
 		},
-		frame.seq,
+		frame.seq
 	)
 }
 
@@ -101,7 +101,7 @@ class SseChannelMap {
 		key: string,
 		res: ServerResponse,
 		chunk: string,
-		set: Set<ServerResponse>,
+		set: Set<ServerResponse>
 	): void {
 		// 单个断开/写入失败的连接立即摘除，不影响同频道其他订阅者继续接收
 		if (res.writableEnded || res.destroyed) {
@@ -161,12 +161,12 @@ export class SseHub {
 	publishUserSessionStatus(
 		userId: string,
 		sessionId: string,
-		payload: UserSessionStatusPayload,
+		payload: UserSessionStatusPayload
 	): void {
 		this.publishUser(userId, 'session_status', {
 			sessionId,
 			...payload,
-			updatedAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
 		})
 	}
 

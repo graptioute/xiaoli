@@ -1,9 +1,7 @@
-import type {SessionRow} from '../store/schema.ts'
-import type {AppDb} from '../store/db.ts'
-import type {WorkspaceService} from './workspace.service.ts'
-import type {ModelService, ThinkingLevel} from './models.service.ts'
-import type {WorkerManager} from '../worker/manager.ts'
-import type {SessionMessageView} from '../protocol/protocol.ts'
+import { Errors } from '../lib/errors.ts'
+import { uuidv7 } from '../lib/id.ts'
+import type { SessionMessageView } from '../protocol/protocol.ts'
+import type { AppDb } from '../store/db.ts'
 import {
 	createSession,
 	findSessionById,
@@ -15,10 +13,12 @@ import {
 	updateSessionModel,
 	updateSessionPin,
 	updateSessionStatus,
-	updateSessionTitle,
+	updateSessionTitle
 } from '../store/repositories/sessions.repo.ts'
-import {Errors} from '../lib/errors.ts'
-import {uuidv7} from '../lib/id.ts'
+import type { SessionRow } from '../store/schema.ts'
+import type { WorkerManager } from '../worker/manager.ts'
+import type { ModelService, ThinkingLevel } from './models.service.ts'
+import type { WorkspaceService } from './workspace.service.ts'
 
 export type SessionView = {
 	id: string,
@@ -86,7 +86,7 @@ export class SessionService {
 	async list(
 		actorUserId: string,
 		workspaceId: string,
-		options?: { archived?: SessionArchiveFilter },
+		options?: { archived?: SessionArchiveFilter }
 	): Promise<SessionView[]> {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const rows = await listSessionByWorkspace(this.db, workspaceId, options)
@@ -96,7 +96,7 @@ export class SessionService {
 	async create(
 		actorUserId: string,
 		workspaceId: string,
-		input?: { title?: string, modelId?: string, thinking?: ThinkingLevel | null },
+		input?: { title?: string, modelId?: string, thinking?: ThinkingLevel | null }
 	) {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const resolvedModel = await this.models.resolveForSessionCreate(input?.modelId, input?.thinking)
@@ -129,7 +129,7 @@ export class SessionService {
 	async updateModel(
 		actorUserId: string,
 		sessionId: string,
-		input: { modelId: string, thinking?: ThinkingLevel | null },
+		input: { modelId: string, thinking?: ThinkingLevel | null }
 	): Promise<SessionView> {
 		const session = await this.getOwned(actorUserId, sessionId)
 		if (session.archived_at !== null) {
@@ -144,12 +144,12 @@ export class SessionService {
 		await updateSessionModel(this.db, session.id, {
 			modelId: resolved.modelId,
 			model: resolved.snapshot,
-			thinking: resolved.thinking,
+			thinking: resolved.thinking
 		})
 		this.workers.notifySessionModel(session.user_id, session.id, {
 			modelId: resolved.modelId,
 			model: resolved.snapshot,
-			thinking: resolved.thinking,
+			thinking: resolved.thinking
 		})
 
 		return toView({
@@ -157,7 +157,7 @@ export class SessionService {
 			model_id: resolved.modelId,
 			model: resolved.snapshot,
 			thinking: resolved.thinking,
-			updated_at: new Date(),
+			updated_at: new Date()
 		})
 	}
 
@@ -200,7 +200,7 @@ export class SessionService {
 	async updateFlags(
 		actorUserId: string,
 		sessionId: string,
-		patch: { title?: string, pinned?: boolean, archived?: boolean },
+		patch: { title?: string, pinned?: boolean, archived?: boolean }
 	): Promise<SessionView> {
 		if (
 			patch.title === undefined &&
@@ -239,12 +239,12 @@ export class SessionService {
 			workspaceId: session.workspace_id,
 			sessionFile,
 			limit: query.limit,
-			before: query.before,
+			before: query.before
 		})
 		return {
 			messages: res.messages,
 			hasMore: res.has_more,
-			nextBefore: res.next_before,
+			nextBefore: res.next_before
 		}
 	}
 
@@ -276,12 +276,12 @@ export class SessionService {
 			await updateSessionModel(this.db, session.id, {
 				modelId: resolvedModel.modelId,
 				model: resolvedModel.snapshot,
-				thinking: resolvedModel.thinking,
+				thinking: resolvedModel.thinking
 			})
 			this.workers.notifySessionModel(session.user_id, session.id, {
 				modelId: resolvedModel.modelId,
 				model: resolvedModel.snapshot,
-				thinking: resolvedModel.thinking,
+				thinking: resolvedModel.thinking
 			})
 		}
 
@@ -308,7 +308,7 @@ export class SessionService {
 		) {
 			await updateSessionBinding(this.db, session.id, {
 				sessionFile: nextFile,
-				piSessionId: piSessionId || session.pi_session_id,
+				piSessionId: piSessionId || session.pi_session_id
 			})
 		}
 

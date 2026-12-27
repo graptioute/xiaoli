@@ -1,17 +1,17 @@
-import {describe, expect, it, vi} from 'vitest'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
-import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
-import {SessionService} from '../../src/domain/sessions.service.ts'
-import type {ModelService} from '../../src/domain/models.service.ts'
-import type {WorkspaceService} from '../../src/domain/workspace.service.ts'
-import {AppError} from '../../src/lib/errors.ts'
-import {registerErrorHandlers} from '../../src/http/errors.ts'
-import {registerSessionRoutes} from '../../src/http/routes/sessions.routes.ts'
-import type {RouteContext} from '../../src/http/context.ts'
-import type {AppDb} from '../../src/store/db.ts'
-import type {SessionRow} from '../../src/store/schema.ts'
-import type {WorkerManager} from '../../src/worker/manager.ts'
+import { describe, expect, it, vi } from 'vitest'
+import type { ModelService } from '../../src/domain/models.service.ts'
+import { SessionService } from '../../src/domain/sessions.service.ts'
+import type { WorkspaceService } from '../../src/domain/workspace.service.ts'
+import type { RouteContext } from '../../src/http/context.ts'
+import { registerErrorHandlers } from '../../src/http/errors.ts'
+import { registerSessionRoutes } from '../../src/http/routes/sessions.routes.ts'
+import { AppError } from '../../src/lib/errors.ts'
+import type { AppDb } from '../../src/store/db.ts'
 import * as sessionsRepo from '../../src/store/repositories/sessions.repo.ts'
+import type { SessionRow } from '../../src/store/schema.ts'
+import type { WorkerManager } from '../../src/worker/manager.ts'
 
 function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 	const now = new Date('2026-01-01T00:00:00.000Z')
@@ -32,7 +32,7 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		updated_at: now,
 		pinned_at: null,
 		archived_at: null,
-		...overrides,
+		...overrides
 	}
 }
 
@@ -45,19 +45,19 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ getSessionMessages } as unknown as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		findSpy.mockResolvedValueOnce(undefined)
 		await expect(service.getMessages('user-1', 'missing', {})).rejects.toMatchObject({
 			statusCode: 404,
-			code: 'not_found',
+			code: 'not_found'
 		})
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ user_id: 'user-2' }))
 		await expect(service.getMessages('user-1', 'sess-1', {})).rejects.toMatchObject({
 			statusCode: 403,
-			code: 'forbidden',
+			code: 'forbidden'
 		})
 
 		expect(getSessionMessages).not.toHaveBeenCalled()
@@ -70,17 +70,17 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 
 		const getSessionMessages = vi.fn().mockResolvedValue({
 			messages: [
-				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hi' },
+				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hi' }
 			],
 			has_more: true,
-			next_before: 'm1',
+			next_before: 'm1'
 		})
 
 		const service = new SessionService(
 			{} as AppDb,
 			{} as WorkspaceService,
 			{ getSessionMessages } as unknown as WorkerManager,
-			{} as ModelService,
+			{} as ModelService
 		)
 
 		const result = await service.getMessages('user-1', 'sess-1', { limit: 25, before: 'm2' })
@@ -90,14 +90,14 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			workspaceId: 'ws-1',
 			sessionFile: 'sessions/ws-1/sess-1.jsonl',
 			limit: 25,
-			before: 'm2',
+			before: 'm2'
 		})
 		expect(result).toEqual({
 			messages: [
-				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hi' },
+				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hi' }
 			],
 			hasMore: true,
-			nextBefore: 'm1',
+			nextBefore: 'm1'
 		})
 		findSpy.mockRestore()
 	})
@@ -112,49 +112,49 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 				username: 'alice',
 				displayName: 'Alice',
 				role: 'member',
-				mustChangePassword: false,
+				mustChangePassword: false
 			}
 		})
 
 		const getMessages = vi.fn().mockResolvedValue({
 			messages: [
-				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' },
+				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' }
 			],
 			hasMore: false,
-			nextBefore: null,
+			nextBefore: null
 		})
 
 		const context = {
 			sessionsService: { getMessages } as unknown as SessionService,
-			workerManager: {} as WorkerManager,
+			workerManager: {} as WorkerManager
 		} as unknown as RouteContext
 
 		await registerSessionRoutes(app, context)
 
 		const badLow = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/messages?limit=0',
+			url: '/api/sessions/sess-1/messages?limit=0'
 		})
 		expect(badLow.statusCode).toBe(400)
 
 		const badHigh = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/messages?limit=101',
+			url: '/api/sessions/sess-1/messages?limit=101'
 		})
 		expect(badHigh.statusCode).toBe(400)
 
 		const ok = await app.inject({
 			method: 'GET',
-			url: '/api/sessions/sess-1/messages?limit=20&before=m2',
+			url: '/api/sessions/sess-1/messages?limit=20&before=m2'
 		})
 		expect(ok.statusCode).toBe(200)
 		expect(getMessages).toHaveBeenCalledWith('user-1', 'sess-1', { limit: 20, before: 'm2' })
 		expect(ok.json()).toEqual({
 			messages: [
-				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' },
+				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' }
 			],
 			hasMore: false,
-			nextBefore: null,
+			nextBefore: null
 		})
 
 		await app.close()
@@ -170,14 +170,14 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 				username: 'alice',
 				displayName: 'Alice',
 				role: 'member',
-				mustChangePassword: false,
+				mustChangePassword: false
 			}
 		})
 
 		const getMessages = vi.fn().mockRejectedValue(new AppError(403, 'forbidden', 'nope'))
 		const context = {
 			sessionsService: { getMessages } as unknown as SessionService,
-			workerManager: {} as WorkerManager,
+			workerManager: {} as WorkerManager
 		} as unknown as RouteContext
 
 		await registerSessionRoutes(app, context)

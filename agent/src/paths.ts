@@ -1,6 +1,6 @@
 // 用户路径解析与校验：所有来自控制面的 user_id 都必须在这里过一遍
 // 对应 docs/design.md §16 路径穿越控制
-import {isAbsolute, join, normalize, resolve, sep} from 'node:path'
+import { isAbsolute, join, normalize, resolve, sep } from 'node:path'
 
 /** 把 user_id 转成系统账号名，形如 xiaoli-u-7f3a1c2e */
 export function osUser(userId: string): string {

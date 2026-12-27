@@ -1,9 +1,9 @@
-import type {FastifyBaseLogger} from 'fastify'
-import type {SessionServerFrame, UpstreamEvent} from '../protocol/protocol.ts'
-import type {AppDb} from '../store/db.ts'
-import {updateSessionStatus} from '../store/repositories/sessions.repo.ts'
-import type {SessionEventRing} from './sse/ring.ts'
-import type {SseHub, UserSessionStatusPayload} from './sse/sse-hub.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import type { SessionServerFrame, UpstreamEvent } from '../protocol/protocol.ts'
+import type { AppDb } from '../store/db.ts'
+import { updateSessionStatus } from '../store/repositories/sessions.repo.ts'
+import type { SessionEventRing } from './sse/ring.ts'
+import type { SseHub, UserSessionStatusPayload } from './sse/sse-hub.ts'
 
 /** 单个会话在控制面内存中的聚合运行态（由 `WorkerManager.runtimes` 单表持有）。 */
 export type SessionRuntime = {
@@ -88,9 +88,9 @@ export class UpstreamFrameHandler {
 					{
 						sessionId: frame.session_id,
 						reqId: frame.req_id,
-						error: frame.error,
+						error: frame.error
 					},
-					'worker command result failed',
+					'worker command result failed'
 				)
 			}
 			return
@@ -108,16 +108,16 @@ export class UpstreamFrameHandler {
 				sid,
 				'interrupted',
 				{ lastError: 'worker agent unreachable' },
-				'failed to mark session interrupted on agent offline',
+				'failed to mark session interrupted on agent offline'
 			)
 			this.sse.publishRaw(sid, 'status', {
 				sessionId: sid,
-				state: 'interrupted',
+				state: 'interrupted'
 			})
 			this.publishStatusToOwner(sid, {
 				status: 'interrupted',
 				kind: 'agent_offline',
-				lastError: 'worker agent unreachable',
+				lastError: 'worker agent unreachable'
 			})
 		}
 	}
@@ -132,13 +132,13 @@ export class UpstreamFrameHandler {
 				frame.session_id,
 				'running',
 				{ lastRunAt: new Date() },
-				'failed to mark session running',
+				'failed to mark session running'
 			)
 			this.publishStatusToOwner(frame.session_id, {
 				status: 'running',
 				kind: 'status',
 				seq: frame.seq,
-				epoch: frame.epoch,
+				epoch: frame.epoch
 			})
 			return
 		}
@@ -149,7 +149,7 @@ export class UpstreamFrameHandler {
 				frame.session_id,
 				'idle',
 				{ lastError: null },
-				'failed to mark session idle',
+				'failed to mark session idle'
 			)
 			this.publishStatusToOwner(frame.session_id, {
 				status: 'idle',
@@ -157,7 +157,7 @@ export class UpstreamFrameHandler {
 				aborted,
 				lastError: null,
 				seq: frame.seq,
-				epoch: frame.epoch,
+				epoch: frame.epoch
 			})
 			return
 		}
@@ -168,14 +168,14 @@ export class UpstreamFrameHandler {
 				frame.session_id,
 				'failed',
 				{ lastError: msg },
-				'failed to mark session failed',
+				'failed to mark session failed'
 			)
 			this.publishStatusToOwner(frame.session_id, {
 				status: 'failed',
 				kind: 'error',
 				lastError: msg,
 				seq: frame.seq,
-				epoch: frame.epoch,
+				epoch: frame.epoch
 			})
 			return
 		}
@@ -186,7 +186,7 @@ export class UpstreamFrameHandler {
 				this.publishTitleToOwner(frame.session_id, {
 					title,
 					seq: frame.seq,
-					epoch: frame.epoch,
+					epoch: frame.epoch
 				})
 			}
 		}
@@ -194,7 +194,7 @@ export class UpstreamFrameHandler {
 
 	/** 进程退出时清除模型缓存键；退出码为 0 视为正常 `idle`，其余视为异常 `interrupted`。 */
 	private handleWorkerExited(
-		frame: Extract<SessionServerFrame, { type: 'worker_exited' }>,
+		frame: Extract<SessionServerFrame, { type: 'worker_exited' }>
 	): void {
 		// 进程已退出，清空模型缓存键以便下次重启后重新校验
 		this.getRuntime(frame.session_id).appliedModel = null
@@ -209,16 +209,16 @@ export class UpstreamFrameHandler {
 			frame.session_id,
 			nextStatus,
 			{ lastError },
-			'failed to sync worker_exited status',
+			'failed to sync worker_exited status'
 		)
 		this.sse.publishRaw(frame.session_id, 'status', {
 			sessionId: frame.session_id,
-			state: nextStatus,
+			state: nextStatus
 		})
 		this.publishStatusToOwner(frame.session_id, {
 			status: nextStatus,
 			kind: 'worker_exited',
-			lastError,
+			lastError
 		})
 	}
 
@@ -227,7 +227,7 @@ export class UpstreamFrameHandler {
 		sessionId: string,
 		status: Parameters<typeof updateSessionStatus>[2],
 		extra: Parameters<typeof updateSessionStatus>[3],
-		errorLogMessage: string,
+		errorLogMessage: string
 	): void {
 		void updateSessionStatus(this.db, sessionId, status, extra).catch((err) => {
 			this.log.error({ err, sessionId }, errorLogMessage)
@@ -236,7 +236,7 @@ export class UpstreamFrameHandler {
 
 	private publishStatusToOwner(
 		sessionId: string,
-		payload: UserSessionStatusPayload,
+		payload: UserSessionStatusPayload
 	): void {
 		const userId = this.getRuntime(sessionId).ownerUserId
 		if (!userId) {
@@ -247,7 +247,7 @@ export class UpstreamFrameHandler {
 
 	private publishTitleToOwner(
 		sessionId: string,
-		payload: { title: string; seq?: number; epoch?: string },
+		payload: { title: string; seq?: number; epoch?: string }
 	): void {
 		const userId = this.getRuntime(sessionId).ownerUserId
 		if (!userId) {
@@ -256,7 +256,7 @@ export class UpstreamFrameHandler {
 		this.sse.publishUser(userId, 'session_title', {
 			sessionId,
 			...payload,
-			updatedAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
 		})
 	}
 }

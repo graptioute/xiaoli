@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 
 export function uuidv7(): string {
 	const bytes = randomBytes(16)

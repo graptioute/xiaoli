@@ -1,6 +1,6 @@
-import {Type} from '@fastify/type-provider-typebox'
-import type {AppInstance, RouteContext} from '../context.ts'
-import {requireAdmin, requireAuth} from '../hooks/guards.ts'
+import { Type } from '@fastify/type-provider-typebox'
+import type { AppInstance, RouteContext } from '../context.ts'
+import { requireAdmin, requireAuth } from '../hooks/guards.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1, maxLength: 36 }) })
 
@@ -11,25 +11,25 @@ const ThinkingLevelSchema = Type.Union([
 	Type.Literal('medium'),
 	Type.Literal('high'),
 	Type.Literal('xhigh'),
-	Type.Literal('max'),
+	Type.Literal('max')
 ])
 
 const InputModalitiesSchema = Type.Array(
 	Type.Union([Type.Literal('text'), Type.Literal('image')]),
-	{ minItems: 1 },
+	{ minItems: 1 }
 )
 
 const CostSchema = Type.Object({
 	input: Type.Number({ minimum: 0 }),
 	output: Type.Number({ minimum: 0 }),
 	cacheRead: Type.Number({ minimum: 0 }),
-	cacheWrite: Type.Number({ minimum: 0 }),
+	cacheWrite: Type.Number({ minimum: 0 })
 })
 
 const CompatSchema = Type.Object({
 	supportsStore: Type.Optional(Type.Boolean()),
 	maxTokensField: Type.Optional(
-		Type.Union([Type.Literal('max_completion_tokens'), Type.Literal('max_tokens')]),
+		Type.Union([Type.Literal('max_completion_tokens'), Type.Literal('max_tokens')])
 	),
 	thinkingFormat: Type.Optional(
 		Type.Union([
@@ -37,10 +37,10 @@ const CompatSchema = Type.Object({
 			Type.Literal('zai'),
 			Type.Literal('qwen'),
 			Type.Literal('qwen-chat-template'),
-			Type.Literal('deepseek'),
-		]),
+			Type.Literal('deepseek')
+		])
 	),
-	requiresReasoningContentOnAssistantMessages: Type.Optional(Type.Boolean()),
+	requiresReasoningContentOnAssistantMessages: Type.Optional(Type.Boolean())
 })
 
 const HeadersSchema = Type.Record(Type.String(), Type.String())
@@ -53,7 +53,7 @@ const CreateProviderBody = Type.Object({
 	apiKey: Type.Optional(Type.Union([Type.String({ maxLength: 512 }), Type.Null()])),
 	headers: Type.Optional(Type.Union([HeadersSchema, Type.Null()])),
 	enabled: Type.Optional(Type.Boolean()),
-	sortOrder: Type.Optional(Type.Integer()),
+	sortOrder: Type.Optional(Type.Integer())
 })
 
 const UpdateProviderBody = Type.Object(
@@ -64,9 +64,9 @@ const UpdateProviderBody = Type.Object(
 		apiKey: Type.Optional(Type.Union([Type.String({ maxLength: 512 }), Type.Null()])),
 		headers: Type.Optional(Type.Union([HeadersSchema, Type.Null()])),
 		enabled: Type.Optional(Type.Boolean()),
-		sortOrder: Type.Optional(Type.Integer()),
+		sortOrder: Type.Optional(Type.Integer())
 	},
-	{ minProperties: 1 },
+	{ minProperties: 1 }
 )
 
 const CreateModelBody = Type.Object({
@@ -84,7 +84,7 @@ const CreateModelBody = Type.Object({
 	compat: Type.Optional(Type.Union([CompatSchema, Type.Null()])),
 	isDefault: Type.Optional(Type.Boolean()),
 	enabled: Type.Optional(Type.Boolean()),
-	sortOrder: Type.Optional(Type.Integer()),
+	sortOrder: Type.Optional(Type.Integer())
 })
 
 const UpdateModelBody = Type.Object(
@@ -101,14 +101,14 @@ const UpdateModelBody = Type.Object(
 		compat: Type.Optional(Type.Union([CompatSchema, Type.Null()])),
 		isDefault: Type.Optional(Type.Boolean()),
 		enabled: Type.Optional(Type.Boolean()),
-		sortOrder: Type.Optional(Type.Integer()),
+		sortOrder: Type.Optional(Type.Integer())
 	},
-	{ minProperties: 1 },
+	{ minProperties: 1 }
 )
 
 export async function registerModelRoutes(
 	app: AppInstance,
-	{ modelsService }: RouteContext,
+	{ modelsService }: RouteContext
 ): Promise<void> {
 	if (!modelsService) {
 		return
@@ -121,7 +121,7 @@ export async function registerModelRoutes(
 		async () => {
 			const models = await modelsService.listAvailableModels()
 			return { models }
-		},
+		}
 	)
 
 	// ---- Admin Providers ----
@@ -132,7 +132,7 @@ export async function registerModelRoutes(
 		async () => {
 			const providers = await modelsService.listAdminProviders()
 			return { providers }
-		},
+		}
 	)
 
 	app.post(
@@ -141,7 +141,7 @@ export async function registerModelRoutes(
 		async (request, reply) => {
 			const provider = await modelsService.createAdminProvider(request.body)
 			return reply.code(201).send({ provider })
-		},
+		}
 	)
 
 	app.patch(
@@ -150,7 +150,7 @@ export async function registerModelRoutes(
 		async (request) => {
 			const provider = await modelsService.updateAdminProvider(request.params.id, request.body)
 			return { provider }
-		},
+		}
 	)
 
 	app.delete(
@@ -159,7 +159,7 @@ export async function registerModelRoutes(
 		async (request) => {
 			await modelsService.deleteAdminProvider(request.params.id)
 			return { ok: true }
-		},
+		}
 	)
 
 	// ---- Admin Models ----
@@ -170,7 +170,7 @@ export async function registerModelRoutes(
 		async () => {
 			const models = await modelsService.listAdminModels()
 			return { models }
-		},
+		}
 	)
 
 	app.post(
@@ -179,7 +179,7 @@ export async function registerModelRoutes(
 		async (request, reply) => {
 			const model = await modelsService.createAdminModel(request.body)
 			return reply.code(201).send({ model })
-		},
+		}
 	)
 
 	app.patch(
@@ -188,7 +188,7 @@ export async function registerModelRoutes(
 		async (request) => {
 			const model = await modelsService.updateAdminModel(request.params.id, request.body)
 			return { model }
-		},
+		}
 	)
 
 	app.delete(
@@ -197,6 +197,6 @@ export async function registerModelRoutes(
 		async (request) => {
 			await modelsService.deleteAdminModel(request.params.id)
 			return { ok: true }
-		},
+		}
 	)
 }

@@ -1,7 +1,7 @@
-import {createPool} from 'mysql2'
-import type {Transaction} from 'kysely'
-import {Kysely, MysqlDialect, sql} from 'kysely'
-import type {Database} from './schema.ts'
+import type { Transaction } from 'kysely'
+import { Kysely, MysqlDialect, sql } from 'kysely'
+import { createPool } from 'mysql2'
+import type { Database } from './schema.ts'
 
 export type AppDb = Kysely<Database>;
 export type DbExecutor = Kysely<Database> | Transaction<Database>;
@@ -34,7 +34,7 @@ export function createDb(databaseUrl: string, connectionLimit = 10) {
 		timezone: 'Z',
 		charset: 'utf8mb4',
 		...(ssl ? { ssl } : {}),
-		...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+		...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {})
 	})
 
 	return new Kysely<Database>({

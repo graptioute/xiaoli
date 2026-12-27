@@ -1,6 +1,6 @@
-import type {FastifyBaseLogger} from 'fastify'
-import type {SessionSummary} from '../../protocol/protocol.ts'
-import type {AgentClient} from './client.ts'
+import type { FastifyBaseLogger } from 'fastify'
+import type { SessionSummary } from '../../protocol/protocol.ts'
+import type { AgentClient } from './client.ts'
 
 const DEFAULT_STATUS_POLL_MS = 10_000
 const DEFAULT_OFFLINE_THRESHOLD_MS = 30_000

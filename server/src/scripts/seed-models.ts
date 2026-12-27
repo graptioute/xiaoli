@@ -1,13 +1,10 @@
-import {readFile} from 'node:fs/promises'
-import {parseArgs} from 'node:util'
-import {loadConfig} from '../config.ts'
-import {ModelService, type ThinkingLevel} from '../domain/models.service.ts'
-import type {ModelCompatConfig, ModelCostConfig} from '../protocol/protocol.ts'
-import {createDb} from '../store/db.ts'
-import {
-	findModelByProviderAndModelId,
-	findProviderByCode,
-} from '../store/repositories/models.repo.ts'
+import { readFile } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
+import { loadConfig } from '../config.ts'
+import { ModelService, type ThinkingLevel } from '../domain/models.service.ts'
+import type { ModelCompatConfig, ModelCostConfig } from '../protocol/protocol.ts'
+import { createDb } from '../store/db.ts'
+import { findModelByProviderAndModelId, findProviderByCode } from '../store/repositories/models.repo.ts'
 
 type SeedModelEntry = {
 	modelId: string,
@@ -92,11 +89,11 @@ function buildDefaultSeed(): SeedFile {
 						inputModalities: ['text'],
 						isDefault: true,
 						enabled: true,
-						sortOrder: 10,
-					},
-				],
-			},
-		],
+						sortOrder: 10
+					}
+				]
+			}
+		]
 	}
 }
 
@@ -104,10 +101,10 @@ async function main(): Promise<void> {
 	const { values } = parseArgs({
 		options: {
 			file: { type: 'string' },
-			help: { type: 'boolean', short: 'h' },
+			help: { type: 'boolean', short: 'h' }
 		},
 		strict: true,
-		allowPositionals: false,
+		allowPositionals: false
 	})
 
 	if (values.help) {
@@ -146,7 +143,7 @@ async function main(): Promise<void> {
 					...(resolvedApiKey !== undefined ? { apiKey: resolvedApiKey } : {}),
 					headers: p.headers,
 					enabled: p.enabled,
-					sortOrder: p.sortOrder,
+					sortOrder: p.sortOrder
 				})
 				: await modelsService.createAdminProvider({
 					code,
@@ -156,11 +153,11 @@ async function main(): Promise<void> {
 					apiKey: resolvedApiKey ?? null,
 					headers: p.headers,
 					enabled: p.enabled,
-					sortOrder: p.sortOrder,
+					sortOrder: p.sortOrder
 				})
 
 			console.log(
-				`[seed-models] ${existingProvider ? 'updated' : 'created'} provider ${provider.code} (hasApiKey=${provider.hasApiKey})`,
+				`[seed-models] ${existingProvider ? 'updated' : 'created'} provider ${provider.code} (hasApiKey=${provider.hasApiKey})`
 			)
 
 			for (const m of p.models) {
@@ -179,7 +176,7 @@ async function main(): Promise<void> {
 						compat: m.compat,
 						isDefault: m.isDefault,
 						enabled: m.enabled,
-						sortOrder: m.sortOrder,
+						sortOrder: m.sortOrder
 					})
 					: await modelsService.createAdminModel({
 						providerId: provider.id,
@@ -196,11 +193,11 @@ async function main(): Promise<void> {
 						compat: m.compat,
 						isDefault: m.isDefault,
 						enabled: m.enabled,
-						sortOrder: m.sortOrder,
+						sortOrder: m.sortOrder
 					})
 
 				console.log(
-					`[seed-models]   ${existingModel ? 'updated' : 'created'} model ${provider.code}/${model.modelId} (default=${model.isDefault})`,
+					`[seed-models]   ${existingModel ? 'updated' : 'created'} model ${provider.code}/${model.modelId} (default=${model.isDefault})`
 				)
 			}
 		}

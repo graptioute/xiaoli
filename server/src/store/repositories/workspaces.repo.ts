@@ -1,5 +1,5 @@
-import type {DbExecutor} from '../db.ts'
-import type {NewWorkSpace, WorkspaceRow} from '../schema.ts'
+import type { DbExecutor } from '../db.ts'
+import type { NewWorkSpace, WorkspaceRow } from '../schema.ts'
 
 
 export async function listWorkspacesByUser(db: DbExecutor, userId: string) {

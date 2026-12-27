@@ -1,6 +1,6 @@
-import {randomBytes, scrypt} from 'node:crypto'
-import {Errors} from '../lib/errors.ts'
-import {constantTimeEqual} from '../lib/crypto.ts'
+import { randomBytes, scrypt } from 'node:crypto'
+import { constantTimeEqual } from '../lib/crypto.ts'
+import { Errors } from '../lib/errors.ts'
 
 const SCRYPT_N = 32768
 const SCRYPT_R = 8

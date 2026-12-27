@@ -1,6 +1,6 @@
-import {loadConfig} from '../config.ts'
-import {createDb} from '../store/db.ts'
-import {migrateToLatest} from '../store/migrator.ts'
+import { loadConfig } from '../config.ts'
+import { createDb } from '../store/db.ts'
+import { migrateToLatest } from '../store/migrator.ts'
 
 const config = loadConfig()
 const db = createDb(config.databaseMigrateUrl, 2)

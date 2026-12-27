@@ -1,4 +1,4 @@
-import type {Seq, UpstreamEvent} from '../../protocol/protocol.ts'
+import type { Seq, UpstreamEvent } from '../../protocol/protocol.ts'
 
 
 const RING_CAPACITY = 10_000
@@ -82,18 +82,6 @@ export class SessionEventRing {
 		}
 	}
 
-	private has(fromSeq: Seq): boolean {
-		if (fromSeq > this.lastSeq) {
-			return true
-		}
-
-		if (fromSeq <= this.droppedThrough) {
-			return false
-		}
-
-		return this.frames.length === 0 || (this.frames[0]?.seq ?? 0) <= fromSeq
-	}
-
 	since(fromSeq: Seq): UpstreamEvent[] {
 		return this.frames.filter(f => f.seq >= fromSeq)
 	}
@@ -116,7 +104,19 @@ export class SessionEventRing {
 			resumed,
 			replay: resumed ? this.since(lastSeq + 1) : [],
 			epoch: this._epoch,
-			latestSeq: this.lastSeq,
+			latestSeq: this.lastSeq
 		}
+	}
+
+	private has(fromSeq: Seq): boolean {
+		if (fromSeq > this.lastSeq) {
+			return true
+		}
+
+		if (fromSeq <= this.droppedThrough) {
+			return false
+		}
+
+		return this.frames.length === 0 || (this.frames[0]?.seq ?? 0) <= fromSeq
 	}
 }

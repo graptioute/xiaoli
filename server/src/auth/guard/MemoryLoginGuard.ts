@@ -1,5 +1,5 @@
-import type {LoginGuard} from './LoginGuard.ts'
-import {Errors} from '../../lib/errors.ts'
+import { Errors } from '../../lib/errors.ts'
+import type { LoginGuard } from './LoginGuard.ts'
 
 type Bucket = {
 	attempts: number[],

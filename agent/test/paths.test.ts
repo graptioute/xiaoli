@@ -1,8 +1,8 @@
 // 用户路径解析与穿越防护
 import assert from 'node:assert/strict'
-import {describe, it} from 'node:test'
-import {resolve} from 'node:path'
-import {assertUserId, osUser, PathError, userPath} from '../src/paths.ts'
+import { resolve } from 'node:path'
+import { describe, it } from 'node:test'
+import { assertUserId, osUser, PathError, userPath } from '../src/paths.ts'
 
 describe('osUser', () => {
 	it('把 user_id 转成固定格式的系统账号', () => {

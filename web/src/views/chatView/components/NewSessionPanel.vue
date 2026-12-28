@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon, PanelRightCloseIcon, PanelRightIcon } from '@lucide/vue'
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon, PanelRightIcon } from '@lucide/vue'
 import type { ThinkingLevel } from '@/api/types.ts'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { Button } from '@/components/ui/button'
@@ -93,25 +93,21 @@ async function handleSubmit(): Promise<void> {
 			/>
 		</div>
 
-		<div v-if="workspaceStore.activeWorkspace" class="absolute top-2.5 right-3 z-10 flex items-center">
+		<div v-if="workspaceStore.activeWorkspace && !uiStore.sidePanelOpen" class="absolute top-2.5 right-3 z-10 flex items-center">
 			<Tooltip>
 				<TooltipTrigger as-child>
 					<Button
-						:aria-label="uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件'"
-						:class="uiStore.sidePanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'"
-						class="size-7 shrink-0"
+						aria-label="展开工作区文件"
+						class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
 						size="icon-xs"
 						type="button"
 						variant="ghost"
-						@click="uiStore.toggleSidePanel()"
+						@click="uiStore.openSidePanel()"
 					>
-						<PanelRightCloseIcon v-if="uiStore.sidePanelOpen" class="size-4"/>
-						<PanelRightIcon v-else class="size-4"/>
+						<PanelRightIcon class="size-4"/>
 					</Button>
 				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{{ uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件' }}
-				</TooltipContent>
+				<TooltipContent side="bottom">展开工作区文件</TooltipContent>
 			</Tooltip>
 		</div>
 

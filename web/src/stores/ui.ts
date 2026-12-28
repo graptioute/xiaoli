@@ -113,10 +113,6 @@ export const useUiStore = defineStore('ui', () => {
 		sidePanelOpen.value = false
 	}
 
-	function toggleSidePanel(): void {
-		sidePanelOpen.value = !sidePanelOpen.value
-	}
-
 	function setSidePanelWidth(value: number, maxLimit?: number): void {
 		sidePanelWidth.value = clampWidth(value, SIDE_PANEL_WIDTH_MIN, SIDE_PANEL_WIDTH_MAX, maxLimit)
 	}
@@ -162,7 +158,6 @@ export const useUiStore = defineStore('ui', () => {
 		resetChatWidth,
 		openSidePanel,
 		closeSidePanel,
-		toggleSidePanel,
 		setSidePanelWidth,
 		setIsResizingSidePanel,
 		persistSidePanelWidth,

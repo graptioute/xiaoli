@@ -30,10 +30,11 @@ export class WorkerManager {
 		joinToken: string | null
 		db: AppDb
 		log: FastifyBaseLogger
+		client?: AgentClient
 		statusPollMs?: number
 		offlineThresholdMs?: number
 	}) {
-		this.client = new AgentClient(params.agentUrl, params.joinToken)
+		this.client = params.client ?? new AgentClient(params.agentUrl, params.joinToken)
 		this.frameHandler = new UpstreamFrameHandler({
 			db: params.db,
 			sse: this.sse,

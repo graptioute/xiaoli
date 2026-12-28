@@ -6,11 +6,13 @@ import type { ServerConfig } from '../config.ts'
 import { AuthService } from '../domain/auth.service.ts'
 import { ModelService } from '../domain/models.service.ts'
 import { SessionService } from '../domain/sessions.service.ts'
+import { WorkspaceFilesService } from '../domain/workspace-files.service.ts'
 import { WorkspaceService } from '../domain/workspace.service.ts'
 import type { AppDb } from '../store/db.ts'
 import type { AppRedis } from '../store/redis.ts'
 import { RedisAuthTokenStore } from '../store/repositories/auth-token.redis.ts'
 import { WorkerManager } from '../worker/manager.ts'
+import { AgentClient } from '../worker/transport/client.ts'
 import type { AppInstance, RouteContext } from './context.ts'
 import { registerErrorHandlers } from './errors.ts'
 import { registerAuthHook } from './hooks/auth.ts'
@@ -19,6 +21,7 @@ import { registerAuthRoutes } from './routes/auth.routes.ts'
 import { registerHealthRoutes } from './routes/health.routes.ts'
 import { registerModelRoutes } from './routes/models.routes.ts'
 import { registerSessionRoutes } from './routes/sessions.routes.ts'
+import { registerWorkspaceFileRoutes } from './routes/workspace-files.routes.ts'
 import { registerWorkspaceRoutes } from './routes/workspaces.routes.ts'
 
 export type ControlPlaneService = {
@@ -50,19 +53,23 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 	let workerManager: WorkerManager | undefined
 	let modelsService: ModelService | undefined
 	let workspacesService: WorkspaceService | undefined
+	let workspaceFilesService: WorkspaceFilesService | undefined
 	let sessionsService: SessionService | undefined
 	if (deps.db) {
+		const agentClient = new AgentClient(config.agentUrl, config.agentJoinToken)
 		workerManager = new WorkerManager({
 			agentUrl: config.agentUrl,
 			joinToken: config.agentJoinToken,
 			db: deps.db,
-			log: app.log
+			log: app.log,
+			client: agentClient
 		})
 		if (deps.connectAgent ?? true) {
 			workerManager.start()
 		}
 		modelsService = new ModelService(deps.db, config.masterKey)
 		workspacesService = new WorkspaceService(deps.db)
+		workspaceFilesService = new WorkspaceFilesService(workspacesService, agentClient)
 		sessionsService = new SessionService(deps.db, workspacesService, workerManager, modelsService)
 	}
 
@@ -74,6 +81,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		authService,
 		modelsService,
 		workspacesService,
+		workspaceFilesService,
 		sessionsService,
 		workerManager
 	}
@@ -86,6 +94,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 	await registerAuthRoutes(app, context)
 	await registerModelRoutes(app, context)
 	await registerWorkspaceRoutes(app, context)
+	await registerWorkspaceFileRoutes(app, context)
 	await registerSessionRoutes(app, context)
 
 	return {

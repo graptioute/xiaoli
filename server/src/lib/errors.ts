@@ -44,6 +44,8 @@ export const Errors = {
 		new AppError(422, 'UNPROCESSABLE_ENTITY', message, errors),
 	tooManyRequests: (message = 'Too many requests') =>
 		new AppError(429, 'TOO_MANY_REQUESTS', message),
+	payloadTooLarge: (message = 'Payload too large') =>
+		new AppError(413, 'PAYLOAD_TOO_LARGE', message),
 	badGateway: (message = 'Bad gateway') => new AppError(502, 'BAD_GATEWAY', message),
 	gatewayTimeout: (message = 'Gateway timeout') =>
 		new AppError(504, 'GATEWAY_TIMEOUT', message)

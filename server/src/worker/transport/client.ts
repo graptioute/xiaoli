@@ -3,8 +3,45 @@ import type {
 	AgentSessionMessagesResponse,
 	AgentStatusResponse,
 	EnsureSessionBody,
-	EnsureSessionResponse
+	EnsureSessionResponse,
+	WorkspaceDirListing,
+	WorkspaceFileContent
 } from '../../protocol/protocol.ts'
+
+async function readAgentErrorMessage(res: Response): Promise<string> {
+	const text = await res.text().catch(() => '')
+	if (!text) {
+		return res.statusText || 'Worker agent error'
+	}
+	try {
+		const parsed = JSON.parse(text) as { error?: unknown; message?: unknown }
+		if (typeof parsed.error === 'string' && parsed.error.length > 0) {
+			return parsed.error
+		}
+		if (typeof parsed.message === 'string' && parsed.message.length > 0) {
+			return parsed.message
+		}
+	} catch {
+		// fall back to raw text
+	}
+	return text
+}
+
+async function mapFileErrorResponse(res: Response): Promise<Error> {
+	const message = await readAgentErrorMessage(res)
+	switch (res.status) {
+		case 400:
+			return Errors.badRequest(message)
+		case 403:
+			return Errors.forbidden(message)
+		case 404:
+			return Errors.notFound(message)
+		case 413:
+			return Errors.payloadTooLarge(message)
+		default:
+			return Errors.badGateway(`Worker agent error (${res.status}): ${message}`)
+	}
+}
 
 
 /**
@@ -59,27 +96,104 @@ export class AgentClient {
 		)
 	}
 
-	private headers() {
-		const h: Record<string, string> = { 'content-type': 'application/json' }
+	/** 列举指定 Workspace 下的目录项（单层不递归）。 */
+	listWorkspaceFiles(params: {
+		userId: string,
+		workspaceId: string,
+		path?: string,
+		includeHidden?: boolean
+	}): Promise<WorkspaceDirListing> {
+		const qs = new URLSearchParams({ user_id: params.userId })
+		if (params.path) {
+			qs.set('path', params.path)
+		}
+		if (params.includeHidden) {
+			qs.set('hidden', '1')
+		}
+		return this.fileRequest<WorkspaceDirListing>(
+			`/workspaces/${encodeURIComponent(params.workspaceId)}/files?${qs.toString()}`
+		)
+	}
 
+	/** 读取指定 Workspace 文件的预览元数据与内容。 */
+	getWorkspaceFileContent(params: {
+		userId: string,
+		workspaceId: string,
+		path: string
+	}): Promise<WorkspaceFileContent> {
+		const qs = new URLSearchParams({
+			user_id: params.userId,
+			path: params.path
+		})
+		return this.fileRequest<WorkspaceFileContent>(
+			`/workspaces/${encodeURIComponent(params.workspaceId)}/files/content?${qs.toString()}`
+		)
+	}
+
+	/** 拉取指定 Workspace 文件的原始响应流，供图片预览与文件下载使用。 */
+	async fetchWorkspaceFileRaw(params: {
+		userId: string,
+		workspaceId: string,
+		path: string,
+		download?: boolean
+	}): Promise<Response> {
+		const qs = new URLSearchParams({
+			user_id: params.userId,
+			path: params.path
+		})
+		if (params.download) {
+			qs.set('download', '1')
+		}
+		const path = `/workspaces/${encodeURIComponent(params.workspaceId)}/files/raw?${qs.toString()}`
+		const res = await this.rawFetch('GET', path, this.authHeaders())
+		if (!res.ok) {
+			throw await mapFileErrorResponse(res)
+		}
+		return res
+	}
+
+	private authHeaders(): Record<string, string> {
+		const h: Record<string, string> = {}
 		if (this.joinToken) {
 			h['authorization'] = `Bearer ${this.joinToken}`
 		}
-
 		return h
 	}
 
-	private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-		let res: Response
+	private headers(): Record<string, string> {
+		return {
+			'content-type': 'application/json',
+			...this.authHeaders()
+		}
+	}
+
+	private async rawFetch(
+		method: string,
+		path: string,
+		headers: Record<string, string>,
+		body?: unknown
+	): Promise<Response> {
 		try {
-			res = await fetch(`${this.baseUrl}${path}`, {
+			return await fetch(`${this.baseUrl}${path}`, {
 				method,
-				headers: this.headers(),
+				headers,
 				body: body === undefined ? undefined : JSON.stringify(body)
 			})
 		} catch (err) {
 			throw Errors.badGateway(`Worker agent unreachable: ${(err as Error).message}`)
 		}
+	}
+
+	private async fileRequest<T>(path: string): Promise<T> {
+		const res = await this.rawFetch('GET', path, this.authHeaders())
+		if (!res.ok) {
+			throw await mapFileErrorResponse(res)
+		}
+		return (await res.json()) as T
+	}
+
+	private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+		const res = await this.rawFetch(method, path, this.headers(), body)
 
 		if (!res.ok) {
 			const text = await res.text().catch(() => '')

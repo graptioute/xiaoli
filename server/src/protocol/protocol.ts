@@ -180,5 +180,47 @@ export type AgentSessionMessagesResponse = {
 	next_before: string | null
 }
 
+export type WorkspaceFileEntry = {
+	name: string,
+	path: string,
+	kind: 'dir' | 'file',
+	size: number,
+	mtimeMs: number
+}
+
+export type WorkspaceDirListing = {
+	path: string,
+	exists: boolean,
+	entries: WorkspaceFileEntry[]
+}
+
+export type WorkspaceFileContent =
+	| {
+	kind: 'text',
+	path: string,
+	name: string,
+	size: number,
+	mtimeMs: number,
+	mime: string,
+	content: string,
+	truncated: boolean
+}
+	| {
+	kind: 'image',
+	path: string,
+	name: string,
+	size: number,
+	mtimeMs: number,
+	mime: string
+}
+	| {
+	kind: 'binary' | 'too_large',
+	path: string,
+	name: string,
+	size: number,
+	mtimeMs: number,
+	mime: string
+}
+
 
 

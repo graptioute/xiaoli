@@ -2,6 +2,7 @@
 import {
 	type AgentSessionEvent,
 	createAgentSession,
+	DefaultResourceLoader,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager
@@ -46,6 +47,15 @@ export type ProcRuntimeDeps = {
 	piVersion?: string;
 };
 
+/** 引导模型输出可点击的工作区文件 Markdown 链接，前端会拦截并在右侧面板打开定位 */
+const WORKSPACE_FILE_LINK_PROMPT = [
+	'When referencing files or code locations inside the current workspace in your final answers, format them as Markdown links using the `workspace://` scheme with paths relative to the workspace root (using forward slashes `/`).',
+	'- File link: `[FileName.ext](workspace://path/to/FileName.ext)`',
+	'- Single line: `[FileName.ext:42](workspace://path/to/FileName.ext#L42)`',
+	'- Line range: `[FileName.ext:10-20](workspace://path/to/FileName.ext#L10-L20)`',
+	'- Do not use `workspace://` for external web URLs or files outside the current workspace.',
+].join('\n')
+
 /** 使用 pi SDK 初始化真实的 AgentSession */
 async function createPiProcSession(
 	config: InitConfig,
@@ -75,11 +85,20 @@ async function createPiProcSession(
 			? SessionManager.open(config.session_file, config.session_dir, config.cwd)
 			: SessionManager.create(config.cwd, config.session_dir)
 
+	const resourceLoader = new DefaultResourceLoader({
+		cwd: config.cwd,
+		agentDir: config.agent_dir,
+		settingsManager,
+		appendSystemPrompt: [WORKSPACE_FILE_LINK_PROMPT],
+	})
+	await resourceLoader.reload()
+
 	const { session } = await createAgentSession({
 		cwd: config.cwd,
 		agentDir: config.agent_dir,
 		modelRuntime,
 		model: selectedModel,
+		resourceLoader,
 		sessionManager,
 		settingsManager,
 		thinkingLevel: effectiveThinkingLevel,

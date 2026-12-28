@@ -12,6 +12,7 @@ import {
 	resolveFileIconUrl,
 	resolveOfficeIconName
 } from '../src/stores/files/fileIcons.ts'
+import { parseWorkspaceFileHref } from '../src/utils/fileLinks.ts'
 import {
 	detectCodeLanguage,
 	disambiguateTabLabels,
@@ -140,5 +141,53 @@ describe('simple-icons file icons', () => {
 		}
 		assert.deepEqual(missing, [])
 		assert.deepEqual(unfilled, [])
+	})
+})
+
+describe('workspace file link parser', () => {
+	it('parses workspace:// links with optional line numbers and ranges', () => {
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue'), { path: 'src/App.vue' })
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue#L10'), {
+			path: 'src/App.vue',
+			lineStart: 10
+		})
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue#L10-L20'), {
+			path: 'src/App.vue',
+			lineStart: 10,
+			lineEnd: 20
+		})
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue#L10-20'), {
+			path: 'src/App.vue',
+			lineStart: 10,
+			lineEnd: 20
+		})
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue:42'), {
+			path: 'src/App.vue',
+			lineStart: 42
+		})
+		assert.deepEqual(parseWorkspaceFileHref('workspace://src/App.vue:42-50'), {
+			path: 'src/App.vue',
+			lineStart: 42,
+			lineEnd: 50
+		})
+	})
+
+	it('extracts relative path from container file:// workspace paths and relative links', () => {
+		assert.deepEqual(
+			parseWorkspaceFileHref('file:///srv/xiaoli/users/u1/workspaces/ws1/src/index.ts#L5-L8'),
+			{ path: 'src/index.ts', lineStart: 5, lineEnd: 8 }
+		)
+		assert.deepEqual(parseWorkspaceFileHref('./README.md#L12'), {
+			path: 'README.md',
+			lineStart: 12
+		})
+	})
+
+	it('rejects external URLs, dangerous schemes, traversal, and non-workspace host paths', () => {
+		assert.equal(parseWorkspaceFileHref('https://example.com/a.ts'), null)
+		assert.equal(parseWorkspaceFileHref('javascript:alert(1)'), null)
+		assert.equal(parseWorkspaceFileHref('workspace://../secret.txt'), null)
+		assert.equal(parseWorkspaceFileHref('file:///etc/passwd'), null)
+		assert.equal(parseWorkspaceFileHref('#section'), null)
 	})
 })

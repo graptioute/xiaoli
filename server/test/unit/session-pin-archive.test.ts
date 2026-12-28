@@ -175,6 +175,11 @@ describe('SessionService pin & archive', () => {
 			payload: {}
 		})
 		expect(emptyRes.statusCode).toBe(400)
+		expect(emptyRes.json()).toMatchObject({
+			code: 'VALIDATION_ERROR',
+			message: '请求参数有误',
+			errors: expect.any(Array)
+		})
 
 		const badTypeRes = await app.inject({
 			method: 'PATCH',
@@ -182,6 +187,11 @@ describe('SessionService pin & archive', () => {
 			payload: { pinned: 'yes' }
 		})
 		expect(badTypeRes.statusCode).toBe(400)
+		expect(badTypeRes.json()).toMatchObject({
+			code: 'VALIDATION_ERROR',
+			message: '请求参数有误',
+			errors: [expect.objectContaining({ field: 'pinned' })]
+		})
 
 		const pinRes = await app.inject({
 			method: 'PATCH',
@@ -189,6 +199,11 @@ describe('SessionService pin & archive', () => {
 			payload: { pinned: true }
 		})
 		expect(pinRes.statusCode).toBe(200)
+		expect(pinRes.json()).toMatchObject({
+			code: 'OK',
+			message: 'success',
+			data: { id: 'sess-1', pinnedAt: '2026-01-02T00:00:00.000Z' }
+		})
 		expect(updateFlags).toHaveBeenCalledWith('user-1', 'sess-1', { pinned: true })
 
 		const archiveRes = await app.inject({
@@ -197,6 +212,11 @@ describe('SessionService pin & archive', () => {
 			payload: { archived: true }
 		})
 		expect(archiveRes.statusCode).toBe(200)
+		expect(archiveRes.json()).toMatchObject({
+			code: 'OK',
+			message: 'success',
+			data: { id: 'sess-1' }
+		})
 		expect(updateFlags).toHaveBeenCalledWith('user-1', 'sess-1', { archived: true })
 
 		const listRes = await app.inject({
@@ -204,6 +224,11 @@ describe('SessionService pin & archive', () => {
 			url: '/api/workspaces/ws-1/sessions?archived=include'
 		})
 		expect(listRes.statusCode).toBe(200)
+		expect(listRes.json()).toEqual({
+			code: 'OK',
+			message: 'success',
+			data: { items: [] }
+		})
 		expect(list).toHaveBeenCalledWith('user-1', 'ws-1', { archived: 'include' })
 
 		const badListRes = await app.inject({

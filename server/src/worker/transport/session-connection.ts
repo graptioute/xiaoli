@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify'
 import { WebSocket } from 'ws'
-import { AppError, Errors } from '../../lib/errors.ts'
+import { Errors } from '../../lib/errors.ts'
 import type { SessionClientFrame, SessionServerFrame } from '../../protocol/protocol.ts'
 import { PendingCommandTracker } from './pending-commands.ts'
 
@@ -81,7 +81,7 @@ class SessionConnection {
 		this.attempt = 0
 
 		this.resetActiveResources(
-			new AppError(502, 'internal_error', 'Worker session epoch changed'),
+			Errors.badGateway('Worker session epoch changed'),
 			'terminate'
 		)
 		this.state = { kind: 'idle' }
@@ -90,7 +90,7 @@ class SessionConnection {
 	/** 确保连接处于 `open` 状态；`reconnecting` 时取消退避立即重连，`connecting` 时复用原握手 Promise。 */
 	ensureConnected(timeoutMs = 10_000): Promise<void> {
 		if (this.state.kind === 'closed') {
-			return Promise.reject(new AppError(502, 'internal_error', 'Worker session stream closed'))
+			return Promise.reject(Errors.badGateway('Worker session stream closed'))
 		}
 		if (this.state.kind === 'open' && this.state.ws.readyState === WebSocket.OPEN) {
 			return Promise.resolve()
@@ -107,7 +107,7 @@ class SessionConnection {
 
 		return new Promise<void>((resolve, reject) => {
 			const timer = setTimeout(() => {
-				reject(new AppError(502, 'internal_error', 'Timed out connecting to worker session stream'))
+				reject(Errors.badGateway('Timed out connecting to worker session stream'))
 			}, timeoutMs)
 			timer.unref()
 
@@ -136,7 +136,7 @@ class SessionConnection {
 
 	close(): void {
 		this.closePermanently(
-			new AppError(502, 'internal_error', 'Worker session stream closed'),
+			Errors.badGateway('Worker session stream closed'),
 			'close'
 		)
 	}
@@ -144,7 +144,7 @@ class SessionConnection {
 	private async requireOpenSocket(timeoutMs: number): Promise<WebSocket> {
 		await this.ensureConnected(timeoutMs)
 		if (this.state.kind !== 'open' || this.state.ws.readyState !== WebSocket.OPEN) {
-			throw new AppError(502, 'internal_error', 'Worker session stream is not open')
+			throw Errors.badGateway('Worker session stream is not open')
 		}
 		return this.state.ws
 	}
@@ -256,9 +256,7 @@ class SessionConnection {
 					this.onClosedPermanently(this.sessionId, this)
 				} else {
 					// 其他 HTTP 异常回落到 idle，允许后续调用再次发起建连
-					const err = new AppError(
-						502,
-						'internal_error',
+					const err = Errors.badGateway(
 						`Worker agent WS error (${res.statusCode ?? 'unknown'})`
 					)
 					this.detachSocket(ws, 'terminate')
@@ -284,15 +282,15 @@ class SessionConnection {
 					return
 				}
 				this.log.warn({ err: err.message, sessionId: this.sessionId }, 'worker session stream error')
-				finishReject(new AppError(502, 'internal_error', `Worker session stream error: ${err.message}`))
+				finishReject(Errors.badGateway(`Worker session stream error: ${err.message}`))
 			})
 
 			ws.on('close', (code) => {
 				if (!this.isActiveSocket(ws)) {
 					return
 				}
-				this.pending.rejectAll(new AppError(502, 'internal_error', 'Worker session stream disconnected'))
-				finishReject(new AppError(502, 'internal_error', `Worker session stream closed (${code})`))
+				this.pending.rejectAll(Errors.badGateway('Worker session stream disconnected'))
+				finishReject(Errors.badGateway(`Worker session stream closed (${code})`))
 
 				if (code === 1000) {
 					// 关闭码 1000 为正常结束（如服务端主动下线会话），永久关闭不重连
@@ -346,7 +344,7 @@ class SessionConnection {
 		if (frame.type === 'worker_exited') {
 			// 先进入 closed 终态再通知上游，确保随后的 socket close 不会触发重连
 			this.closePermanently(
-				new AppError(502, 'internal_error', 'Worker session exited'),
+				Errors.badGateway('Worker session exited'),
 				'close'
 			)
 			this.onFrame(frame)

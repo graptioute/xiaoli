@@ -20,8 +20,8 @@ Content-Type: application/json
 
 > {%
   if (response.status === 200) {
-    client.global.set("userId", response.body.user.id);
-    client.log("USER_ID = " + response.body.user.id);
+    client.global.set("userId", response.body.data.id);
+    client.log("USER_ID = " + response.body.data.id);
   }
 %}
 
@@ -43,8 +43,8 @@ Content-Type: application/json
 
 > {%
   if (response.status === 201) {
-    client.global.set("workspaceId", response.body.workspace.id);
-    client.log("WORKSPACE_ID = " + response.body.workspace.id);
+    client.global.set("workspaceId", response.body.data.id);
+    client.log("WORKSPACE_ID = " + response.body.data.id);
   }
 %}
 
@@ -60,8 +60,8 @@ Content-Type: application/json
 
 > {%
   if (response.status === 201) {
-    client.global.set("sessionId", response.body.session.id);
-    client.log("SESSION_ID = " + response.body.session.id);
+    client.global.set("sessionId", response.body.data.id);
+    client.log("SESSION_ID = " + response.body.data.id);
   }
 %}
 

@@ -1,5 +1,5 @@
-import {apiRequest} from './http.ts'
-import type {WorkspaceView} from './types.ts'
+import { apiRequest } from './http.ts'
+import type { ApiListData, WorkspaceView } from './types.ts'
 
 export type CreateWorkspaceInput = {
 	name: string
@@ -7,21 +7,17 @@ export type CreateWorkspaceInput = {
 }
 
 export async function listWorkspaces(): Promise<WorkspaceView[]> {
-	const res = await apiRequest<{ workspaces: WorkspaceView[] }>('/api/workspaces')
-	return res.workspaces
+	const data = await apiRequest<ApiListData<WorkspaceView>>('/api/workspaces')
+	return data.items
 }
 
-export async function createWorkspace(input: CreateWorkspaceInput): Promise<WorkspaceView> {
-	const res = await apiRequest<{ workspace: WorkspaceView }>('/api/workspaces', {
+export function createWorkspace(input: CreateWorkspaceInput): Promise<WorkspaceView> {
+	return apiRequest<WorkspaceView>('/api/workspaces', {
 		method: 'POST',
-		data: input,
+		data: input
 	})
-	return res.workspace
 }
 
-export async function getWorkspace(id: string): Promise<WorkspaceView> {
-	const res = await apiRequest<{ workspace: WorkspaceView }>(
-		`/api/workspaces/${encodeURIComponent(id)}`,
-	)
-	return res.workspace
+export function getWorkspace(id: string): Promise<WorkspaceView> {
+	return apiRequest<WorkspaceView>(`/api/workspaces/${encodeURIComponent(id)}`)
 }

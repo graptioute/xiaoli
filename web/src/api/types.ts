@@ -1,3 +1,18 @@
+export type ApiFieldError = {
+	field: string
+	message: string
+}
+
+export type ApiResponse<T> = {
+	code: string
+	message: string
+	data: T
+}
+
+export type ApiListData<T> = {
+	items: T[]
+}
+
 export type UserRole = 'admin' | 'member'
 
 export type PublicUser = {
@@ -166,7 +181,7 @@ export type QueueState = {
 }
 
 export type SessionMessagesPage = {
-	messages: ChatMessage[]
+	items: ChatMessage[]
 	hasMore: boolean
 	nextBefore: string | null
 }

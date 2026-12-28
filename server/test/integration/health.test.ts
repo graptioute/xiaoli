@@ -25,7 +25,8 @@ describe('control plane skeleton', () => {
 		const res = await service.app.inject({ method: 'GET', url: '/api/nope' })
 		expect(res.statusCode).toBe(404)
 		expect(res.json()).toEqual({
-			error: { code: 'not_found', message: 'Route not found' }
+			code: 'NOT_FOUND',
+			message: 'Route not found'
 		})
 	})
 })

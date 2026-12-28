@@ -2,6 +2,7 @@ import { Type } from '@fastify/type-provider-typebox'
 import { formatEventSse, formatSse } from '../../worker/sse/sse-hub.ts'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { getAuth, requireAuth } from '../hooks/guards.ts'
+import { ok, okList } from '../response.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) })
 
@@ -74,7 +75,7 @@ export async function registerSessionRoutes(
 			const sessions = await sessionsService.list(getAuth(request).userId, request.params.id, {
 				archived: request.query.archived
 			})
-			return { sessions }
+			return okList(sessions)
 		}
 	)
 
@@ -87,7 +88,7 @@ export async function registerSessionRoutes(
 				request.params.id,
 				request.body
 			)
-			return reply.code(201).send({ session })
+			return reply.code(201).send(ok(session))
 		}
 	)
 
@@ -96,7 +97,7 @@ export async function registerSessionRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams } },
 		async (request) => {
 			const session = await sessionsService.getDetail(getAuth(request).userId, request.params.id)
-			return { session }
+			return ok(session)
 		}
 	)
 
@@ -109,7 +110,7 @@ export async function registerSessionRoutes(
 				request.params.id,
 				request.body
 			)
-			return { session }
+			return ok(session)
 		}
 	)
 
@@ -122,7 +123,7 @@ export async function registerSessionRoutes(
 				request.params.id,
 				request.body
 			)
-			return { session }
+			return ok(session)
 		}
 	)
 
@@ -130,7 +131,16 @@ export async function registerSessionRoutes(
 		'/api/sessions/:id/messages',
 		{ preHandler: [requireAuth], schema: { params: IdParams, querystring: ListMessagesQuery } },
 		async (request) => {
-			return sessionsService.getMessages(getAuth(request).userId, request.params.id, request.query)
+			const page = await sessionsService.getMessages(
+				getAuth(request).userId,
+				request.params.id,
+				request.query
+			)
+			return ok({
+				items: page.messages,
+				hasMore: page.hasMore,
+				nextBefore: page.nextBefore
+			})
 		}
 	)
 
@@ -143,7 +153,7 @@ export async function registerSessionRoutes(
 				request.params.id,
 				request.body
 			)
-			return reply.code(202).send(result)
+			return reply.code(202).send(ok(result))
 		}
 	)
 
@@ -152,7 +162,7 @@ export async function registerSessionRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams } },
 		async (request, reply) => {
 			await sessionsService.abort(getAuth(request).userId, request.params.id)
-			return reply.code(202).send({ ok: true })
+			return reply.code(202).send(ok(null))
 		}
 	)
 

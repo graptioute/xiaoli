@@ -1,25 +1,24 @@
 import { extend, type RequestOptionsInit, type ResponseError } from 'umi-request'
+import type { ApiFieldError, ApiResponse } from './types.ts'
 
 export class ApiError extends Error {
 	readonly status: number
 	readonly code: string
-	readonly details?: unknown
+	readonly errors?: ApiFieldError[]
 
-	constructor(status: number, code: string, message: string, details?: unknown) {
+	constructor(status: number, code: string, message: string, errors?: ApiFieldError[]) {
 		super(message)
 		this.name = 'ApiError'
 		this.status = status
 		this.code = code
-		this.details = details
+		this.errors = errors
 	}
 }
 
 type ErrorBody = {
-	error?: {
-		code?: string
-		message?: string
-		details?: unknown
-	}
+	code?: string
+	message?: string
+	errors?: ApiFieldError[]
 }
 
 let unauthorizedHandler: (() => void) | null = null
@@ -72,26 +71,26 @@ function toApiError(error: unknown): ApiError {
 	const status = resErr?.response?.status ?? 0
 	const body = resErr?.data
 
-	if (body && typeof body === 'object' && body.error) {
+	if (body && typeof body === 'object' && typeof body.code === 'string') {
 		return new ApiError(
 			status,
-			body.error.code ?? `http_${status || 'error'}`,
-			body.error.message ?? resErr?.response?.statusText ?? '请求失败',
-			body.error.details
+			body.code,
+			body.message ?? resErr?.response?.statusText ?? '请求失败',
+			body.errors
 		)
 	}
 
 	if (status > 0) {
 		return new ApiError(
 			status,
-			`http_${status}`,
+			`HTTP_${status}`,
 			resErr?.response?.statusText || resErr?.message || '请求失败'
 		)
 	}
 
 	return new ApiError(
 		0,
-		'network_error',
+		'NETWORK_ERROR',
 		error instanceof Error ? error.message : '网络异常，请检查连接'
 	)
 }
@@ -130,7 +129,14 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 	const { skipAuthRefresh = false, ...rest } = options
 
 	try {
-		return await umiClient<T>(path, rest)
+		const res = await umiClient<ApiResponse<T>>(path, rest)
+		if (!res || typeof res !== 'object' || typeof res.code !== 'string') {
+			throw new ApiError(200, 'INVALID_RESPONSE', '服务响应格式异常')
+		}
+		if (res.code !== 'OK') {
+			throw new ApiError(200, res.code, res.message || '请求失败')
+		}
+		return res.data
 	} catch (err) {
 		const apiErr = toApiError(err)
 

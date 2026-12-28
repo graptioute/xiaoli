@@ -1,5 +1,5 @@
 import type { WebSocket } from 'ws'
-import { AppError } from '../../lib/errors.ts'
+import { Errors } from '../../lib/errors.ts'
 import type { SessionClientFrame } from '../../protocol/protocol.ts'
 
 type PendingEntry = {
@@ -23,7 +23,7 @@ export class PendingCommandTracker {
 		return new Promise<void>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pendingAcks.delete(frame.req_id)
-				reject(new AppError(504, 'internal_error', `Worker command timed out: ${frame.type}`))
+				reject(Errors.gatewayTimeout(`Worker command timed out: ${frame.type}`))
 			}, timeoutMs)
 			timer.unref()
 
@@ -66,7 +66,7 @@ export class PendingCommandTracker {
 
 			// 单个总超时同时覆盖 ack 与 result 阶段；ack 成功无动作，ack 失败则立即拒绝并清理两张表
 			const timer = setTimeout(() => {
-				finishReject(new AppError(504, 'internal_error', `Worker command result timed out: ${frame.type}`))
+				finishReject(Errors.gatewayTimeout(`Worker command result timed out: ${frame.type}`))
 			}, timeoutMs)
 			timer.unref()
 
@@ -93,7 +93,7 @@ export class PendingCommandTracker {
 		if (ok) {
 			pending.resolve()
 		} else {
-			pending.reject(new AppError(502, 'internal_error', error ?? 'Worker command rejected'))
+			pending.reject(Errors.badGateway(error ?? 'Worker command rejected'))
 		}
 	}
 
@@ -106,7 +106,7 @@ export class PendingCommandTracker {
 		if (ok) {
 			pending.resolve()
 		} else {
-			pending.reject(new AppError(502, 'internal_error', error ?? 'Worker command failed'))
+			pending.reject(Errors.badGateway(error ?? 'Worker command failed'))
 		}
 	}
 
@@ -140,11 +140,11 @@ export class PendingCommandTracker {
 		try {
 			ws.send(JSON.stringify(frame), (err) => {
 				if (err) {
-					onError(new AppError(502, 'internal_error', `Worker command send failed: ${err.message}`))
+					onError(Errors.badGateway(`Worker command send failed: ${err.message}`))
 				}
 			})
 		} catch (err) {
-			onError(new AppError(502, 'internal_error', `Worker command send failed: ${(err as Error).message}`))
+			onError(Errors.badGateway(`Worker command send failed: ${(err as Error).message}`))
 		}
 	}
 

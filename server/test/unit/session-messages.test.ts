@@ -51,13 +51,13 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 		findSpy.mockResolvedValueOnce(undefined)
 		await expect(service.getMessages('user-1', 'missing', {})).rejects.toMatchObject({
 			statusCode: 404,
-			code: 'not_found'
+			code: 'NOT_FOUND'
 		})
 
 		findSpy.mockResolvedValueOnce(makeSessionRow({ user_id: 'user-2' }))
 		await expect(service.getMessages('user-1', 'sess-1', {})).rejects.toMatchObject({
 			statusCode: 403,
-			code: 'forbidden'
+			code: 'FORBIDDEN'
 		})
 
 		expect(getSessionMessages).not.toHaveBeenCalled()
@@ -136,12 +136,22 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			url: '/api/sessions/sess-1/messages?limit=0'
 		})
 		expect(badLow.statusCode).toBe(400)
+		expect(badLow.json()).toMatchObject({
+			code: 'VALIDATION_ERROR',
+			message: '请求参数有误',
+			errors: [expect.objectContaining({ field: 'limit' })]
+		})
 
 		const badHigh = await app.inject({
 			method: 'GET',
 			url: '/api/sessions/sess-1/messages?limit=101'
 		})
 		expect(badHigh.statusCode).toBe(400)
+		expect(badHigh.json()).toMatchObject({
+			code: 'VALIDATION_ERROR',
+			message: '请求参数有误',
+			errors: [expect.objectContaining({ field: 'limit' })]
+		})
 
 		const ok = await app.inject({
 			method: 'GET',
@@ -150,11 +160,15 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 		expect(ok.statusCode).toBe(200)
 		expect(getMessages).toHaveBeenCalledWith('user-1', 'sess-1', { limit: 20, before: 'm2' })
 		expect(ok.json()).toEqual({
-			messages: [
-				{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' }
-			],
-			hasMore: false,
-			nextBefore: null
+			code: 'OK',
+			message: 'success',
+			data: {
+				items: [
+					{ id: 'm1', role: 'user', createdAt: '2026-01-01T00:00:01.000Z', text: 'hello' }
+				],
+				hasMore: false,
+				nextBefore: null
+			}
 		})
 
 		await app.close()
@@ -174,7 +188,7 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 			}
 		})
 
-		const getMessages = vi.fn().mockRejectedValue(new AppError(403, 'forbidden', 'nope'))
+		const getMessages = vi.fn().mockRejectedValue(new AppError(403, 'FORBIDDEN', 'nope'))
 		const context = {
 			sessionsService: { getMessages } as unknown as SessionService,
 			workerManager: {} as WorkerManager
@@ -183,6 +197,10 @@ describe('SessionService.getMessages & GET /api/sessions/:id/messages', () => {
 		await registerSessionRoutes(app, context)
 		const res = await app.inject({ method: 'GET', url: '/api/sessions/sess-1/messages' })
 		expect(res.statusCode).toBe(403)
+		expect(res.json()).toEqual({
+			code: 'FORBIDDEN',
+			message: 'nope'
+		})
 		await app.close()
 	})
 })

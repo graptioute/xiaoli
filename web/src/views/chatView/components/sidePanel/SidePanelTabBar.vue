@@ -22,7 +22,7 @@ const tabLabels = computed(() => disambiguateTabLabels(props.openTabs))
 </script>
 
 <template>
-	<div class="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-background px-2">
+	<div class="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-border/60 bg-background pl-2 pr-3">
 		<div
 			aria-label="工作区面板标签页"
 			class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -77,17 +77,29 @@ const tabLabels = computed(() => disambiguateTabLabels(props.openTabs))
 		<Tooltip>
 			<TooltipTrigger as-child>
 				<Button
-					aria-label="关闭文件面板"
-					class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+					aria-label="收起工作区文件"
+					class="size-7 shrink-0 text-foreground/75 hover:text-foreground"
 					size="icon-xs"
 					type="button"
 					variant="ghost"
 					@click="emit('closePanel')"
 				>
-					<XIcon class="size-4"/>
+					<svg
+						aria-hidden="true"
+						class="size-4"
+						fill="none"
+						stroke="currentColor"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						stroke-width="2"
+						viewBox="0 0 24 24"
+					>
+						<rect height="18" rx="2" width="18" x="3" y="3"/>
+						<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4Z" fill="currentColor"/>
+					</svg>
 				</Button>
 			</TooltipTrigger>
-			<TooltipContent side="bottom">关闭面板</TooltipContent>
+			<TooltipContent side="bottom">收起工作区文件</TooltipContent>
 		</Tooltip>
 	</div>
 </template>

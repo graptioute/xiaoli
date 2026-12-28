@@ -157,7 +157,7 @@ function handleRefreshFileTab(): void {
 		ref="panel"
 		:style="{ '--side-panel-width': `${uiStore.sidePanelWidth}px` }"
 		aria-label="工作区文件面板"
-		class="fixed inset-0 z-40 flex min-h-0 flex-col bg-background md:relative md:inset-auto md:z-auto md:h-full md:w-(--side-panel-width) md:shrink-0 md:border-l md:border-border/60"
+		class="fixed inset-0 z-40 h-full bg-background md:relative md:inset-auto md:z-auto md:w-(--side-panel-width) md:shrink-0"
 	>
 		<div
 			:aria-valuemax="SIDE_PANEL_WIDTH_MAX"
@@ -172,34 +172,38 @@ function handleRefreshFileTab(): void {
 			@pointerdown="onResizePointerDown"
 		/>
 
-		<SidePanelTabBar
-			:active-tab-id="activeTabId"
-			:open-tabs="openTabs"
-			@close="handleCloseTab"
-			@close-panel="uiStore.closeSidePanel()"
-			@select="handleSelectTab"
-		/>
+		<div class="h-full w-full overflow-hidden">
+			<div class="flex h-full w-full min-h-0 flex-col md:w-(--side-panel-width) md:border-l md:border-border/60">
+				<SidePanelTabBar
+					:active-tab-id="activeTabId"
+					:open-tabs="openTabs"
+					@close="handleCloseTab"
+					@close-panel="uiStore.closeSidePanel()"
+					@select="handleSelectTab"
+				/>
 
-		<FileExplorerPane
-			v-if="!activeFileTab"
-			:current-path="wsState?.currentPath ?? ''"
-			:dir-error="wsState?.dirError ?? null"
-			:dir-exists="wsState?.dirExists ?? true"
-			:dir-status="wsState?.dirStatus ?? 'loading'"
-			:entries="wsState?.entries ?? []"
-			:show-hidden="wsState?.showHidden ?? false"
-			:workspace-name="activeWorkspaceName"
-			@navigate="handleNavigate"
-			@open-file="handleOpenFile"
-			@refresh="handleRefreshDir"
-			@toggle-hidden="handleToggleHidden"
-		/>
+				<FileExplorerPane
+					v-if="!activeFileTab"
+					:current-path="wsState?.currentPath ?? ''"
+					:dir-error="wsState?.dirError ?? null"
+					:dir-exists="wsState?.dirExists ?? true"
+					:dir-status="wsState?.dirStatus ?? 'loading'"
+					:entries="wsState?.entries ?? []"
+					:show-hidden="wsState?.showHidden ?? false"
+					:workspace-name="activeWorkspaceName"
+					@navigate="handleNavigate"
+					@open-file="handleOpenFile"
+					@refresh="handleRefreshDir"
+					@toggle-hidden="handleToggleHidden"
+				/>
 
-		<FileViewerPane
-			v-else-if="activeWorkspaceId"
-			:tab="activeFileTab"
-			:workspace-id="activeWorkspaceId"
-			@refresh="handleRefreshFileTab"
-		/>
+				<FileViewerPane
+					v-else-if="activeWorkspaceId"
+					:tab="activeFileTab"
+					:workspace-id="activeWorkspaceId"
+					@refresh="handleRefreshFileTab"
+				/>
+			</div>
+		</div>
 	</aside>
 </template>

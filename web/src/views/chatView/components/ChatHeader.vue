@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ArchiveIcon, FolderIcon, PanelRightCloseIcon, PanelRightIcon, WifiOffIcon } from '@lucide/vue'
+import { ArchiveIcon, FolderIcon, PanelRightIcon, WifiOffIcon } from '@lucide/vue'
 import type { SseConnectionState } from '@/composables/realtime'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -94,24 +94,20 @@ const uiStore = useUiStore()
 				</Button>
 			</template>
 
-			<Tooltip v-if="workspaceStore.activeWorkspace">
+			<Tooltip v-if="workspaceStore.activeWorkspace && !uiStore.sidePanelOpen">
 				<TooltipTrigger as-child>
 					<Button
-						:aria-label="uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件'"
-						:class="uiStore.sidePanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'"
-						class="size-7 shrink-0"
+						aria-label="展开工作区文件"
+						class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
 						size="icon-xs"
 						type="button"
 						variant="ghost"
-						@click="uiStore.toggleSidePanel()"
+						@click="uiStore.openSidePanel()"
 					>
-						<PanelRightCloseIcon v-if="uiStore.sidePanelOpen" class="size-4"/>
-						<PanelRightIcon v-else class="size-4"/>
+						<PanelRightIcon class="size-4"/>
 					</Button>
 				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{{ uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件' }}
-				</TooltipContent>
+				<TooltipContent side="bottom">展开工作区文件</TooltipContent>
 			</Tooltip>
 		</div>
 	</header>

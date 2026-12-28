@@ -1,3 +1,4 @@
+// 工作区只读文件路由：目录浏览、内容预览与原始文件流/下载（鉴权并校验工作区归属后代理至 worker agent）
 import { basename } from 'node:path'
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web'
@@ -24,11 +25,13 @@ const FileRawQuery = Type.Object({
 	download: Type.Optional(Type.String())
 })
 
+/** 仅允许非 SVG 的 image/* 类型内联展示，避免 SVG 内联脚本引发 XSS */
 function isSafeInlineImageMime(contentType: string): boolean {
 	const mime = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
 	return mime.startsWith('image/') && mime !== 'image/svg+xml'
 }
 
+/** 构造符合 RFC 5987 的附件下载响应头（含 ASCII 回退名与 UTF-8 百分号编码名） */
 function buildAttachmentHeader(filePath: string): string {
 	const fileName = basename(filePath.replaceAll('\\', '/')) || 'download'
 	const asciiFallback = fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'download'
@@ -46,6 +49,14 @@ export async function registerWorkspaceFileRoutes(
 		return
 	}
 
+	/**
+	 * GET /api/workspaces/:workspaceId/files
+	 * 获取工作区指定目录的文件与子目录列表（需登录并校验工作区归属）。
+	 * Query：
+	 * - `path`（可选）：相对工作区根目录的路径，留空表示根目录。
+	 * - `hidden`（可选）：传 `'1'` 时包含隐藏条目。
+	 * 返回：`ok(WorkspaceDirListing)`。
+	 */
 	app.get(
 		'/api/workspaces/:workspaceId/files',
 		{ preHandler: [requireAuth], schema: { params: WorkspaceParams, querystring: ListFilesQuery } },
@@ -62,6 +73,13 @@ export async function registerWorkspaceFileRoutes(
 		}
 	)
 
+	/**
+	 * GET /api/workspaces/:workspaceId/files/content
+	 * 读取工作区单个文件的预览内容与元信息（需登录并校验工作区归属）。
+	 * Query：
+	 * - `path`（必填）：相对工作区根目录的文件路径。
+	 * 返回：`ok(WorkspaceFileContent)`，按文件类型区分 `text`、`image`、`binary`、`too_large`。
+	 */
 	app.get(
 		'/api/workspaces/:workspaceId/files/content',
 		{ preHandler: [requireAuth], schema: { params: WorkspaceParams, querystring: FileContentQuery } },
@@ -75,6 +93,16 @@ export async function registerWorkspaceFileRoutes(
 		}
 	)
 
+	/**
+	 * GET /api/workspaces/:workspaceId/files/raw
+	 * 流式输出工作区原始文件字节流，用于图片内联展示或文件下载（需登录并校验工作区归属）。
+	 * Query：
+	 * - `path`（必填）：相对工作区根目录的文件路径。
+	 * - `download`（可选）：传 `'1'` 时强制以附件形式下载。
+	 * 安全响应头：统一附加 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, no-store`；
+	 * 仅在非强制下载且为安全图片（非 SVG 的 `image/*`）时附加 `Content-Security-Policy: sandbox` 允许内联展示，
+	 * 其余情况强制以 `Content-Disposition: attachment` 下载。
+	 */
 	app.get(
 		'/api/workspaces/:workspaceId/files/raw',
 		{ preHandler: [requireAuth], schema: { params: WorkspaceParams, querystring: FileRawQuery } },

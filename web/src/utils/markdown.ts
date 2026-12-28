@@ -1,13 +1,55 @@
 import DOMPurify from 'dompurify'
-import { Marked, type Token, type TokensList } from 'marked'
+import { Marked, type Token, type Tokens, type TokensList } from 'marked'
+import { resolveFileIconUrl } from '../stores/files/fileIcons.ts'
+import { parseWorkspaceFileHref } from './fileLinks.ts'
 
 export type MarkdownBlock =
 	| { type: 'html'; html: string }
 	| { type: 'code'; lang: string; code: string }
 
+function escapeHtmlAttr(value: string): string {
+	return value
+		.replaceAll('&', '&amp;')
+		.replaceAll('"', '&quot;')
+		.replaceAll("'", '&#39;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+}
+
 const marked = new Marked({
 	gfm: true,
 	breaks: true
+})
+
+marked.use({
+	renderer: {
+		link(token: Tokens.Link) {
+			const innerHtml = this.parser.parseInline(token.tokens)
+			const parsed = parseWorkspaceFileHref(token.href)
+			if (parsed) {
+				const iconUrl = resolveFileIconUrl(parsed.path)
+				const iconHtml = iconUrl
+					? `<img class="md-file-link-icon" src="${escapeHtmlAttr(iconUrl)}" alt="" aria-hidden="true" loading="lazy" decoding="async">`
+					: '<span class="md-file-link-glyph" aria-hidden="true">&lt;/&gt;</span>'
+
+				const lineLabel = parsed.lineStart
+					? parsed.lineEnd
+						? `:${parsed.lineStart}-${parsed.lineEnd}`
+						: `:${parsed.lineStart}`
+					: ''
+				const lineAttrs = [
+					parsed.lineStart ? ` data-line-start="${parsed.lineStart}"` : '',
+					parsed.lineEnd ? ` data-line-end="${parsed.lineEnd}"` : ''
+				].join('')
+
+				return `<a href="#" class="md-file-link" data-workspace-file="${escapeHtmlAttr(parsed.path)}"${lineAttrs} title="${escapeHtmlAttr(`${parsed.path}${lineLabel}`)}">${iconHtml}<span>${innerHtml}</span></a>`
+			}
+
+			const hrefAttr = escapeHtmlAttr(token.href)
+			const titleAttr = token.title ? ` title="${escapeHtmlAttr(token.title)}"` : ''
+			return `<a href="${hrefAttr}"${titleAttr}>${innerHtml}</a>`
+		}
+	}
 })
 
 const MAX_TOKEN_CACHE_SIZE = 500
@@ -35,7 +77,16 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 function sanitizeHtml(html: string): string {
 	return DOMPurify.sanitize(html, {
-		ADD_ATTR: ['target', 'rel']
+		ADD_ATTR: [
+			'target',
+			'rel',
+			'data-workspace-file',
+			'data-line-start',
+			'data-line-end',
+			'aria-hidden',
+			'loading',
+			'decoding'
+		]
 	})
 }
 

@@ -14,8 +14,9 @@ import { buildWorkspaceFileRawUrl } from '@/api/workspaceFiles.ts'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { WorkspaceFileTab } from '@/stores/files/workspaceFilesStore.ts'
+import { useWorkspaceFilesStore, type WorkspaceFileTab } from '@/stores/files/workspaceFilesStore.ts'
 import { formatFileSize, isMarkdownFile } from '@/stores/files/utils.ts'
+import type { WorkspaceFileLinkTarget } from '@/utils/fileLinks.ts'
 import CodeFileViewer from './CodeFileViewer.vue'
 import ImageFileViewer from './ImageFileViewer.vue'
 import MarkdownFileViewer from './MarkdownFileViewer.vue'
@@ -29,7 +30,8 @@ const emit = defineEmits<{
 	(e: 'refresh'): void
 }>()
 
-const markdownMode = ref<'preview' | 'source'>('preview')
+const filesStore = useWorkspaceFilesStore()
+const markdownMode = ref<'preview' | 'source'>(props.tab.highlight ? 'source' : 'preview')
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -46,12 +48,25 @@ const showMarkdownToggle = computed(
 )
 
 watch(
-	() => props.tab.id,
-	() => {
-		markdownMode.value = 'preview'
-		copied.value = false
+	[() => props.tab.id, () => props.tab.highlight?.nonce],
+	([nextId, nextNonce], [prevId]) => {
+		if (nextNonce && props.tab.highlight) {
+			markdownMode.value = 'source'
+		} else if (nextId !== prevId) {
+			markdownMode.value = 'preview'
+		}
+		if (nextId !== prevId) {
+			copied.value = false
+		}
 	}
 )
+
+function handleOpenFile(target: WorkspaceFileLinkTarget): void {
+	void filesStore.openFileTab(props.workspaceId, target.path, {
+		lineStart: target.lineStart,
+		lineEnd: target.lineEnd
+	})
+}
 
 onUnmounted(() => {
 	if (copyTimer) {
@@ -179,11 +194,13 @@ async function handleCopy(): Promise<void> {
 			<MarkdownFileViewer
 				v-if="tab.state.file.kind === 'text' && isMarkdownFile(tab.name) && markdownMode === 'preview'"
 				:content="tab.state.file.content"
+				@open-file="handleOpenFile"
 			/>
 			<CodeFileViewer
 				v-else-if="tab.state.file.kind === 'text'"
 				:content="tab.state.file.content"
 				:file-name="tab.name"
+				:highlight="tab.highlight"
 				:truncated="tab.state.file.truncated"
 			/>
 			<ImageFileViewer

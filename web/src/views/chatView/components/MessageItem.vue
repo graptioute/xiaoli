@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Message, MessageAvatar, MessageContent, MessageFooter } from '@/components/ui/message'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useModelStore } from '@/stores'
+import { useModelStore, useUiStore, useWorkspaceFilesStore, useWorkspaceStore } from '@/stores'
+import type { WorkspaceFileLinkTarget } from '@/utils/fileLinks.ts'
 import AssistantActivityGroup, { type ActivityPart } from './AssistantActivityGroup.vue'
 
 const props = defineProps<{
@@ -19,6 +20,19 @@ const props = defineProps<{
 }>()
 
 const modelStore = useModelStore()
+const uiStore = useUiStore()
+const workspaceStore = useWorkspaceStore()
+const workspaceFilesStore = useWorkspaceFilesStore()
+
+function handleOpenWorkspaceFile(target: WorkspaceFileLinkTarget): void {
+	const workspaceId = workspaceStore.activeWorkspaceId
+	if (!workspaceId) return
+	uiStore.openSidePanel()
+	void workspaceFilesStore.openFileTab(workspaceId, target.path, {
+		lineStart: target.lineStart,
+		lineEnd: target.lineEnd
+	})
+}
 
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
@@ -141,6 +155,7 @@ function copyAssistantText(): void {
 								v-else-if="block.type === 'text'"
 								:content="block.part.text"
 								:streaming="Boolean(message.streaming) && blockIdx === displayBlocks.length - 1"
+								@open-file="handleOpenWorkspaceFile"
 							/>
 
 							<Alert v-else-if="block.type === 'error'" variant="destructive">

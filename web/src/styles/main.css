@@ -208,6 +208,45 @@
 	text-underline-offset: 2px;
 }
 
+.md-body a.md-file-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0 0.22rem;
+	margin: 0 -0.05rem;
+	border-radius: 4px;
+	color: oklch(0.51 0.19 258);
+	text-decoration: none;
+	vertical-align: baseline;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+
+.dark .md-body a.md-file-link {
+	color: oklch(0.72 0.15 254);
+}
+
+.md-body a.md-file-link:hover {
+	background: color-mix(in oklch, currentColor 10%, transparent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.md-body .md-file-link-icon {
+	width: 0.95em;
+	height: 0.95em;
+	flex-shrink: 0;
+	display: inline-block;
+}
+
+.md-body .md-file-link-glyph {
+	font-family: var(--font-mono);
+	font-size: 0.78em;
+	font-weight: 600;
+	line-height: 1;
+	opacity: 0.85;
+	flex-shrink: 0;
+}
+
 .md-body code {
 	font-family: var(--font-mono);
 	font-size: 0.87em;

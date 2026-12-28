@@ -17,11 +17,18 @@ export type FileTabLoadState =
 	| { status: 'ready'; file: WorkspaceFileContent }
 	| { status: 'error'; message: string }
 
+export type FileLineHighlight = {
+	start: number
+	end: number
+	nonce: number
+}
+
 export type WorkspaceFileTab = {
 	id: string
 	path: string
 	name: string
 	state: FileTabLoadState
+	highlight: FileLineHighlight | null
 }
 
 export type WorkspaceFilesState = {
@@ -56,6 +63,7 @@ export const useWorkspaceFilesStore = defineStore('workspaceFiles', () => {
 	const byWorkspace = ref<Record<string, WorkspaceFilesState>>({})
 	const dirSeqByWorkspace = new Map<string, number>()
 	const tabSeqByKey = new Map<string, number>()
+	let highlightNonce = 0
 
 	function getOrCreateState(workspaceId: string): WorkspaceFilesState {
 		if (!byWorkspace.value[workspaceId]) {
@@ -166,15 +174,29 @@ export const useWorkspaceFilesStore = defineStore('workspaceFiles', () => {
 		await fetchDir(workspaceId, state.currentPath)
 	}
 
-	async function openFileTab(workspaceId: string, path: string): Promise<void> {
+	async function openFileTab(
+		workspaceId: string,
+		path: string,
+		options?: { lineStart?: number; lineEnd?: number }
+	): Promise<void> {
 		const normalized = normalizeRelativePath(path)
 		if (!normalized) return
+
+		const nextHighlight: FileLineHighlight | null =
+			options?.lineStart && options.lineStart > 0
+				? {
+					start: options.lineStart,
+					end: Math.max(options.lineStart, options.lineEnd ?? options.lineStart),
+					nonce: ++highlightNonce
+				}
+				: null
 
 		const state = getOrCreateState(workspaceId)
 		const tabId = makeFileTabId(normalized)
 		const existing = state.openTabs.find((item) => item.id === tabId)
 		if (existing) {
 			state.activeTabId = tabId
+			existing.highlight = nextHighlight
 			return
 		}
 
@@ -182,7 +204,8 @@ export const useWorkspaceFilesStore = defineStore('workspaceFiles', () => {
 			id: tabId,
 			path: normalized,
 			name: getFileName(normalized),
-			state: { status: 'loading' }
+			state: { status: 'loading' },
+			highlight: nextHighlight
 		})
 		state.activeTabId = tabId
 		await fetchFileTab(workspaceId, tabId, normalized)

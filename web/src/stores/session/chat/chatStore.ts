@@ -201,7 +201,7 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 				options?.preserveStreaming !== false && catalogStore.isRunning(sessionId)
 			current.messages = mergeLatestHistoryPage(
 				current.messages,
-				page.messages,
+				page.items,
 				canPreserveStreaming
 			)
 			// 同步更新向上翻页游标与已加载标记
@@ -255,7 +255,7 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		if (!current?.loaded) {
 			return false
 		}
-		current.messages = prependOlderHistoryPage(current.messages, page.messages)
+		current.messages = prependOlderHistoryPage(current.messages, page.items)
 		const nextBefore = page.nextBefore
 		const hasNextPage = Boolean(page.hasMore && nextBefore && nextBefore !== before)
 		current.hasMore = hasNextPage

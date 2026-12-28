@@ -1,34 +1,31 @@
 import { apiRequest } from './http.ts'
 import type { PublicUser } from './types.ts'
 
-export async function login(username: string, password: string): Promise<PublicUser> {
-	const res = await apiRequest<{ user: PublicUser }>('/api/auth/login', {
+export function login(username: string, password: string): Promise<PublicUser> {
+	return apiRequest<PublicUser>('/api/auth/login', {
 		method: 'POST',
 		data: { username, password },
 		skipAuthRefresh: true
 	})
-	return res.user
 }
 
 export async function logout(): Promise<void> {
-	await apiRequest<{ ok: boolean }>('/api/auth/logout', {
+	await apiRequest<null>('/api/auth/logout', {
 		method: 'POST',
 		skipAuthRefresh: true
 	})
 }
 
-export async function getMe(): Promise<PublicUser> {
-	const res = await apiRequest<{ user: PublicUser }>('/api/me')
-	return res.user
+export function getMe(): Promise<PublicUser> {
+	return apiRequest<PublicUser>('/api/me')
 }
 
-export async function changePassword(
+export function changePassword(
 	currentPassword: string,
 	newPassword: string
 ): Promise<PublicUser> {
-	const res = await apiRequest<{ user: PublicUser }>('/api/me/password', {
+	return apiRequest<PublicUser>('/api/me/password', {
 		method: 'POST',
 		data: { currentPassword, newPassword }
 	})
-	return res.user
 }

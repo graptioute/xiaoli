@@ -1,4 +1,4 @@
-import { AppError, Errors } from '../../lib/errors.ts'
+import { Errors } from '../../lib/errors.ts'
 import type {
 	AgentSessionMessagesResponse,
 	AgentStatusResponse,
@@ -10,7 +10,7 @@ import type {
 /**
  * Worker Agent 控制面 HTTP 客户端。
  * 统一附带 Bearer `joinToken` 鉴权头，并将 HTTP 404 映射为 `Errors.notFound`、
- * 网络异常与其他非 2xx 响应映射为 `AppError(502)`。
+ * 网络异常与其他非 2xx 响应映射为 `Errors.badGateway`。
  */
 export class AgentClient {
 	private readonly baseUrl: string
@@ -78,7 +78,7 @@ export class AgentClient {
 				body: body === undefined ? undefined : JSON.stringify(body)
 			})
 		} catch (err) {
-			throw new AppError(502, 'internal_error', `Worker agent unreachable: ${(err as Error).message}`)
+			throw Errors.badGateway(`Worker agent unreachable: ${(err as Error).message}`)
 		}
 
 		if (!res.ok) {
@@ -88,7 +88,7 @@ export class AgentClient {
 				throw Errors.notFound('Worker session not running')
 			}
 
-			throw new AppError(502, 'internal_error', `Worker agent error (${res.status}): ${text}`)
+			throw Errors.badGateway(`Worker agent error (${res.status}): ${text}`)
 		}
 
 		return (await res.json()) as T

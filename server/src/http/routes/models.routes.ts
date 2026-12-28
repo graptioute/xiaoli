@@ -1,6 +1,7 @@
 import { Type } from '@fastify/type-provider-typebox'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { requireAdmin, requireAuth } from '../hooks/guards.ts'
+import { ok, okList } from '../response.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1, maxLength: 36 }) })
 
@@ -120,7 +121,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAuth] },
 		async () => {
 			const models = await modelsService.listAvailableModels()
-			return { models }
+			return okList(models)
 		}
 	)
 
@@ -131,7 +132,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin] },
 		async () => {
 			const providers = await modelsService.listAdminProviders()
-			return { providers }
+			return okList(providers)
 		}
 	)
 
@@ -140,7 +141,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { body: CreateProviderBody } },
 		async (request, reply) => {
 			const provider = await modelsService.createAdminProvider(request.body)
-			return reply.code(201).send({ provider })
+			return reply.code(201).send(ok(provider))
 		}
 	)
 
@@ -149,7 +150,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { params: IdParams, body: UpdateProviderBody } },
 		async (request) => {
 			const provider = await modelsService.updateAdminProvider(request.params.id, request.body)
-			return { provider }
+			return ok(provider)
 		}
 	)
 
@@ -158,7 +159,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { params: IdParams } },
 		async (request) => {
 			await modelsService.deleteAdminProvider(request.params.id)
-			return { ok: true }
+			return ok(null)
 		}
 	)
 
@@ -169,7 +170,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin] },
 		async () => {
 			const models = await modelsService.listAdminModels()
-			return { models }
+			return okList(models)
 		}
 	)
 
@@ -178,7 +179,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { body: CreateModelBody } },
 		async (request, reply) => {
 			const model = await modelsService.createAdminModel(request.body)
-			return reply.code(201).send({ model })
+			return reply.code(201).send(ok(model))
 		}
 	)
 
@@ -187,7 +188,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { params: IdParams, body: UpdateModelBody } },
 		async (request) => {
 			const model = await modelsService.updateAdminModel(request.params.id, request.body)
-			return { model }
+			return ok(model)
 		}
 	)
 
@@ -196,7 +197,7 @@ export async function registerModelRoutes(
 		{ preHandler: [requireAdmin], schema: { params: IdParams } },
 		async (request) => {
 			await modelsService.deleteAdminModel(request.params.id)
-			return { ok: true }
+			return ok(null)
 		}
 	)
 }

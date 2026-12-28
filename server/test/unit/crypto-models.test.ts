@@ -183,9 +183,18 @@ describe('ModelService', () => {
 
 		const memberModels = await app.inject({ method: 'GET', url: '/api/models' })
 		expect(memberModels.statusCode).toBe(200)
+		expect(memberModels.json()).toEqual({
+			code: 'OK',
+			message: 'success',
+			data: { items: [] }
+		})
 
 		const memberAdmin = await app.inject({ method: 'GET', url: '/api/admin/providers' })
 		expect(memberAdmin.statusCode).toBe(403)
+		expect(memberAdmin.json()).toEqual({
+			code: 'FORBIDDEN',
+			message: 'Admin privilege required'
+		})
 
 		const adminRes = await app.inject({
 			method: 'GET',
@@ -193,6 +202,11 @@ describe('ModelService', () => {
 			headers: { 'x-test-role': 'admin' }
 		})
 		expect(adminRes.statusCode).toBe(200)
+		expect(adminRes.json()).toEqual({
+			code: 'OK',
+			message: 'success',
+			data: { items: [] }
+		})
 
 		await app.close()
 	})
@@ -273,7 +287,7 @@ describe('SessionService.updateModel', () => {
 			{} as AppDb,
 			{} as WorkspaceService,
 			{
-				syncLiveModel: vi.fn().mockRejectedValueOnce(new AppError(502, 'internal_error', 'switch failed')),
+				syncLiveModel: vi.fn().mockRejectedValueOnce(new AppError(502, 'BAD_GATEWAY', 'switch failed')),
 				notifySessionModel: vi.fn()
 			} as unknown as WorkerManager,
 			{

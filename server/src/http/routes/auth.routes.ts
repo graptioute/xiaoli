@@ -4,6 +4,7 @@ import type { ServerConfig } from '../../config.ts'
 import type { TokenPair } from '../../domain/auth.service.ts'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { getAuth, requireAuth } from '../hooks/guards.ts'
+import { ok, okNullSchema, okSchema } from '../response.ts'
 
 
 const PublicUserSchema = Type.Object({
@@ -56,7 +57,7 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 	}
 
 	app.post('/api/auth/login', {
-		schema: { body: LoginBody, response: { 200: Type.Object({ user: PublicUserSchema }) } }
+		schema: { body: LoginBody, response: { 200: okSchema(PublicUserSchema) } }
 	}, async (request, reply) => {
 		const { user, tokens } = await authService.login({
 			username: request.body.username,
@@ -66,11 +67,11 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 		})
 
 		setAuthCookies(reply, config.auth, tokens)
-		return { user }
+		return ok(user)
 	})
 
 	app.post('/api/auth/refresh', {
-		schema: { response: { 200: Type.Object({ user: PublicUserSchema }) } }
+		schema: { response: { 200: okSchema(PublicUserSchema) } }
 	}, async (request, reply) => {
 		const rawRefreshToken = request.cookies[config.auth.refreshCookieName]
 		const { user, tokens } = await authService.refresh({
@@ -80,25 +81,27 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 		})
 
 		setAuthCookies(reply, config.auth, tokens)
-		return { user }
+		return ok(user)
 	})
 
-	app.post('/api/auth/logout', async (request, reply) => {
+	app.post('/api/auth/logout', {
+		schema: { response: { 200: okNullSchema } }
+	}, async (request, reply) => {
 		await authService.logout({
 			rawRefreshToken: request.cookies[config.auth.refreshCookieName],
 			auth: request.auth
 		})
 
 		clearAuthCookies(reply, config.auth)
-		return { ok: true }
+		return ok(null)
 	})
 
 	app.get(
 		'/api/me',
-		{ preHandler: [requireAuth], schema: { response: { 200: Type.Object({ user: PublicUserSchema }) } } },
+		{ preHandler: [requireAuth], schema: { response: { 200: okSchema(PublicUserSchema) } } },
 		async (request) => {
 			const user = await authService.getMe(getAuth(request).userId)
-			return { user }
+			return ok(user)
 		}
 	)
 
@@ -106,7 +109,7 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 		'/api/me/password',
 		{
 			preHandler: [requireAuth],
-			schema: { body: ChangePasswordBody, response: { 200: Type.Object({ user: PublicUserSchema }) } }
+			schema: { body: ChangePasswordBody, response: { 200: okSchema(PublicUserSchema) } }
 		},
 		async (request, reply) => {
 			const { user, tokens } = await authService.changePassword({
@@ -117,7 +120,7 @@ export async function registerAuthRoutes(app: AppInstance, { config, authService
 				userAgent: request.headers['user-agent'] ?? null
 			})
 			setAuthCookies(reply, config.auth, tokens)
-			return { user }
+			return ok(user)
 		}
 	)
 

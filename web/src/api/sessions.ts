@@ -1,5 +1,6 @@
 import { apiRequest } from './http.ts'
 import type {
+	ApiListData,
 	SendMessageInput,
 	SendMessageResult,
 	SessionMessagesPage,
@@ -31,27 +32,23 @@ export async function listSessions(
 	options?: { archived?: SessionArchiveFilter }
 ): Promise<SessionView[]> {
 	const query = options?.archived ? `?archived=${encodeURIComponent(options.archived)}` : ''
-	const res = await apiRequest<{ sessions: SessionView[] }>(
+	const data = await apiRequest<ApiListData<SessionView>>(
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions${query}`
 	)
-	return res.sessions
+	return data.items
 }
 
-export async function updateSession(
+export function updateSession(
 	sessionId: string,
 	input: UpdateSessionInput
 ): Promise<SessionView> {
-	const res = await apiRequest<{ session: SessionView }>(
-		`/api/sessions/${encodeURIComponent(sessionId)}`,
-		{
-			method: 'PATCH',
-			data: input
-		}
-	)
-	return res.session
+	return apiRequest<SessionView>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+		method: 'PATCH',
+		data: input
+	})
 }
 
-export async function createSession(
+export function createSession(
 	workspaceId: string,
 	input?: CreateSessionInput
 ): Promise<SessionView> {
@@ -59,38 +56,30 @@ export async function createSession(
 	if (input?.title) data.title = input.title
 	if (input?.modelId) data.modelId = input.modelId
 	if (input?.thinking !== undefined) data.thinking = input.thinking
-	const res = await apiRequest<{ session: SessionView }>(
+	return apiRequest<SessionView>(
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
 		{
 			method: 'POST',
 			data
 		}
 	)
-	return res.session
 }
 
-export async function updateSessionModel(
+export function updateSessionModel(
 	sessionId: string,
 	input: UpdateSessionModelInput
 ): Promise<SessionView> {
-	const res = await apiRequest<{ session: SessionView }>(
-		`/api/sessions/${encodeURIComponent(sessionId)}/model`,
-		{
-			method: 'PATCH',
-			data: input
-		}
-	)
-	return res.session
+	return apiRequest<SessionView>(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
+		method: 'PATCH',
+		data: input
+	})
 }
 
-export async function getSession(sessionId: string): Promise<SessionView> {
-	const res = await apiRequest<{ session: SessionView }>(
-		`/api/sessions/${encodeURIComponent(sessionId)}`
-	)
-	return res.session
+export function getSession(sessionId: string): Promise<SessionView> {
+	return apiRequest<SessionView>(`/api/sessions/${encodeURIComponent(sessionId)}`)
 }
 
-export async function getSessionMessages(
+export function getSessionMessages(
 	sessionId: string,
 	params?: { limit?: number; before?: string }
 ): Promise<SessionMessagesPage> {
@@ -107,7 +96,7 @@ export async function getSessionMessages(
 	)
 }
 
-export async function sendMessage(
+export function sendMessage(
 	sessionId: string,
 	input: SendMessageInput
 ): Promise<SendMessageResult> {
@@ -121,7 +110,7 @@ export async function sendMessage(
 }
 
 export async function abortSession(sessionId: string): Promise<void> {
-	await apiRequest<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
+	await apiRequest<null>(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
 		method: 'POST'
 	})
 }

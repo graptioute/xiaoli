@@ -1,6 +1,7 @@
 import { Type } from '@fastify/type-provider-typebox'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { getAuth, requireAuth } from '../hooks/guards.ts'
+import { ok, okList } from '../response.ts'
 
 const CreateWorkspaceBody = Type.Object({
 	name: Type.String({ minLength: 1, maxLength: 128 }),
@@ -19,7 +20,7 @@ export async function registerWorkspaceRoutes(
 
 	app.get('/api/workspaces', { preHandler: [requireAuth] }, async (request) => {
 		const items = await workspacesService.list(getAuth(request).userId)
-		return { workspaces: items }
+		return okList(items)
 	})
 
 	app.post(
@@ -27,7 +28,7 @@ export async function registerWorkspaceRoutes(
 		{ preHandler: [requireAuth], schema: { body: CreateWorkspaceBody } },
 		async (request, reply) => {
 			const workspace = await workspacesService.create(getAuth(request).userId, request.body)
-			return reply.code(201).send({ workspace })
+			return reply.code(201).send(ok(workspace))
 		}
 	)
 
@@ -36,7 +37,7 @@ export async function registerWorkspaceRoutes(
 		{ preHandler: [requireAuth], schema: { params: IdParams } },
 		async (request) => {
 			const workspace = await workspacesService.getDetail(getAuth(request).userId, request.params.id)
-			return { workspace }
+			return ok(workspace)
 		}
 	)
 }

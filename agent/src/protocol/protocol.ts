@@ -210,3 +210,48 @@ export type SessionMessagesResponse = {
 	has_more: boolean;
 	next_before: string | null;
 };
+
+/** Workspace 目录项 */
+export type WorkspaceFileEntry = {
+	name: string;
+	path: string;
+	kind: 'dir' | 'file';
+	size: number;
+	mtimeMs: number;
+};
+
+/** GET /workspaces/:workspaceId/files 的响应体 */
+export type WorkspaceDirListing = {
+	path: string;
+	exists: boolean;
+	entries: WorkspaceFileEntry[];
+};
+
+/** GET /workspaces/:workspaceId/files/content 的响应体 */
+export type WorkspaceFileContent =
+	| {
+	kind: 'text';
+	path: string;
+	name: string;
+	size: number;
+	mtimeMs: number;
+	mime: string;
+	content: string;
+	truncated: boolean;
+}
+	| {
+	kind: 'image';
+	path: string;
+	name: string;
+	size: number;
+	mtimeMs: number;
+	mime: string;
+}
+	| {
+	kind: 'binary' | 'too_large';
+	path: string;
+	name: string;
+	size: number;
+	mtimeMs: number;
+	mime: string;
+};

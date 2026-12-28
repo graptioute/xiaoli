@@ -6,24 +6,38 @@ const CHAT_WIDTH_DEFAULT = 896
 export const CHAT_WIDTH_MIN = 560
 export const CHAT_WIDTH_MAX = 1280
 
-function clampChatWidth(value: number, maxLimit = CHAT_WIDTH_MAX): number {
-	const effectiveMax = Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, maxLimit))
-	return Math.round(Math.min(effectiveMax, Math.max(CHAT_WIDTH_MIN, value)))
+const SIDE_PANEL_WIDTH_STORAGE_KEY = 'xiaoli_side_panel_width'
+const SIDE_PANEL_WIDTH_DEFAULT = 440
+export const SIDE_PANEL_WIDTH_MIN = 320
+export const SIDE_PANEL_WIDTH_MAX = 760
+
+function clampWidth(value: number, min: number, max: number, maxLimit = max): number {
+	const effectiveMax = Math.max(min, Math.min(max, maxLimit))
+	return Math.round(Math.min(effectiveMax, Math.max(min, value)))
 }
 
-function loadInitialChatWidth(): number {
+function loadStoredWidth(key: string, fallback: number, min: number, max: number): number {
 	if (typeof window !== 'undefined') {
 		try {
-			const saved = window.localStorage.getItem(CHAT_WIDTH_STORAGE_KEY)
+			const saved = window.localStorage.getItem(key)
 			const parsed = saved ? Number.parseFloat(saved) : Number.NaN
 			if (Number.isFinite(parsed)) {
-				return clampChatWidth(parsed)
+				return clampWidth(parsed, min, max)
 			}
 		} catch {
 			// ignore storage errors
 		}
 	}
-	return CHAT_WIDTH_DEFAULT
+	return fallback
+}
+
+function persistStoredWidth(key: string, value: number): void {
+	if (typeof window === 'undefined') return
+	try {
+		window.localStorage.setItem(key, String(value))
+	} catch {
+		// ignore storage errors
+	}
 }
 
 type RenameSessionTarget = {
@@ -35,8 +49,20 @@ export const useUiStore = defineStore('ui', () => {
 	const createWorkspaceOpen = ref(false)
 	const changePasswordOpen = ref(false)
 	const renamingSession = ref<RenameSessionTarget | null>(null)
-	const chatWidth = ref<number>(loadInitialChatWidth())
+	const chatWidth = ref<number>(
+		loadStoredWidth(CHAT_WIDTH_STORAGE_KEY, CHAT_WIDTH_DEFAULT, CHAT_WIDTH_MIN, CHAT_WIDTH_MAX)
+	)
 	const isResizingChatWidth = ref(false)
+	const sidePanelOpen = ref(false)
+	const sidePanelWidth = ref<number>(
+		loadStoredWidth(
+			SIDE_PANEL_WIDTH_STORAGE_KEY,
+			SIDE_PANEL_WIDTH_DEFAULT,
+			SIDE_PANEL_WIDTH_MIN,
+			SIDE_PANEL_WIDTH_MAX
+		)
+	)
+	const isResizingSidePanel = ref(false)
 
 	function openCreateWorkspace(): void {
 		createWorkspaceOpen.value = true
@@ -63,7 +89,7 @@ export const useUiStore = defineStore('ui', () => {
 	}
 
 	function setChatWidth(value: number, maxLimit?: number): void {
-		chatWidth.value = clampChatWidth(value, maxLimit)
+		chatWidth.value = clampWidth(value, CHAT_WIDTH_MIN, CHAT_WIDTH_MAX, maxLimit)
 	}
 
 	function setIsResizingChatWidth(value: boolean): void {
@@ -71,12 +97,7 @@ export const useUiStore = defineStore('ui', () => {
 	}
 
 	function persistChatWidth(): void {
-		if (typeof window === 'undefined') return
-		try {
-			window.localStorage.setItem(CHAT_WIDTH_STORAGE_KEY, String(chatWidth.value))
-		} catch {
-			// ignore storage errors
-		}
+		persistStoredWidth(CHAT_WIDTH_STORAGE_KEY, chatWidth.value)
 	}
 
 	function resetChatWidth(): void {
@@ -84,10 +105,40 @@ export const useUiStore = defineStore('ui', () => {
 		persistChatWidth()
 	}
 
+	function openSidePanel(): void {
+		sidePanelOpen.value = true
+	}
+
+	function closeSidePanel(): void {
+		sidePanelOpen.value = false
+	}
+
+	function toggleSidePanel(): void {
+		sidePanelOpen.value = !sidePanelOpen.value
+	}
+
+	function setSidePanelWidth(value: number, maxLimit?: number): void {
+		sidePanelWidth.value = clampWidth(value, SIDE_PANEL_WIDTH_MIN, SIDE_PANEL_WIDTH_MAX, maxLimit)
+	}
+
+	function setIsResizingSidePanel(value: boolean): void {
+		isResizingSidePanel.value = value
+	}
+
+	function persistSidePanelWidth(): void {
+		persistStoredWidth(SIDE_PANEL_WIDTH_STORAGE_KEY, sidePanelWidth.value)
+	}
+
+	function resetSidePanelWidth(): void {
+		sidePanelWidth.value = SIDE_PANEL_WIDTH_DEFAULT
+		persistSidePanelWidth()
+	}
+
 	function reset(): void {
 		createWorkspaceOpen.value = false
 		changePasswordOpen.value = false
 		renamingSession.value = null
+		sidePanelOpen.value = false
 	}
 
 	return {
@@ -96,6 +147,9 @@ export const useUiStore = defineStore('ui', () => {
 		renamingSession,
 		chatWidth,
 		isResizingChatWidth,
+		sidePanelOpen,
+		sidePanelWidth,
+		isResizingSidePanel,
 		openCreateWorkspace,
 		closeCreateWorkspace,
 		openChangePassword,
@@ -106,6 +160,13 @@ export const useUiStore = defineStore('ui', () => {
 		setIsResizingChatWidth,
 		persistChatWidth,
 		resetChatWidth,
+		openSidePanel,
+		closeSidePanel,
+		toggleSidePanel,
+		setSidePanelWidth,
+		setIsResizingSidePanel,
+		persistSidePanelWidth,
+		resetSidePanelWidth,
 		reset
 	}
 })

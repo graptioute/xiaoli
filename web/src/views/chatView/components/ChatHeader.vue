@@ -1,12 +1,12 @@
 <script lang="ts" setup>
-import { ArchiveIcon, FolderIcon, WifiOffIcon } from '@lucide/vue'
+import { ArchiveIcon, FolderIcon, PanelRightCloseIcon, PanelRightIcon, WifiOffIcon } from '@lucide/vue'
 import type { SseConnectionState } from '@/composables/realtime'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useSessionCatalogStore, useWorkspaceStore } from '@/stores'
+import { useSessionCatalogStore, useUiStore, useWorkspaceStore } from '@/stores'
 
 defineProps<{
 	connectionState: SseConnectionState
@@ -18,6 +18,7 @@ const emit = defineEmits<{
 
 const workspaceStore = useWorkspaceStore()
 const catalogStore = useSessionCatalogStore()
+const uiStore = useUiStore()
 </script>
 
 <template>
@@ -56,41 +57,62 @@ const catalogStore = useSessionCatalogStore()
       </span>
 		</div>
 
-		<div
-			v-if="
-        catalogStore.activeSession &&
-        (connectionState === 'connecting' ||
-          connectionState === 'reconnecting' ||
-          connectionState === 'error')
-      "
-			class="flex shrink-0 items-center gap-1"
-		>
-			<Tooltip v-if="connectionState === 'connecting' || connectionState === 'reconnecting'">
+		<div class="flex shrink-0 items-center gap-1">
+			<template
+				v-if="
+					catalogStore.activeSession &&
+					(connectionState === 'connecting' ||
+						connectionState === 'reconnecting' ||
+						connectionState === 'error')
+				"
+			>
+				<Tooltip v-if="connectionState === 'connecting' || connectionState === 'reconnecting'">
+					<TooltipTrigger as-child>
+						<span
+							:aria-label="connectionState === 'connecting' ? '连接中' : '重连中'"
+							class="inline-flex size-7 items-center justify-center text-muted-foreground"
+							role="status"
+						>
+							<Spinner class="size-3.5"/>
+						</span>
+					</TooltipTrigger>
+					<TooltipContent>
+						{{ connectionState === 'connecting' ? '正在连接实时流…' : '连接断开，正在重连…' }}
+					</TooltipContent>
+				</Tooltip>
+
+				<Button
+					v-else-if="connectionState === 'error'"
+					class="h-7 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+					size="xs"
+					type="button"
+					variant="ghost"
+					@click="emit('reconnect')"
+				>
+					<WifiOffIcon class="size-3.5"/>
+					<span>重连</span>
+				</Button>
+			</template>
+
+			<Tooltip v-if="workspaceStore.activeWorkspace">
 				<TooltipTrigger as-child>
-          <span
-						:aria-label="connectionState === 'connecting' ? '连接中' : '重连中'"
-						class="inline-flex size-7 items-center justify-center text-muted-foreground"
-						role="status"
+					<Button
+						:aria-label="uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件'"
+						:class="uiStore.sidePanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'"
+						class="size-7 shrink-0"
+						size="icon-xs"
+						type="button"
+						variant="ghost"
+						@click="uiStore.toggleSidePanel()"
 					>
-            <Spinner class="size-3.5"/>
-          </span>
+						<PanelRightCloseIcon v-if="uiStore.sidePanelOpen" class="size-4"/>
+						<PanelRightIcon v-else class="size-4"/>
+					</Button>
 				</TooltipTrigger>
-				<TooltipContent>
-					{{ connectionState === 'connecting' ? '正在连接实时流…' : '连接断开，正在重连…' }}
+				<TooltipContent side="bottom">
+					{{ uiStore.sidePanelOpen ? '收起工作区文件' : '展开工作区文件' }}
 				</TooltipContent>
 			</Tooltip>
-
-			<Button
-				v-else-if="connectionState === 'error'"
-				class="h-7 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-				size="xs"
-				type="button"
-				variant="ghost"
-				@click="emit('reconnect')"
-			>
-				<WifiOffIcon class="size-3.5"/>
-				<span>重连</span>
-			</Button>
 		</div>
 	</header>
 </template>

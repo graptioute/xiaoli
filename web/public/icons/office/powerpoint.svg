@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="PowerPoint">
+	<path fill="#D24726" d="M5.5 2H14l5.5 5.5V20a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/>
+	<path fill="#E67A5E" d="M14 2v4a1.5 1.5 0 0 0 1.5 1.5h4Z"/>
+	<path fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" d="M9 18.1V11h3.2a2.3 2.3 0 0 1 0 4.6H9"/>
+</svg>

@@ -1,10 +1,12 @@
 // Worker Agent 的 Fastify 服务：REST 管理接口 + 每会话全双工 WS
 import websocket from '@fastify/websocket'
-// 路由按用途分在 routes/ 下：system（健康检查/节点状态/root 操作/只读文件）、sessions（会话启停）、events（WS /sessions/:id）
+// 路由按用途分在 routes/ 下：system（健康检查/节点状态/root 操作）、files（Workspace 只读文件）、sessions（会话启停）、events（WS /sessions/:id）
 import Fastify, { type FastifyInstance } from 'fastify'
 import type { AgentConfig } from '../config.ts'
+import { FileServiceError } from '../files/errors.ts'
 import { PathError } from '../paths.ts'
 import { registerEventRoutes } from '../routes/events.routes.ts'
+import { registerFileRoutes } from '../routes/files.routes.ts'
 import { registerSessionRoutes } from '../routes/sessions.routes.ts'
 import { registerSystemRoutes } from '../routes/system.routes.ts'
 import type { RouteContext } from '../routes/types.ts'
@@ -54,6 +56,10 @@ export async function createAgentService(config: AgentConfig): Promise<AgentServ
 	})
 
 	app.setErrorHandler(async (error: Error, _request, reply) => {
+		if (error instanceof FileServiceError) {
+			await reply.code(error.statusCode).send({ code: error.code, error: error.message })
+			return
+		}
 		if (error instanceof PathError) {
 			await reply.code(400).send({ error: error.message })
 			return
@@ -63,6 +69,7 @@ export async function createAgentService(config: AgentConfig): Promise<AgentServ
 
 	// ---- 分组路由：鉴权 hook 与错误处理先于注册，对它们同样生效 ----
 	await registerSystemRoutes(app, context)
+	await registerFileRoutes(app, context)
 	await registerSessionRoutes(app, context)
 	// 事件流要主动推送，注册后拿回广播句柄交给会话事件
 	const events = await registerEventRoutes(app, context)

@@ -1,7 +1,9 @@
 import { onUnmounted, ref, type Ref, watch } from 'vue'
 import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
 import type {
+	UserSessionApprovalEvent,
 	UserSessionModelEvent,
+	UserSessionPermissionEvent,
 	UserSessionStatusEvent,
 	UserSessionTitleEvent
 } from '@/api/types.ts'
@@ -11,6 +13,8 @@ export type UserEventHandlers = {
 	onSessionStatus?: (data: UserSessionStatusEvent) => void
 	onSessionTitle?: (data: UserSessionTitleEvent) => void
 	onSessionModel?: (data: UserSessionModelEvent) => void
+	onSessionPermission?: (data: UserSessionPermissionEvent) => void
+	onSessionApproval?: (data: UserSessionApprovalEvent) => void
 	onReconnected?: () => void
 }
 
@@ -107,6 +111,22 @@ export function useUserEvents(enabled: Ref<boolean>, handlers: UserEventHandlers
 			const data = safeParseJson<UserSessionModelEvent>(event.data)
 			if (data && typeof data.sessionId === 'string') {
 				handlers.onSessionModel?.(data)
+			}
+		})
+
+		es.addEventListener('session_permission', (event) => {
+			if (source !== es) return
+			const data = safeParseJson<UserSessionPermissionEvent>(event.data)
+			if (data && typeof data.sessionId === 'string') {
+				handlers.onSessionPermission?.(data)
+			}
+		})
+
+		es.addEventListener('session_approval', (event) => {
+			if (source !== es) return
+			const data = safeParseJson<UserSessionApprovalEvent>(event.data)
+			if (data && typeof data.sessionId === 'string' && typeof data.pendingCount === 'number') {
+				handlers.onSessionApproval?.(data)
 			}
 		})
 

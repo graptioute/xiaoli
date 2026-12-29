@@ -1,12 +1,14 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue'
 import { ArchiveRestoreIcon, SquareIcon } from '@lucide/vue'
-import type { ThinkingLevel } from '@/api/types.ts'
+import type { PermissionPreset, ThinkingLevel } from '@/api/types.ts'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useModelStore, useSessionCatalogStore, useSessionChatStore } from '@/stores'
+import ApprovalPromptCard from './ApprovalPromptCard.vue'
 import MessageComposerBox from './MessageComposerBox.vue'
 import ModelSelector from './ModelSelector.vue'
+import PermissionSelector from './PermissionSelector.vue'
 import QueuedMessagesCard from './QueuedMessagesCard.vue'
 
 const modelStore = useModelStore()
@@ -15,6 +17,7 @@ const chatStore = useSessionChatStore()
 
 const draftText = ref('')
 const switchingModel = ref(false)
+const switchingPermission = ref(false)
 
 const activeModelId = computed(() => catalogStore.activeSession?.modelId ?? null)
 const isCurrentModelUnavailable = computed(() => {
@@ -24,8 +27,28 @@ const isCurrentModelUnavailable = computed(() => {
 })
 
 const isModelSelectorDisabled = computed(
-	() => catalogStore.isActiveSessionBusy || chatStore.sendingMessage || switchingModel.value
+	() =>
+		catalogStore.isActiveSessionBusy ||
+		chatStore.sendingMessage ||
+		switchingModel.value ||
+		switchingPermission.value
 )
+
+const isPermissionSelectorDisabled = computed(
+	() =>
+		catalogStore.isActiveSessionBusy ||
+		chatStore.sendingMessage ||
+		switchingPermission.value ||
+		switchingModel.value
+)
+
+const permissionDisabledReason = computed(() => {
+	if (switchingPermission.value) return '正在切换权限模式…'
+	if (catalogStore.isActiveSessionBusy || chatStore.sendingMessage) {
+		return '回复生成中，完成后可切换权限模式'
+	}
+	return ''
+})
 
 const modelDisabledReason = computed(() => {
 	if (switchingModel.value) return '正在切换模型…'
@@ -36,7 +59,12 @@ const modelDisabledReason = computed(() => {
 })
 
 const canSend = computed(() =>
-	Boolean(draftText.value.trim() && !chatStore.sendingMessage && !switchingModel.value)
+	Boolean(
+		draftText.value.trim() &&
+			!chatStore.sendingMessage &&
+			!switchingModel.value &&
+			!switchingPermission.value
+	)
 )
 
 const showStopOnly = computed(
@@ -65,6 +93,24 @@ async function handleSelectModel(payload: {
 		// 错误已写入 catalogStore.error
 	} finally {
 		switchingModel.value = false
+	}
+}
+
+async function handleSelectPermission(preset: PermissionPreset): Promise<void> {
+	const session = catalogStore.activeSession
+	if (!session || isPermissionSelectorDisabled.value) return
+	if (preset === session.effectivePermissionPreset) {
+		return
+	}
+
+	switchingPermission.value = true
+	try {
+		await catalogStore.updateSessionPermission(session.id, preset)
+		catalogStore.rememberPermissionPreset(preset)
+	} catch {
+		// 错误已写入 catalogStore.error
+	} finally {
+		switchingPermission.value = false
 	}
 }
 
@@ -111,6 +157,7 @@ async function handleSend(): Promise<void> {
 		</div>
 
 		<div v-else class="space-y-2.5">
+			<ApprovalPromptCard/>
 			<QueuedMessagesCard/>
 
 			<div
@@ -138,6 +185,13 @@ async function handleSend(): Promise<void> {
 						:model-id="activeModelId"
 						:thinking="catalogStore.activeSession.thinking"
 						@select="handleSelectModel"
+					/>
+					<PermissionSelector
+						:disabled="isPermissionSelectorDisabled"
+						:disabled-reason="permissionDisabledReason"
+						:loading="switchingPermission"
+						:preset="catalogStore.activeSession.effectivePermissionPreset"
+						@select="handleSelectPermission"
 					/>
 				</template>
 

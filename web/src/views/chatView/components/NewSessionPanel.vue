@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { CheckIcon, ChevronDownIcon, FolderIcon, FolderPlusIcon, PanelRightIcon } from '@lucide/vue'
-import type { ThinkingLevel } from '@/api/types.ts'
+import type { PermissionPreset, ThinkingLevel } from '@/api/types.ts'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,6 +24,7 @@ import {
 } from '@/stores'
 import MessageComposerBox from './MessageComposerBox.vue'
 import ModelSelector from './ModelSelector.vue'
+import PermissionSelector from './PermissionSelector.vue'
 
 const authStore = useAuthStore()
 const modelStore = useModelStore()
@@ -65,13 +66,18 @@ function handleSelectModel(payload: { modelId: string; thinking: ThinkingLevel |
 	modelStore.setDraftSelection(payload.modelId, payload.thinking)
 }
 
+function handleSelectPermission(preset: PermissionPreset): void {
+	catalogStore.setDraftPermissionPreset(preset)
+}
+
 async function handleSubmit(): Promise<void> {
 	if (!canSubmit.value) return
 	const text = draftText.value.trim()
 	try {
 		const created = await chatStore.createSessionAndSend(text, {
 			modelId: modelStore.draftModelId ?? undefined,
-			thinking: modelStore.draftThinking
+			thinking: modelStore.draftThinking,
+			permissionPreset: catalogStore.draftPermissionPreset
 		})
 		if (created) {
 			draftText.value = ''
@@ -176,6 +182,12 @@ async function handleSubmit(): Promise<void> {
 						:thinking="modelStore.draftThinking"
 						disabled-reason="正在创建会话…"
 						@select="handleSelectModel"
+					/>
+					<PermissionSelector
+						:disabled="isSubmitting"
+						:preset="catalogStore.draftPermissionPreset"
+						disabled-reason="正在创建会话…"
+						@select="handleSelectPermission"
 					/>
 				</template>
 			</MessageComposerBox>

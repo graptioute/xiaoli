@@ -48,6 +48,7 @@ type RenameSessionTarget = {
 export const useUiStore = defineStore('ui', () => {
 	const createWorkspaceOpen = ref(false)
 	const changePasswordOpen = ref(false)
+	const adminPermissionOpen = ref(false)
 	const renamingSession = ref<RenameSessionTarget | null>(null)
 	const chatWidth = ref<number>(
 		loadStoredWidth(CHAT_WIDTH_STORAGE_KEY, CHAT_WIDTH_DEFAULT, CHAT_WIDTH_MIN, CHAT_WIDTH_MAX)
@@ -78,6 +79,14 @@ export const useUiStore = defineStore('ui', () => {
 
 	function closeChangePassword(): void {
 		changePasswordOpen.value = false
+	}
+
+	function openAdminPermission(): void {
+		adminPermissionOpen.value = true
+	}
+
+	function closeAdminPermission(): void {
+		adminPermissionOpen.value = false
 	}
 
 	function openRenameSession(session: RenameSessionTarget): void {
@@ -133,6 +142,7 @@ export const useUiStore = defineStore('ui', () => {
 	function reset(): void {
 		createWorkspaceOpen.value = false
 		changePasswordOpen.value = false
+		adminPermissionOpen.value = false
 		renamingSession.value = null
 		sidePanelOpen.value = false
 	}
@@ -140,6 +150,7 @@ export const useUiStore = defineStore('ui', () => {
 	return {
 		createWorkspaceOpen,
 		changePasswordOpen,
+		adminPermissionOpen,
 		renamingSession,
 		chatWidth,
 		isResizingChatWidth,
@@ -150,6 +161,8 @@ export const useUiStore = defineStore('ui', () => {
 		closeCreateWorkspace,
 		openChangePassword,
 		closeChangePassword,
+		openAdminPermission,
+		closeAdminPermission,
 		openRenameSession,
 		closeRenameSession,
 		setChatWidth,

@@ -6,8 +6,15 @@
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import * as permissionsApi from '../../../api/permissions.ts'
 import * as sessionsApi from '../../../api/sessions.ts'
-import type { PermissionPreset, SessionView, ThinkingLevel, WorkspaceView } from '@/api/types.ts'
+import type {
+	GlobalPermissionPolicy,
+	PermissionPreset,
+	SessionView,
+	ThinkingLevel,
+	WorkspaceView
+} from '@/api/types.ts'
 import { useWorkspaceStore } from '../../workspace.ts'
 import { isRunningStatus } from '../utils.ts'
 
@@ -18,6 +25,13 @@ const VALID_PERMISSION_PRESETS: readonly PermissionPreset[] = [
 	'workspace-write',
 	'danger-full-access'
 ]
+
+const DEFAULT_GLOBAL_POLICY: GlobalPermissionPolicy = {
+	maxPreset: 'danger-full-access',
+	defaultPreset: DEFAULT_PERMISSION_PRESET,
+	allowedPresets: [...VALID_PERMISSION_PRESETS],
+	updatedAt: null
+}
 
 function loadStoredPermissionPreset(): PermissionPreset {
 	try {
@@ -62,6 +76,11 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 	const creatingSession = ref(false)
 	/** 新建会话草稿态选择的权限预设 */
 	const draftPermissionPreset = ref<PermissionPreset>(loadStoredPermissionPreset())
+	/** 全局权限策略上限与默认预设 */
+	const globalPermissionPolicy = ref<GlobalPermissionPolicy>({
+		...DEFAULT_GLOBAL_POLICY,
+		allowedPresets: [...DEFAULT_GLOBAL_POLICY.allowedPresets]
+	})
 	/** 每次进入新建会话态时递增，用于触发新会话输入框自动聚焦 */
 	const newSessionFocusTick = ref(0)
 	/** 全局错误提示 */
@@ -167,8 +186,30 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		loadingSessionsByWorkspace.value = {}
 		creatingSession.value = false
 		draftPermissionPreset.value = loadStoredPermissionPreset()
+		globalPermissionPolicy.value = {
+			...DEFAULT_GLOBAL_POLICY,
+			allowedPresets: [...DEFAULT_GLOBAL_POLICY.allowedPresets]
+		}
 		newSessionFocusTick.value = 0
 		error.value = null
+	}
+
+	function setGlobalPermissionPolicy(policy: GlobalPermissionPolicy): void {
+		globalPermissionPolicy.value = policy
+		if (!policy.allowedPresets.includes(draftPermissionPreset.value)) {
+			draftPermissionPreset.value = policy.defaultPreset
+			saveStoredPermissionPreset(policy.defaultPreset)
+		}
+	}
+
+	async function loadPermissionPolicy(): Promise<GlobalPermissionPolicy> {
+		try {
+			const policy = await permissionsApi.getPermissionPolicy()
+			setGlobalPermissionPolicy(policy)
+			return policy
+		} catch {
+			return globalPermissionPolicy.value
+		}
 	}
 
 	function rememberPermissionPreset(preset: PermissionPreset): void {
@@ -455,6 +496,7 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		loadingSessionsByWorkspace,
 		creatingSession,
 		draftPermissionPreset,
+		globalPermissionPolicy,
 		newSessionFocusTick,
 		error,
 		findById,
@@ -465,6 +507,8 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		reset,
 		rememberPermissionPreset,
 		setDraftPermissionPreset,
+		setGlobalPermissionPolicy,
+		loadPermissionPolicy,
 		toggleShowArchived,
 		renameSession,
 		togglePinSession,

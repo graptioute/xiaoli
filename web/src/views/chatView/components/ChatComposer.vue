@@ -187,6 +187,8 @@ async function handleSend(): Promise<void> {
 						@select="handleSelectModel"
 					/>
 					<PermissionSelector
+						:allowed-presets="catalogStore.globalPermissionPolicy.allowedPresets"
+						:default-preset="catalogStore.globalPermissionPolicy.defaultPreset"
 						:disabled="isPermissionSelectorDisabled"
 						:disabled-reason="permissionDisabledReason"
 						:loading="switchingPermission"

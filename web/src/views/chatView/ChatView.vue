@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { onMounted } from 'vue'
+import AdminPermissionModal from './components/modal/AdminPermissionModal.vue'
 import ChangePasswordModal from './components/modal/ChangePasswordModal.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import CreateWorkspaceModal from './components/modal/CreateWorkspaceModal.vue'
@@ -22,6 +23,7 @@ onMounted(async () => {
 	if (authStore.user) {
 		await Promise.all([
 			modelStore.loadModels(),
+			catalogStore.loadPermissionPolicy(),
 			catalogStore.bootstrapWorkspaces()
 		])
 	}
@@ -42,6 +44,7 @@ onMounted(async () => {
 		<CreateWorkspaceModal/>
 		<RenameSessionModal/>
 		<ChangePasswordModal/>
+		<AdminPermissionModal/>
 	</SidebarProvider>
 </template>
 

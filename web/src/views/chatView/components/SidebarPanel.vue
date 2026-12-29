@@ -19,6 +19,7 @@ import {
 	PlayIcon,
 	PlusCircleIcon,
 	SearchIcon,
+	ShieldCheckIcon,
 	SlidersHorizontalIcon,
 	XIcon
 } from '@lucide/vue'
@@ -229,6 +230,11 @@ function handleCreateSession(workspaceId?: string): void {
 function handleChangePassword(): void {
 	setOpenMobile(false)
 	uiStore.openChangePassword()
+}
+
+function handleOpenAdminPermission(): void {
+	setOpenMobile(false)
+	uiStore.openAdminPermission()
 }
 
 async function handleLogout(): Promise<void> {
@@ -833,6 +839,13 @@ function userInitial(u: PublicUser | null): string {
 								</Badge>
 							</DropdownMenuLabel>
 							<DropdownMenuSeparator/>
+							<DropdownMenuItem
+								v-if="authStore.user?.role === 'admin'"
+								@select="handleOpenAdminPermission"
+							>
+								<ShieldCheckIcon/>
+								<span>权限治理与审计</span>
+							</DropdownMenuItem>
 							<DropdownMenuItem @select="handleChangePassword">
 								<KeyRoundIcon/>
 								<span>修改密码</span>

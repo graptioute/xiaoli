@@ -26,9 +26,12 @@ import {
 import type { SessionRow } from '../store/schema.ts'
 import type { WorkerManager } from '../worker/manager.ts'
 import type { ModelService, ThinkingLevel } from './models.service.ts'
+import type { PermissionPolicyService } from './permission-policy.service.ts'
 import {
+	clampRuntimePermissionToCeiling,
 	DEFAULT_PERMISSION_PRESET,
 	extractSessionPermission,
+	isPresetWithinCeiling,
 	mapApprovalDecision,
 	resolvePermissionPreset
 } from './permissions.ts'
@@ -87,12 +90,37 @@ export class SessionService {
 	private readonly workspaces: WorkspaceService
 	private readonly workers: WorkerManager
 	private readonly models: ModelService
+	private readonly permissionPolicy?: PermissionPolicyService
 
-	constructor(db: AppDb, workspaces: WorkspaceService, workers: WorkerManager, models: ModelService) {
+	constructor(
+		db: AppDb,
+		workspaces: WorkspaceService,
+		workers: WorkerManager,
+		models: ModelService,
+		permissionPolicy?: PermissionPolicyService
+	) {
 		this.db = db
 		this.workspaces = workspaces
 		this.workers = workers
 		this.models = models
+		this.permissionPolicy = permissionPolicy
+	}
+
+	private async resolvePolicyBounds(): Promise<{
+		maxPreset: PermissionPreset
+		defaultPreset: PermissionPreset
+	}> {
+		if (!this.permissionPolicy) {
+			return {
+				maxPreset: 'danger-full-access',
+				defaultPreset: DEFAULT_PERMISSION_PRESET
+			}
+		}
+		const policy = await this.permissionPolicy.getGlobalPolicy()
+		return {
+			maxPreset: policy.maxPreset,
+			defaultPreset: policy.defaultPreset
+		}
 	}
 
 	async getOwned(actorUserId: string, sessionId: string): Promise<SessionRow> {
@@ -130,7 +158,12 @@ export class SessionService {
 	) {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const resolvedModel = await this.models.resolveForSessionCreate(input?.modelId, input?.thinking)
-		const permission = resolvePermissionPreset(input?.permissionPreset ?? DEFAULT_PERMISSION_PRESET)
+		const bounds = await this.resolvePolicyBounds()
+		const requestedPreset = input?.permissionPreset ?? bounds.defaultPreset
+		if (!isPresetWithinCeiling(requestedPreset, bounds.maxPreset)) {
+			throw Errors.forbidden(`当前全局策略最高仅允许使用 ${bounds.maxPreset} 权限模式`)
+		}
+		const permission = resolvePermissionPreset(requestedPreset)
 		const id = newId()
 		const now = new Date()
 
@@ -207,6 +240,11 @@ export class SessionService {
 		}
 		if (session.status === 'running' || session.status === 'starting') {
 			throw Errors.conflict('会话正在回复中，请等待本轮完成后再切换权限模式')
+		}
+
+		const bounds = await this.resolvePolicyBounds()
+		if (!isPresetWithinCeiling(preset, bounds.maxPreset)) {
+			throw Errors.forbidden(`当前全局策略最高仅允许使用 ${bounds.maxPreset} 权限模式`)
 		}
 
 		const runtimeConfig = resolvePermissionPreset(preset)
@@ -377,7 +415,13 @@ export class SessionService {
 		await updateSessionStatus(this.db, session.id, 'starting')
 		this.workers.notifySessionStatus(session.user_id, session.id, 'starting', { lastError: null })
 
-		const permission = extractSessionPermission(session)
+		const rawPermission = extractSessionPermission(session)
+		const bounds = await this.resolvePolicyBounds()
+		const effectiveConfig = clampRuntimePermissionToCeiling(
+			rawPermission.runtimeConfig,
+			bounds.maxPreset
+		)
+		const effectiveCacheKey = `${effectiveConfig.preset}:${effectiveConfig.sandbox_mode}:${effectiveConfig.approval_policy}`
 		const expectedSessionFile = session.session_file ?? defaultSessionFile(session.workspace_id, session.id)
 		const { reqId, sessionFile, piSessionId } = await this.workers.sendMessage({
 			sessionId: session.id,
@@ -386,8 +430,8 @@ export class SessionService {
 			sessionFile: expectedSessionFile,
 			modelConfig: resolvedModel?.runtimeConfig,
 			modelCacheKey: resolvedModel?.cacheKey,
-			permissionConfig: permission.runtimeConfig,
-			permissionCacheKey: permission.cacheKey,
+			permissionConfig: effectiveConfig,
+			permissionCacheKey: effectiveCacheKey,
 			text: input.text,
 			behavior: input.behavior,
 			clientMessageId: input.clientMessageId

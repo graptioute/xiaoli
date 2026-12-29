@@ -56,6 +56,9 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		model_id: 'model-1',
 		model: 'deepseek-chat',
 		thinking: 'medium',
+		permission_preset: 'workspace-write',
+		sandbox_mode: 'workspace-write',
+		approval_policy: 'ask',
 		last_run_at: null,
 		last_error: null,
 		created_at: now,
@@ -145,7 +148,8 @@ function makeTestApp(options: {
 		workerManager: {
 			sse,
 			getRing: () => ring,
-			registerSessionOwner
+			registerSessionOwner,
+			getPendingApprovals: () => []
 		} as unknown as WorkerManager
 	} as unknown as RouteContext
 
@@ -188,6 +192,13 @@ describe('SSE resume & user-level events', () => {
 				modelId: 'model-1',
 				model: 'deepseek-chat',
 				thinking: 'medium',
+				permission: {
+					preset: 'workspace-write',
+					sandboxMode: 'workspace-write',
+					approvalPolicy: 'ask',
+					effectivePreset: 'workspace-write'
+				},
+				pendingApprovals: [],
 				epoch: 'e1',
 				latestSeq: 1,
 				resumed: false

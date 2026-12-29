@@ -12,6 +12,12 @@ vi.mock('../../src/store/repositories/sessions.repo.ts', () => ({
 	updateSessionStatus: vi.fn().mockResolvedValue(undefined)
 }))
 
+vi.mock('../../src/store/repositories/approvals.repo.ts', () => ({
+	tryInsertApprovalEvent: vi.fn().mockResolvedValue(true),
+	updateApprovalOutcome: vi.fn().mockResolvedValue(undefined),
+	cancelPendingApprovalsForSession: vi.fn().mockResolvedValue(undefined)
+}))
+
 const noopLog = {
 	info: () => undefined,
 	warn: () => undefined,
@@ -158,7 +164,9 @@ describe('UpstreamFrameHandler', () => {
 				runtime = {
 					ownerUserId: null,
 					ring: new SessionEventRing(),
-					appliedModel: null
+					appliedModel: null,
+					appliedPermission: null,
+					pendingApprovals: new Map()
 				}
 				runtimes.set(sessionId, runtime)
 			}

@@ -1,10 +1,21 @@
 import { Type } from '@fastify/type-provider-typebox'
+import { extractSessionPermission } from '../../domain/permissions.ts'
 import { formatEventSse, formatSse } from '../../worker/sse/sse-hub.ts'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { getAuth, requireAuth } from '../hooks/guards.ts'
 import { ok, okList } from '../response.ts'
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) })
+const ApprovalParams = Type.Object({
+	id: Type.String({ minLength: 1 }),
+	approvalId: Type.String({ minLength: 1, maxLength: 64 })
+})
+
+const PermissionPresetSchema = Type.Union([
+	Type.Literal('read-only'),
+	Type.Literal('workspace-write'),
+	Type.Literal('danger-full-access')
+])
 
 const ThinkingLevelSchema = Type.Union([
 	Type.Literal('off'),
@@ -19,12 +30,21 @@ const ThinkingLevelSchema = Type.Union([
 const CreateSessionBody = Type.Object({
 	title: Type.Optional(Type.String({ maxLength: 255 })),
 	modelId: Type.Optional(Type.String({ minLength: 1, maxLength: 36 })),
-	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()]))
+	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()])),
+	permissionPreset: Type.Optional(PermissionPresetSchema)
 })
 
 const UpdateSessionModelBody = Type.Object({
 	modelId: Type.String({ minLength: 1, maxLength: 36 }),
 	thinking: Type.Optional(Type.Union([ThinkingLevelSchema, Type.Null()]))
+})
+
+const UpdateSessionPermissionBody = Type.Object({
+	preset: PermissionPresetSchema
+})
+
+const RespondApprovalBody = Type.Object({
+	decision: Type.Union([Type.Literal('allow_once'), Type.Literal('reject')])
 })
 
 const ListSessionsQuery = Type.Object({
@@ -127,6 +147,33 @@ export async function registerSessionRoutes(
 		}
 	)
 
+	app.patch(
+		'/api/sessions/:id/permission',
+		{ preHandler: [requireAuth], schema: { params: IdParams, body: UpdateSessionPermissionBody } },
+		async (request) => {
+			const session = await sessionsService.updatePermission(
+				getAuth(request).userId,
+				request.params.id,
+				request.body.preset
+			)
+			return ok(session)
+		}
+	)
+
+	app.post(
+		'/api/sessions/:id/approvals/:approvalId',
+		{ preHandler: [requireAuth], schema: { params: ApprovalParams, body: RespondApprovalBody } },
+		async (request, reply) => {
+			await sessionsService.respondApproval(
+				getAuth(request).userId,
+				request.params.id,
+				request.params.approvalId,
+				request.body.decision
+			)
+			return reply.code(202).send(ok(null))
+		}
+	)
+
 	app.get(
 		'/api/sessions/:id/messages',
 		{ preHandler: [requireAuth], schema: { params: IdParams, querystring: ListMessagesQuery } },
@@ -225,6 +272,7 @@ export async function registerSessionRoutes(
 				raw.write(formatEventSse(frame))
 			}
 
+			const perm = extractSessionPermission(session)
 			raw.write(
 				formatSse('snapshot', {
 					sessionId: session.id,
@@ -232,6 +280,13 @@ export async function registerSessionRoutes(
 					modelId: session.model_id,
 					model: session.model,
 					thinking: session.thinking,
+					permission: {
+						preset: perm.permissionPreset,
+						sandboxMode: perm.sandboxMode,
+						approvalPolicy: perm.approvalPolicy,
+						effectivePreset: perm.effectivePermissionPreset
+					},
+					pendingApprovals: workerManager.getPendingApprovals(session.id),
 					epoch: resume.epoch,
 					latestSeq: resume.latestSeq,
 					resumed: resume.resumed

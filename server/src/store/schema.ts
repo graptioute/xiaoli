@@ -3,6 +3,7 @@ import type { Generated, Insertable, Selectable, Updateable } from 'kysely'
 export type UserRole = 'admin' | 'member'
 export type WorkspaceStatus = 'active' | 'archived' | 'deleted'
 export type SessionStatus = 'idle' | 'starting' | 'running' | 'failed' | 'interrupted'
+export type ApprovalAuditOutcome = 'pending' | 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
 
 export interface UsersTable {
 	id: string,
@@ -48,6 +49,7 @@ export interface Database {
 	refresh_tokens: RefreshTokensTable,
 	workspaces: WorkspacesTable,
 	sessions: SessionsTable,
+	approval_events: ApprovalEventsTable,
 	message_receipts: MessageReceiptsTable,
 	worker_sessions: WorkerSessionTable,
 	model_providers: ModelProvidersTable,
@@ -88,12 +90,30 @@ export interface SessionsTable {
 	model_id: string | null,
 	model: string | null,
 	thinking: string | null,
+	permission_preset: Generated<string>,
+	sandbox_mode: Generated<string>,
+	approval_policy: Generated<string>,
 	last_run_at: Date | null,
 	last_error: string | null,
 	created_at: Date,
 	updated_at: Date,
 	pinned_at: Date | null,
 	archived_at: Date | null,
+}
+
+export interface ApprovalEventsTable {
+	id: string,
+	approval_id: string,
+	session_id: string,
+	user_id: string,
+	tool_name: string,
+	tool_call_id: string,
+	requested_mode: string | null,
+	args_summary_json: unknown,
+	reason: string | null,
+	outcome: Generated<ApprovalAuditOutcome>,
+	created_at: Date,
+	decided_at: Date | null
 }
 
 export interface MessageReceiptsTable {
@@ -151,6 +171,9 @@ export type WorkspaceRow = Selectable<WorkspacesTable>
 export type NewWorkSpace = Insertable<WorkspacesTable>
 export type SessionRow = Selectable<SessionsTable>
 export type NewSession = Insertable<SessionsTable>
+
+export type ApprovalEventRow = Selectable<ApprovalEventsTable>
+export type NewApprovalEvent = Insertable<ApprovalEventsTable>
 
 export type ModelProviderRow = Selectable<ModelProvidersTable>
 export type NewModelProvider = Insertable<ModelProvidersTable>

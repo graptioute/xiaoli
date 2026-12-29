@@ -1,9 +1,22 @@
 import type { FastifyBaseLogger } from 'fastify'
 import { AppError } from '../lib/errors.ts'
 import { newRequestId } from '../lib/id.ts'
-import type { AgentSessionMessagesResponse, EnsureSessionResponse, RuntimeModelConfig } from '../protocol/protocol.ts'
+import type {
+	AgentSessionMessagesResponse,
+	ApprovalPolicy,
+	EffectivePermissionPreset,
+	EnsureSessionResponse,
+	PermissionPreset,
+	RuntimeModelConfig,
+	RuntimePermissionConfig,
+	SandboxMode
+} from '../protocol/protocol.ts'
 import type { AppDb } from '../store/db.ts'
-import { type SessionRuntime, UpstreamFrameHandler } from './frame-handler.ts'
+import {
+	type PendingApprovalView,
+	type SessionRuntime,
+	UpstreamFrameHandler
+} from './frame-handler.ts'
 import { SessionEventRing } from './sse/ring.ts'
 import { SseHub } from './sse/sse-hub.ts'
 import { AgentClient } from './transport/client.ts'
@@ -91,6 +104,76 @@ export class WorkerManager {
 		this.getOrCreateRuntime(sessionId).ownerUserId = userId
 	}
 
+	/** 返回指定会话当前挂起的人工审批列表（来自 Worker 实时事件与 snapshot 同步）。 */
+	getPendingApprovals(sessionId: string): PendingApprovalView[] {
+		const runtime = this.runtimes.get(sessionId)
+		return runtime ? [...runtime.pendingApprovals.values()] : []
+	}
+
+	/** 同时向会话明细流与用户级流广播权限配置变更。 */
+	notifySessionPermission(
+		userId: string,
+		sessionId: string,
+		payload: {
+			preset: PermissionPreset
+			sandboxMode: SandboxMode
+			approvalPolicy: ApprovalPolicy
+			effectivePreset: EffectivePermissionPreset
+		}
+	): void {
+		this.registerSessionOwner(sessionId, userId)
+		this.sse.publishRaw(sessionId, 'permission_changed', {
+			sessionId,
+			...payload
+		})
+		this.sse.publishUser(userId, 'session_permission', {
+			sessionId,
+			...payload,
+			updatedAt: new Date().toISOString()
+		})
+	}
+
+	/**
+	 * 尝试向仍在运行的 Worker 会话热更新权限配置，并记录已应用的 `(epoch, key)`。
+	 * 若会话进程不存在（404）则静默忽略，待下次 `sendMessage` 拉起进程时生效。
+	 */
+	async syncLivePermission(
+		sessionId: string,
+		permissionConfig: RuntimePermissionConfig,
+		permissionCacheKey: string
+	): Promise<void> {
+		try {
+			await this.connections.sendCommandAndWaitResult(sessionId, {
+				type: 'set_permission',
+				req_id: newRequestId(),
+				permission_config: permissionConfig
+			})
+			const runtime = this.getOrCreateRuntime(sessionId)
+			if (runtime.ring.epoch) {
+				runtime.appliedPermission = { epoch: runtime.ring.epoch, key: permissionCacheKey }
+			}
+		} catch (err) {
+			if (err instanceof AppError && err.statusCode === 404) {
+				return
+			}
+			throw err
+		}
+	}
+
+	/** 将用户的人工审批决策下发给正在 `tool_call` 中挂起的 Worker 会话。 */
+	async respondApproval(
+		sessionId: string,
+		approvalId: string,
+		outcome: 'allowed-once' | 'rejected'
+	): Promise<void> {
+		await this.connections.sendCommandAndWaitResult(sessionId, {
+			type: 'approval_response',
+			req_id: newRequestId(),
+			approval_id: approvalId,
+			outcome
+		})
+	}
+
 	/** 向用户级 SSE 推送会话状态变更（如 `sendMessage` 入队前的 `starting` 通知）。 */
 	notifySessionStatus(
 		userId: string,
@@ -166,6 +249,8 @@ export class WorkerManager {
 		sessionFile?: string | null
 		modelConfig?: RuntimeModelConfig
 		modelCacheKey?: string
+		permissionConfig?: RuntimePermissionConfig
+		permissionCacheKey?: string
 		text: string
 		behavior?: 'new' | 'steer' | 'follow_up'
 		clientMessageId?: string
@@ -177,14 +262,21 @@ export class WorkerManager {
 			user_id: input.userId,
 			workspace_id: input.workspaceId,
 			session_file: input.sessionFile ?? null,
-			...(input.modelConfig ? { model_config: input.modelConfig } : {})
+			...(input.modelConfig ? { model_config: input.modelConfig } : {}),
+			...(input.permissionConfig ? { permission_config: input.permissionConfig } : {})
 		})
 
 		// 先确保子进程就绪并拿到权威 epoch，再同步 Ring 并用该 epoch 建立/复用上游 WS
 		this.getRing(input.sessionId).syncEpoch(ensured.epoch)
 		await this.connections.ensureConnected(input.sessionId, ensured.epoch)
-		// 必须在下发 prompt 前确认模型切换完成，保证本轮生成使用最新模型
+		// 必须在下发 prompt 前确认模型与权限切换完成，保证本轮执行使用最新配置
 		await this.syncModelIfNeeded(input.sessionId, ensured, input.modelConfig, input.modelCacheKey)
+		await this.syncPermissionIfNeeded(
+			input.sessionId,
+			ensured,
+			input.permissionConfig,
+			input.permissionCacheKey
+		)
 
 		const reqId = newRequestId()
 		await this.connections.sendCommand(input.sessionId, {
@@ -228,11 +320,40 @@ export class WorkerManager {
 			runtime = {
 				ownerUserId: null,
 				ring: new SessionEventRing(),
-				appliedModel: null
+				appliedModel: null,
+				appliedPermission: null,
+				pendingApprovals: new Map()
 			}
 			this.runtimes.set(sessionId, runtime)
 		}
 		return runtime
+	}
+
+	/**
+	 * 仅在复用已有进程且 `(epoch, key)` 与本地记录不一致时补发 `set_permission`。
+	 */
+	private async syncPermissionIfNeeded(
+		sessionId: string,
+		ensured: EnsureSessionResponse,
+		permissionConfig?: RuntimePermissionConfig,
+		permissionCacheKey?: string
+	): Promise<void> {
+		if (!permissionConfig || !permissionCacheKey) {
+			return
+		}
+		const runtime = this.getOrCreateRuntime(sessionId)
+		const applied = runtime.appliedPermission
+		if (
+			ensured.reused &&
+			(!applied || applied.epoch !== ensured.epoch || applied.key !== permissionCacheKey)
+		) {
+			await this.connections.sendCommandAndWaitResult(sessionId, {
+				type: 'set_permission',
+				req_id: newRequestId(),
+				permission_config: permissionConfig
+			})
+		}
+		runtime.appliedPermission = { epoch: ensured.epoch, key: permissionCacheKey }
 	}
 
 	/**

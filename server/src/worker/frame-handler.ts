@@ -1,9 +1,33 @@
 import type { FastifyBaseLogger } from 'fastify'
-import type { SessionServerFrame, UpstreamEvent } from '../protocol/protocol.ts'
+import { newId } from '../lib/id.ts'
+import type {
+	ApprovalOutcome,
+	PendingApprovalPayload,
+	SandboxMode,
+	SessionServerFrame,
+	UpstreamEvent
+} from '../protocol/protocol.ts'
 import type { AppDb } from '../store/db.ts'
+import {
+	cancelPendingApprovalsForSession,
+	tryInsertApprovalEvent,
+	updateApprovalOutcome
+} from '../store/repositories/approvals.repo.ts'
 import { updateSessionStatus } from '../store/repositories/sessions.repo.ts'
 import type { SessionEventRing } from './sse/ring.ts'
 import type { SseHub, UserSessionStatusPayload } from './sse/sse-hub.ts'
+
+/** 面向控制面与前端快照的挂起审批视图（camelCase） */
+export type PendingApprovalView = {
+	approvalId: string
+	callId: string
+	toolName: string
+	argsSummary: unknown
+	targetMode?: SandboxMode
+	reason: string
+	createdAt: string
+	expiresAt: string
+}
 
 /** 单个会话在控制面内存中的聚合运行态（由 `WorkerManager.runtimes` 单表持有）。 */
 export type SessionRuntime = {
@@ -13,6 +37,74 @@ export type SessionRuntime = {
 	ring: SessionEventRing
 	/** 当前 Worker 进程最近一次确认生效的模型缓存键（按 epoch 隔离）。 */
 	appliedModel: { epoch: string; key: string } | null
+	/** 当前 Worker 进程最近一次确认生效的权限缓存键（按 epoch 隔离）。 */
+	appliedPermission: { epoch: string; key: string } | null
+	/** 当前等待人工审批的挂起请求表（按 approvalId 索引）。 */
+	pendingApprovals: Map<string, PendingApprovalView>
+}
+
+const VALID_APPROVAL_OUTCOMES: readonly ApprovalOutcome[] = [
+	'allowed-once',
+	'rejected',
+	'cancelled',
+	'unavailable'
+]
+
+function parsePendingApprovalPayload(payload: unknown): PendingApprovalPayload | null {
+	if (typeof payload !== 'object' || payload === null) {
+		return null
+	}
+	const raw = payload as Partial<PendingApprovalPayload>
+	if (
+		typeof raw.approval_id !== 'string' ||
+		raw.approval_id.length === 0 ||
+		typeof raw.call_id !== 'string' ||
+		typeof raw.tool_name !== 'string' ||
+		typeof raw.reason !== 'string' ||
+		typeof raw.created_at !== 'string' ||
+		typeof raw.expires_at !== 'string'
+	) {
+		return null
+	}
+	return {
+		approval_id: raw.approval_id,
+		call_id: raw.call_id,
+		tool_name: raw.tool_name,
+		args_summary: raw.args_summary,
+		...(raw.target_mode ? { target_mode: raw.target_mode } : {}),
+		reason: raw.reason,
+		created_at: raw.created_at,
+		expires_at: raw.expires_at
+	}
+}
+
+export function toPendingApprovalView(raw: PendingApprovalPayload): PendingApprovalView {
+	return {
+		approvalId: raw.approval_id,
+		callId: raw.call_id,
+		toolName: raw.tool_name,
+		argsSummary: raw.args_summary,
+		...(raw.target_mode ? { targetMode: raw.target_mode } : {}),
+		reason: raw.reason,
+		createdAt: raw.created_at,
+		expiresAt: raw.expires_at
+	}
+}
+
+function parseApprovalResolvedPayload(
+	payload: unknown
+): { approvalId: string; outcome: ApprovalOutcome } | null {
+	if (typeof payload !== 'object' || payload === null) {
+		return null
+	}
+	const raw = payload as { approval_id?: unknown; outcome?: unknown }
+	if (typeof raw.approval_id !== 'string' || raw.approval_id.length === 0) {
+		return null
+	}
+	const outcome = VALID_APPROVAL_OUTCOMES.includes(raw.outcome as ApprovalOutcome)
+		? (raw.outcome as ApprovalOutcome)
+		: 'unavailable'
+	return { approvalId: raw.approval_id, outcome }
 }
 
 function readAbortedFlag(payload: unknown): boolean {
@@ -78,6 +170,17 @@ export class UpstreamFrameHandler {
 			runtime.ownerUserId = frame.summary.user_id
 			// 用快照的 (epoch, latest_seq) 强制对齐断档基准，避免同 epoch 重启复用时误判可续传
 			runtime.ring.applySnapshot(frame.epoch, frame.latest_seq)
+			const prevCount = runtime.pendingApprovals.size
+			runtime.pendingApprovals.clear()
+			for (const raw of frame.summary.pending_approvals ?? []) {
+				const parsed = parsePendingApprovalPayload(raw)
+				if (parsed) {
+					runtime.pendingApprovals.set(parsed.approval_id, toPendingApprovalView(parsed))
+				}
+			}
+			if (runtime.pendingApprovals.size !== prevCount) {
+				this.publishApprovalCountToOwner(frame.session_id)
+			}
 			return
 		}
 
@@ -101,9 +204,10 @@ export class UpstreamFrameHandler {
 		}
 	}
 
-	/** 当 Agent 判定离线时，将所有受影响的活跃会话标记为 `interrupted` 并广播中断状态。 */
+	/** 当 Agent 判定离线时，将所有受影响的活跃会话标记为 `interrupted` 并清理挂起审批。 */
 	handleAgentOffline(sessionIds: string[]): void {
 		for (const sid of sessionIds) {
+			this.clearPendingApprovalsAndCancelDb(sid)
 			this.persistStatus(
 				sid,
 				'interrupted',
@@ -143,7 +247,61 @@ export class UpstreamFrameHandler {
 			return
 		}
 
+		if (frame.kind === 'approval_requested') {
+			const parsed = parsePendingApprovalPayload(frame.payload)
+			if (!parsed) {
+				return
+			}
+			const runtime = this.getRuntime(frame.session_id)
+			runtime.pendingApprovals.set(parsed.approval_id, toPendingApprovalView(parsed))
+			this.publishApprovalCountToOwner(frame.session_id)
+			if (runtime.ownerUserId) {
+				const createdAt = new Date(parsed.created_at)
+				void tryInsertApprovalEvent(this.db, {
+					id: newId(),
+					approval_id: parsed.approval_id,
+					session_id: frame.session_id,
+					user_id: runtime.ownerUserId,
+					tool_name: parsed.tool_name.slice(0, 64),
+					tool_call_id: parsed.call_id.slice(0, 128),
+					requested_mode: parsed.target_mode ?? null,
+					args_summary_json:
+						parsed.args_summary === undefined ? null : JSON.stringify(parsed.args_summary),
+					reason: parsed.reason,
+					outcome: 'pending',
+					created_at: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+					decided_at: null
+				}).catch((err) => {
+					this.log.error(
+						{ err, sessionId: frame.session_id, approvalId: parsed.approval_id },
+						'failed to insert approval audit event'
+					)
+				})
+			}
+			return
+		}
+
+		if (frame.kind === 'approval_resolved') {
+			const parsed = parseApprovalResolvedPayload(frame.payload)
+			if (!parsed) {
+				return
+			}
+			const runtime = this.getRuntime(frame.session_id)
+			runtime.pendingApprovals.delete(parsed.approvalId)
+			this.publishApprovalCountToOwner(frame.session_id)
+			void updateApprovalOutcome(this.db, parsed.approvalId, parsed.outcome, new Date()).catch(
+				(err) => {
+					this.log.error(
+						{ err, sessionId: frame.session_id, approvalId: parsed.approvalId },
+						'failed to update approval audit outcome'
+					)
+				}
+			)
+			return
+		}
+
 		if (frame.kind === 'done') {
+			this.clearPendingApprovalsAndCancelDb(frame.session_id)
 			const aborted = readAbortedFlag(frame.payload)
 			this.persistStatus(
 				frame.session_id,
@@ -192,12 +350,15 @@ export class UpstreamFrameHandler {
 		}
 	}
 
-	/** 进程退出时清除模型缓存键；退出码为 0 视为正常 `idle`，其余视为异常 `interrupted`。 */
+	/** 进程退出时清除模型/权限缓存键与挂起审批；退出码为 0 视为正常 `idle`，其余视为异常 `interrupted`。 */
 	private handleWorkerExited(
 		frame: Extract<SessionServerFrame, { type: 'worker_exited' }>
 	): void {
-		// 进程已退出，清空模型缓存键以便下次重启后重新校验
-		this.getRuntime(frame.session_id).appliedModel = null
+		// 进程已退出，清空缓存键以便下次重启后重新校验
+		const runtime = this.getRuntime(frame.session_id)
+		runtime.appliedModel = null
+		runtime.appliedPermission = null
+		this.clearPendingApprovalsAndCancelDb(frame.session_id)
 		// exit_code === 0 视作正常空闲回收，非 0 或信号终止统一标为 interrupted
 		const nextStatus = frame.exit_code === 0 ? 'idle' : 'interrupted'
 		const lastError =
@@ -243,6 +404,30 @@ export class UpstreamFrameHandler {
 			return
 		}
 		this.sse.publishUserSessionStatus(userId, sessionId, payload)
+	}
+
+	private clearPendingApprovalsAndCancelDb(sessionId: string): void {
+		const runtime = this.getRuntime(sessionId)
+		const hadPending = runtime.pendingApprovals.size > 0
+		runtime.pendingApprovals.clear()
+		if (hadPending) {
+			this.publishApprovalCountToOwner(sessionId)
+		}
+		void cancelPendingApprovalsForSession(this.db, sessionId, new Date()).catch((err) => {
+			this.log.error({ err, sessionId }, 'failed to cancel pending approvals')
+		})
+	}
+
+	private publishApprovalCountToOwner(sessionId: string): void {
+		const runtime = this.getRuntime(sessionId)
+		if (!runtime.ownerUserId) {
+			return
+		}
+		this.sse.publishUser(runtime.ownerUserId, 'session_approval', {
+			sessionId,
+			pendingCount: runtime.pendingApprovals.size,
+			updatedAt: new Date().toISOString()
+		})
 	}
 
 	private publishTitleToOwner(

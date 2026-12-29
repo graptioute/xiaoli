@@ -14,6 +14,8 @@ import type {
 	SandboxMode,
 } from '../../protocol/protocol.ts'
 import { summarizeValue } from '../shared.ts'
+import { isStrictlyWider, validateEscalationArgs } from './escalation.ts'
+import { resolveSandboxBackend, type SandboxBackendMode } from './sandbox.ts'
 
 /** 默认权限配置：工作区读写 + 越界/敏感操作弹窗审批 */
 export const DEFAULT_PERMISSION_CONFIG: RuntimePermissionConfig = {
@@ -130,8 +132,12 @@ export function checkWorkspaceWritePath(cwd: string, rawPath: string): Workspace
 	return { allowed: true, displayPath: trimmed }
 }
 
-/** 根据当前权限旋钮生成注入到 system prompt section 的策略说明 */
-export function renderPermissionPolicyPrompt(config: RuntimePermissionConfig, cwd: string): string {
+/** 根据当前权限旋钮与沙箱后端生成注入到 system prompt section 的策略说明 */
+export function renderPermissionPolicyPrompt(
+	config: RuntimePermissionConfig,
+	cwd: string,
+	sandboxBackend: SandboxBackendMode = 'disabled',
+): string {
 	const modeText =
 		config.sandbox_mode === 'read-only'
 			? `Current session permission mode: read-only. File modifications (write/edit) and shell commands (bash) are restricted in the workspace (${JSON.stringify(cwd)}).`
@@ -139,15 +145,22 @@ export function renderPermissionPolicyPrompt(config: RuntimePermissionConfig, cw
 				? `Current session permission mode: workspace-write. File modifications inside the workspace (${JSON.stringify(cwd)}) are allowed automatically (excluding .pi/extensions). Writes outside the workspace require approval.`
 				: `Current session permission mode: danger-full-access. Tool-level file and command confirmation checks are disabled; OS account isolation remains active.`
 
+	const sandboxText =
+		sandboxBackend === 'bwrap'
+			? 'Shell commands run inside a Bubblewrap (bwrap) OS sandbox enforcing this mode.'
+			: ''
+
 	const approvalText =
 		config.approval_policy === 'never'
-			? 'Approval prompts are disabled (never): any action requiring approval is denied automatically.'
-			: 'Approval prompts are enabled (ask): operations requiring approval pause for one-shot user confirmation.'
+			? 'Approval prompts are disabled (never): any action requiring approval is denied automatically — do not request sandbox_permissions.'
+			: sandboxBackend === 'bwrap'
+				? 'Approval prompts are enabled (ask): when a wider mode is required, pass sandbox_permissions ("workspace-write" or "danger-full-access") together with a concise justification to request one-shot approval.'
+				: 'Approval prompts are enabled (ask): operations requiring approval pause for one-shot user confirmation.'
 
 	const guidance =
 		'If a tool call returns [sandbox-denied], stop retrying that blocked action and explain the situation clearly to the user.'
 
-	return [modeText, approvalText, guidance].join(' ')
+	return [modeText, sandboxText, approvalText, guidance].filter(Boolean).join(' ')
 }
 
 /** 生成统一的 `[sandbox-denied]` 工具拦截原因文案 */
@@ -186,6 +199,7 @@ export type PermissionRuntimeOptions = {
 	cwd: string;
 	initialConfig?: Partial<RuntimePermissionConfig>;
 	approvalTimeoutMs?: number;
+	sandboxBackend?: SandboxBackendMode;
 	emitEvent: (kind: 'approval_requested' | 'approval_resolved', payload: unknown) => void;
 };
 
@@ -197,15 +211,35 @@ export type PermissionRuntimeOptions = {
 export class PermissionRuntime {
 	private readonly cwd: string
 	private readonly approvalTimeoutMs: number
+	private readonly sandboxBackend: SandboxBackendMode
 	private readonly emitEvent: (kind: 'approval_requested' | 'approval_resolved', payload: unknown) => void
 	private config: RuntimePermissionConfig
 	private readonly pending = new Map<string, PendingApprovalEntry>()
+	/** 单次审批获准的临时提权模式（按 toolCallId 隔离，调用结束即清除） */
+	private readonly callModeGrants = new Map<string, SandboxMode>()
 
 	constructor(options: PermissionRuntimeOptions) {
 		this.cwd = options.cwd
 		this.config = normalizePermissionConfig(options.initialConfig)
 		this.approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS
+		this.sandboxBackend = options.sandboxBackend ?? resolveSandboxBackend()
 		this.emitEvent = options.emitEvent
+	}
+
+	getSandboxBackend(): SandboxBackendMode {
+		return this.sandboxBackend
+	}
+
+	grantCallMode(toolCallId: string, mode: SandboxMode): void {
+		this.callModeGrants.set(toolCallId, mode)
+	}
+
+	getCallMode(toolCallId: string): SandboxMode | undefined {
+		return this.callModeGrants.get(toolCallId)
+	}
+
+	clearCallMode(toolCallId: string): void {
+		this.callModeGrants.delete(toolCallId)
 	}
 
 	getConfig(): RuntimePermissionConfig {
@@ -285,6 +319,7 @@ export class PermissionRuntime {
 		for (const approvalId of [...this.pending.keys()]) {
 			this.settle(approvalId, outcome)
 		}
+		this.callModeGrants.clear()
 	}
 
 	private settle(approvalId: string, outcome: ApprovalOutcome): boolean {
@@ -319,11 +354,55 @@ export function createPermissionExtension(runtime: PermissionRuntime, cwd: strin
 			event.systemPromptOptions.sections['permission_policy'] = renderPermissionPolicyPrompt(
 				runtime.getConfig(),
 				cwd,
+				runtime.getSandboxBackend(),
 			)
+		})
+
+		pi.on('tool_result', (event) => {
+			runtime.clearCallMode(event.toolCallId)
 		})
 
 		pi.on('tool_call', async (event, ctx) => {
 			const cfg = runtime.getConfig()
+			const isEscalatableTool =
+				event.toolName === 'bash' || event.toolName === 'write' || event.toolName === 'edit'
+
+			// 1. 优先校验显式传入的成对提权参数 sandbox_permissions + justification
+			if (isEscalatableTool) {
+				const rawInput = event.input as Record<string, unknown>
+				const validated = validateEscalationArgs(rawInput.sandbox_permissions, rawInput.justification)
+				if (!validated.ok) {
+					return { block: true, reason: validated.error }
+				}
+				if (validated.value !== null) {
+					const { requestedMode, justification } = validated.value
+					if (!isStrictlyWider(cfg.sandbox_mode, requestedMode)) {
+						// 请求等于或窄于当前生效模式：无需弹窗，也不降级当前模式
+						return undefined
+					}
+					const argsSummary =
+						event.toolName === 'bash'
+							? { command: summarizeValue(rawInput.command) }
+							: { path: typeof rawInput.path === 'string' ? rawInput.path : '' }
+					const outcome = await runtime.requestApproval({
+						callId: event.toolCallId,
+						toolName: event.toolName,
+						argsSummary,
+						targetMode: requestedMode,
+						reason: justification,
+						signal: ctx.signal,
+					})
+					if (outcome === 'allowed-once') {
+						runtime.grantCallMode(event.toolCallId, requestedMode)
+						return undefined
+					}
+					return {
+						block: true,
+						reason: formatApprovalDenialReason(event.toolName, outcome),
+					}
+				}
+			}
+
 			if (cfg.sandbox_mode === 'danger-full-access') {
 				return undefined
 			}
@@ -351,13 +430,16 @@ export function createPermissionExtension(runtime: PermissionRuntime, cwd: strin
 					reason = check.reason ?? `目标路径需要审批: ${rawPath}`
 				}
 			} else if (event.toolName === 'bash') {
+				// Linux bwrap 后端下：read-only 与 workspace-write 均直接进 OS 沙箱执行不弹窗
+				if (runtime.getSandboxBackend() === 'bwrap') {
+					return undefined
+				}
 				const command = (event.input as { command?: unknown }).command
 				argsSummary = { command: summarizeValue(command) }
 				if (cfg.sandbox_mode === 'read-only') {
 					targetMode = 'workspace-write'
 					reason = '当前会话处于只读模式，执行 Shell 命令需要你的确认'
 				} else {
-					// Phase 1 的 workspace-write 暂放行工作区 bash，Phase 2 引入 bwrap OS 沙箱
 					return undefined
 				}
 			} else {
@@ -387,6 +469,9 @@ export function createPermissionExtension(runtime: PermissionRuntime, cwd: strin
 			})
 
 			if (outcome === 'allowed-once') {
+				if (targetMode) {
+					runtime.grantCallMode(event.toolCallId, targetMode)
+				}
 				return undefined
 			}
 			return {

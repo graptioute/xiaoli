@@ -9,7 +9,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 // 独立于 process.stdin / stdout / exit，便于直接进行单元测试
 import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { DownFrame, UpFrame } from '../../protocol/frames.ts'
 import type { RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
 import { createEventMapper } from './event-mapper.ts'
@@ -22,6 +22,7 @@ import {
 	resolveEffectiveThinkingLevel
 } from './model-config.ts'
 import { createPermissionExtension, PermissionRuntime } from './permission-runtime.ts'
+import { createSandboxedTools } from './sandboxed-tools.ts'
 
 /** SessionProcRuntime 操作单个会话实例的最小句柄契约 */
 export type ProcSessionHandle = {
@@ -98,6 +99,18 @@ async function createPiProcSession(
 	})
 	await resourceLoader.reload()
 
+	// 遮蔽用户的 agent/（含 auth.json）与 sessions/ 目录，防止 bash 在受限模式下越界读写敏感数据
+	const maskedDirs: string[] = [config.agent_dir, config.session_dir]
+	const sessionDirParent = dirname(config.session_dir)
+	if (basename(sessionDirParent) === 'sessions') {
+		maskedDirs.push(sessionDirParent)
+	}
+	const customTools = createSandboxedTools({
+		cwd: config.cwd,
+		maskedDirs,
+		permissionRuntime,
+	})
+
 	const { session } = await createAgentSession({
 		cwd: config.cwd,
 		agentDir: config.agent_dir,
@@ -109,6 +122,7 @@ async function createPiProcSession(
 		thinkingLevel: effectiveThinkingLevel,
 		// 本版只开放读、写、bash、edit 四个内置工具，MCP 后续版本再加
 		tools: ['read', 'bash', 'edit', 'write'],
+		customTools,
 	})
 	await session.bindExtensions({ mode: 'rpc' })
 

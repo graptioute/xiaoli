@@ -184,6 +184,8 @@ async function handleSubmit(): Promise<void> {
 						@select="handleSelectModel"
 					/>
 					<PermissionSelector
+						:allowed-presets="catalogStore.globalPermissionPolicy.allowedPresets"
+						:default-preset="catalogStore.globalPermissionPolicy.defaultPreset"
 						:disabled="isSubmitting"
 						:preset="catalogStore.draftPermissionPreset"
 						disabled-reason="正在创建会话…"

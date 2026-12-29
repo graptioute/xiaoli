@@ -194,6 +194,40 @@ export type UserSessionApprovalEvent = {
 	updatedAt?: string
 }
 
+export type GlobalPermissionPolicy = {
+	maxPreset: PermissionPreset
+	defaultPreset: PermissionPreset
+	allowedPresets: PermissionPreset[]
+	updatedAt: string | null
+}
+
+export type ApprovalAuditOutcome = 'pending' | 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
+
+export type ApprovalAuditItem = {
+	id: string
+	approvalId: string
+	sessionId: string
+	sessionTitle: string | null
+	userId: string
+	username: string | null
+	displayName: string | null
+	toolName: string
+	toolCallId: string
+	requestedMode: string | null
+	argsSummary: unknown
+	reason: string | null
+	outcome: ApprovalAuditOutcome
+	createdAt: string
+	decidedAt: string | null
+}
+
+export type ApprovalAuditPage = {
+	items: ApprovalAuditItem[]
+	total: number
+	limit: number
+	offset: number
+}
+
 export type ToolCallPart = {
 	type: 'tool'
 	callId: string

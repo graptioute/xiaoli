@@ -53,7 +53,8 @@ export interface Database {
 	message_receipts: MessageReceiptsTable,
 	worker_sessions: WorkerSessionTable,
 	model_providers: ModelProvidersTable,
-	models: ModelsTable
+	models: ModelsTable,
+	settings: SettingsTable
 }
 
 export type UserRow = Selectable<UsersTable>
@@ -166,6 +167,14 @@ export interface ModelsTable {
 	created_at: Date,
 	updated_at: Date,
 }
+
+export interface SettingsTable {
+	key: string,
+	value_json: unknown,
+	updated_at: Date
+}
+
+export type SettingsRow = Selectable<SettingsTable>
 
 export type WorkspaceRow = Selectable<WorkspacesTable>
 export type NewWorkSpace = Insertable<WorkspacesTable>

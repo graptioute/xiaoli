@@ -9,6 +9,7 @@ import type {
 import type { ServerConfig } from '../config.ts'
 import type { AuthService } from '../domain/auth.service.ts'
 import type { ModelService } from '../domain/models.service.ts'
+import type { PermissionPolicyService } from '../domain/permission-policy.service.ts'
 import type { SessionService } from '../domain/sessions.service.ts'
 import type { WorkspaceFilesService } from '../domain/workspace-files.service.ts'
 import type { WorkspaceService } from '../domain/workspace.service.ts'
@@ -32,6 +33,7 @@ export type RouteContext = {
 	redis?: AppRedis,
 	authService?: AuthService,
 	modelsService?: ModelService,
+	permissionPolicyService?: PermissionPolicyService,
 	sessionsService?: SessionService,
 	workspacesService?: WorkspaceService,
 	workspaceFilesService?: WorkspaceFilesService,

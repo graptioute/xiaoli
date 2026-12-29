@@ -27,6 +27,13 @@ export const PERMISSION_PRESET_SPECS: Readonly<
 	}
 }
 
+/** 权限预设宽松度等级，用于校验与收敛全局权限上限 */
+export const PRESET_RANK: Readonly<Record<PermissionPreset, number>> = {
+	'read-only': 0,
+	'workspace-write': 1,
+	'danger-full-access': 2
+}
+
 const VALID_PRESETS: readonly PermissionPreset[] = [
 	'read-only',
 	'workspace-write',
@@ -134,4 +141,41 @@ export function extractSessionPermission(
 /** 将 HTTP 层审批决策映射为 Worker 协议结果 */
 export function mapApprovalDecision(decision: ApprovalDecision): 'allowed-once' | 'rejected' {
 	return decision === 'allow_once' ? 'allowed-once' : 'rejected'
+}
+
+/** 判断指定预设是否未超过全局上限 */
+export function isPresetWithinCeiling(preset: PermissionPreset, maxPreset: PermissionPreset): boolean {
+	return PRESET_RANK[preset] <= PRESET_RANK[maxPreset]
+}
+
+/** 将超出上限的预设收敛到上限值 */
+export function clampPresetToCeiling(
+	preset: PermissionPreset,
+	maxPreset: PermissionPreset
+): PermissionPreset {
+	return isPresetWithinCeiling(preset, maxPreset) ? preset : maxPreset
+}
+
+/** 返回全局上限允许的全部预设列表（按宽松度升序） */
+export function allowedPresetsForCeiling(maxPreset: PermissionPreset): PermissionPreset[] {
+	return VALID_PRESETS.filter((preset) => isPresetWithinCeiling(preset, maxPreset))
+}
+
+/** 将存量会话的运行时权限配置强制收敛到全局上限内（用于 sendMessage 兜底） */
+export function clampRuntimePermissionToCeiling(
+	config: RuntimePermissionConfig,
+	maxPreset: PermissionPreset
+): RuntimePermissionConfig {
+	const ceilingSpec = PERMISSION_PRESET_SPECS[maxPreset]
+	const maxRank = PRESET_RANK[maxPreset]
+	const currentSandboxRank = PRESET_RANK[config.sandbox_mode]
+	const nextPreset = clampPresetToCeiling(config.preset, maxPreset)
+	if (currentSandboxRank <= maxRank && nextPreset === config.preset) {
+		return config
+	}
+	return {
+		preset: nextPreset,
+		sandbox_mode: currentSandboxRank <= maxRank ? config.sandbox_mode : ceilingSpec.sandboxMode,
+		approval_policy: currentSandboxRank <= maxRank ? config.approval_policy : ceilingSpec.approvalPolicy
+	}
 }

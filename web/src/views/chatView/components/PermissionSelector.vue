@@ -22,11 +22,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 const props = withDefaults(
 	defineProps<{
 		preset: EffectivePermissionPreset | string | null | undefined
+		allowedPresets?: readonly PermissionPreset[]
+		defaultPreset?: PermissionPreset
 		disabled?: boolean
 		disabledReason?: string
 		loading?: boolean
 	}>(),
 	{
+		allowedPresets: undefined,
+		defaultPreset: 'workspace-write',
 		disabled: false,
 		disabledReason: '回复生成中，完成后可切换权限模式',
 		loading: false
@@ -94,8 +98,13 @@ const triggerIconClass = computed(() => {
 
 const isTriggerDisabled = computed(() => props.disabled || props.loading)
 
+function isOptionAllowed(value: PermissionPreset): boolean {
+	if (!props.allowedPresets) return true
+	return props.allowedPresets.includes(value)
+}
+
 function handleSelect(value: PermissionPreset): void {
-	if (isTriggerDisabled.value) return
+	if (isTriggerDisabled.value || !isOptionAllowed(value)) return
 	open.value = false
 	emit('select', value)
 }
@@ -143,6 +152,7 @@ function handleSelect(value: PermissionPreset): void {
 				<DropdownMenuItem
 					v-for="item in PRESET_OPTIONS"
 					:key="item.value"
+					:disabled="!isOptionAllowed(item.value)"
 					class="items-start gap-2.5 rounded-lg px-2.5 py-2"
 					@select="handleSelect(item.value)"
 				>
@@ -156,7 +166,13 @@ function handleSelect(value: PermissionPreset): void {
 								{{ item.label }}
 							</span>
 							<span
-								v-if="item.value === 'workspace-write'"
+								v-if="!isOptionAllowed(item.value)"
+								class="rounded-full bg-destructive/10 px-1.5 py-0 text-[10px] font-normal text-destructive"
+							>
+								已限制
+							</span>
+							<span
+								v-else-if="item.value === props.defaultPreset"
 								class="rounded-full bg-muted px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
 							>
 								默认

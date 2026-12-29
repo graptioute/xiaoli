@@ -32,6 +32,9 @@ export async function registerSessionRoutes(app: FastifyInstance, { config, mana
 				...(body.thinking_level ? { thinking_level: body.thinking_level } : {}),
 			}
 		}
+		if (body.permission_config) {
+			initConfig.permission_config = body.permission_config
+		}
 		const start: StartRequest = {
 			sessionId: body.session_id,
 			userId: body.user_id,

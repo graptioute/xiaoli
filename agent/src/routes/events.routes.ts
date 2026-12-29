@@ -63,6 +63,19 @@ function toDownFrame(msg: SessionClientFrame): DownFrame | null {
 				req_id: msg.req_id,
 				model_config: msg.model_config,
 			}
+		case 'set_permission':
+			return {
+				type: 'set_permission',
+				req_id: msg.req_id,
+				permission_config: msg.permission_config,
+			}
+		case 'approval_response':
+			return {
+				type: 'approval_response',
+				req_id: msg.req_id,
+				approval_id: msg.approval_id,
+				outcome: msg.outcome,
+			}
 		default:
 			return null
 	}
@@ -220,6 +233,41 @@ export async function registerEventRoutes(app: FastifyInstance, { manager }: Rou
 				req_id: reqId,
 				ok: false,
 				error: 'set_model command requires model_config with provider and model',
+			})
+			return
+		}
+
+		if (
+			msg.type === 'set_permission' &&
+			(!msg.permission_config ||
+				typeof msg.permission_config.preset !== 'string' ||
+				typeof msg.permission_config.sandbox_mode !== 'string' ||
+				typeof msg.permission_config.approval_policy !== 'string')
+		) {
+			sendFrame(socket, {
+				type: 'ack',
+				session_id: sessionId,
+				epoch: current.epoch,
+				req_id: reqId,
+				ok: false,
+				error: 'set_permission command requires permission_config with preset, sandbox_mode and approval_policy',
+			})
+			return
+		}
+
+		if (
+			msg.type === 'approval_response' &&
+			(typeof msg.approval_id !== 'string' ||
+				!msg.approval_id.trim() ||
+				(msg.outcome !== 'allowed-once' && msg.outcome !== 'rejected'))
+		) {
+			sendFrame(socket, {
+				type: 'ack',
+				session_id: sessionId,
+				epoch: current.epoch,
+				req_id: reqId,
+				ok: false,
+				error: 'approval_response command requires approval_id and outcome (allowed-once | rejected)',
 			})
 			return
 		}

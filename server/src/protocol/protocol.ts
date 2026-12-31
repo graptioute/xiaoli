@@ -12,8 +12,40 @@ export type EventKind =
 	| 'usage'
 	| 'title'
 	| 'queue'
+	| 'approval_requested'
+	| 'approval_resolved'
 	| 'error'
 	| 'done'
+
+export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type ApprovalPolicy = 'ask' | 'never'
+export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type EffectivePermissionPreset = PermissionPreset | 'custom'
+export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
+export type ApprovalDecision = 'allow_once' | 'reject'
+
+export type RuntimePermissionConfig = {
+	preset: PermissionPreset,
+	sandbox_mode: SandboxMode,
+	approval_policy: ApprovalPolicy
+}
+
+export type PendingApprovalPayload = {
+	approval_id: string,
+	call_id: string,
+	tool_name: string,
+	args_summary: unknown,
+	target_mode?: SandboxMode,
+	reason: string,
+	created_at: string,
+	expires_at: string
+}
+
+export type ApprovalResolvedPayload = {
+	approval_id: string,
+	call_id: string,
+	outcome: ApprovalOutcome
+}
 
 export type LoadSummary = {
 	sessions: number,
@@ -29,7 +61,8 @@ export type SessionSummary = {
 	pid: number,
 	state: AgentSessionState,
 	started_at: string,
-	last_seen_at: string
+	last_seen_at: string,
+	pending_approvals?: PendingApprovalPayload[]
 }
 
 export type AgentStatusResponse = {
@@ -91,6 +124,8 @@ export type SessionClientFrame =
 	| { type: 'abort', req_id: string }
 	| { type: 'compact', req_id: string }
 	| { type: 'set_model', req_id: string, model_config: RuntimeModelConfig }
+	| { type: 'set_permission', req_id: string, permission_config: RuntimePermissionConfig }
+	| { type: 'approval_response', req_id: string, approval_id: string, outcome: 'allowed-once' | 'rejected' }
 	| { type: 'shutdown', req_id: string }
 
 export type SessionServerFrame =
@@ -134,7 +169,8 @@ export type EnsureSessionBody = {
 	user_id: string,
 	workspace_id: string,
 	session_file?: string | null,
-	model_config?: RuntimeModelConfig
+	model_config?: RuntimeModelConfig,
+	permission_config?: RuntimePermissionConfig
 }
 
 export type EnsureSessionResponse = {

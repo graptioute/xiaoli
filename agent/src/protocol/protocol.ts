@@ -18,8 +18,54 @@ export type EventKind =
 	| 'usage'
 	| 'title'
 	| 'queue'
+	| 'approval_requested'
+	| 'approval_resolved'
 	| 'error'
 	| 'done';
+
+/** 权限模式底层旋钮：操作影响面边界 */
+export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
+
+/** 权限模式底层旋钮：审批交互策略 */
+export type ApprovalPolicy = 'ask' | 'never';
+
+/** 面向用户的命名权限预设 */
+export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access';
+
+/** 有效权限预设（含只读派生展示态 custom） */
+export type EffectivePermissionPreset = PermissionPreset | 'custom';
+
+/** 审批结果封闭联合类型 */
+export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
+
+/** 用户审批决策 */
+export type ApprovalDecision = 'allow_once' | 'reject';
+
+/** 运行时权限配置（控制面下发给 Worker） */
+export type RuntimePermissionConfig = {
+	preset: PermissionPreset;
+	sandbox_mode: SandboxMode;
+	approval_policy: ApprovalPolicy;
+};
+
+/** 挂起审批事件载荷（Agent ↔ Server 保持 snake_case） */
+export type PendingApprovalPayload = {
+	approval_id: string;
+	call_id: string;
+	tool_name: string;
+	args_summary: unknown;
+	target_mode?: SandboxMode;
+	reason: string;
+	created_at: string;
+	expires_at: string;
+};
+
+/** 审批已决事件载荷 */
+export type ApprovalResolvedPayload = {
+	approval_id: string;
+	call_id: string;
+	outcome: ApprovalOutcome;
+};
 
 /** 上行事件帧：包含会话运行期间的单条事件 */
 export type SessionEventFrame = {
@@ -80,6 +126,13 @@ export type SessionClientFrame =
 	| { type: 'abort'; req_id: string }
 	| { type: 'compact'; req_id: string }
 	| { type: 'set_model'; req_id: string; model_config: RuntimeModelConfig }
+	| { type: 'set_permission'; req_id: string; permission_config: RuntimePermissionConfig }
+	| {
+	type: 'approval_response';
+	req_id: string;
+	approval_id: string;
+	outcome: 'allowed-once' | 'rejected';
+}
 	| { type: 'shutdown'; req_id: string };
 
 /** 单会话全双工 WS 的上行帧（Agent → 控制面） */
@@ -134,6 +187,7 @@ export type SessionSummary = {
 	state: SessionState;
 	started_at: string;
 	last_seen_at: string;
+	pending_approvals?: PendingApprovalPayload[];
 };
 
 /** GET /agent/status 的响应体 */
@@ -154,6 +208,7 @@ export type EnsureSessionBody = {
 	workspace_id: string;
 	session_file?: string | null;
 	model_config?: RuntimeModelConfig;
+	permission_config?: RuntimePermissionConfig;
 	provider?: string;
 	model?: string;
 	api?: string;

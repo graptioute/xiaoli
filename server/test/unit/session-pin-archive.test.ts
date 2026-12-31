@@ -25,6 +25,9 @@ function makeSessionRow(overrides?: Partial<SessionRow>): SessionRow {
 		model_id: null,
 		model: null,
 		thinking: null,
+		permission_preset: 'workspace-write',
+		sandbox_mode: 'workspace-write',
+		approval_policy: 'ask',
 		last_run_at: null,
 		last_error: null,
 		created_at: now,
@@ -67,7 +70,7 @@ describe('SessionService pin & archive', () => {
 		const service = new SessionService(
 			{} as AppDb,
 			{} as WorkspaceService,
-			{} as WorkerManager,
+			{ getPendingApprovals: () => [] } as unknown as WorkerManager,
 			{} as ModelService
 		)
 
@@ -97,7 +100,7 @@ describe('SessionService pin & archive', () => {
 		const service = new SessionService(
 			{} as AppDb,
 			{} as WorkspaceService,
-			{} as WorkerManager,
+			{ getPendingApprovals: () => [] } as unknown as WorkerManager,
 			{} as ModelService
 		)
 
@@ -255,7 +258,7 @@ describe('SessionService pin & archive', () => {
 		const service = new SessionService(
 			{} as AppDb,
 			{} as WorkspaceService,
-			{} as WorkerManager,
+			{ getPendingApprovals: () => [] } as unknown as WorkerManager,
 			{} as ModelService
 		)
 

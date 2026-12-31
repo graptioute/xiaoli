@@ -33,6 +33,8 @@ export function useSessionRealtime(enabled: MaybeRefOrGetter<boolean> = true) {
 				}),
 			onSessionTitle: realtime.handleUserSessionTitle,
 			onSessionModel: realtime.handleUserSessionModel,
+			onSessionPermission: realtime.handleUserSessionPermission,
+			onSessionApproval: realtime.handleUserSessionApproval,
 			onReconnected: () => {
 				void catalogStore.refreshWorkspacesWithActiveRuns(isSessionStreamOpen)
 			}

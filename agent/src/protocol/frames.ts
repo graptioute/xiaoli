@@ -1,7 +1,7 @@
 // 会话进程帧的编解码：Agent ↔ session-proc 走换行分隔 JSON
 // 对应 docs/design.md §8.3.2
 import { createInterface } from 'node:readline'
-import type { EventKind, RuntimeModelConfig } from './protocol.ts'
+import type { EventKind, RuntimeModelConfig, RuntimePermissionConfig } from './protocol.ts'
 
 /** 单帧上限 1 MiB，超出视为协议错误 */
 export const MAX_FRAME_BYTES = 1024 * 1024
@@ -12,6 +12,8 @@ export type DownFrame =
 	| { type: 'prompt'; req_id: string; text: string; behavior?: string; client_message_id?: string }
 	| { type: 'abort'; req_id: string }
 	| { type: 'set_model'; req_id: string; model_config: RuntimeModelConfig }
+	| { type: 'set_permission'; req_id: string; permission_config: RuntimePermissionConfig }
+	| { type: 'approval_response'; req_id: string; approval_id: string; outcome: 'allowed-once' | 'rejected' }
 	| { type: 'compact'; req_id: string }
 	| { type: 'shutdown'; req_id: string };
 

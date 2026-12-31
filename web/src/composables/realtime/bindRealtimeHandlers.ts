@@ -6,9 +6,14 @@
  * - `onDone` 必须在返回给 `useSessionEvents` 判断后台释放前同步触发下一条本地队列发送。
  */
 import type {
+	ApprovalOutcome,
+	SandboxMode,
 	SseModelChangedData,
+	SsePermissionChangedData,
 	SseSnapshotData,
+	UserSessionApprovalEvent,
 	UserSessionModelEvent,
+	UserSessionPermissionEvent,
 	UserSessionStatusEvent,
 	UserSessionTitleEvent
 } from '@/api/types.ts'
@@ -65,11 +70,22 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 
 		// 1. 保护刚发消息时的乐观 starting 状态不被旧 idle 快照冲掉
 		const effectiveStatus = resolveSnapshotStatus(data, runtime.sending)
+		const pendingApprovals = data.pendingApprovals ?? []
+		chatStore.syncPendingApprovals(data.sessionId, pendingApprovals)
 		catalogStore.patchSession(data.sessionId, {
 			status: effectiveStatus,
 			modelId: data.modelId,
 			model: data.model,
-			thinking: data.thinking
+			thinking: data.thinking,
+			pendingApprovalCount: pendingApprovals.length,
+			...(data.permission
+				? {
+						permissionPreset: data.permission.preset,
+						sandboxMode: data.permission.sandboxMode,
+						approvalPolicy: data.permission.approvalPolicy,
+						effectivePermissionPreset: data.permission.effectivePreset
+					}
+				: {})
 		})
 
 		// 2. 服务端已停止运行时，闭合本地残留的流式气泡
@@ -115,6 +131,8 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		catalogStore.patchSession(data.sessionId, { status: data.state })
 		if (!isRunningStatus(data.state)) {
 			chatStore.endStreaming(data.sessionId)
+			chatStore.clearPendingApprovals(data.sessionId)
+			catalogStore.patchSession(data.sessionId, { pendingApprovalCount: 0 })
 			if (consumeReloadOnDone(runtime)) {
 				void chatStore.loadSessionMessages(data.sessionId, {
 					force: true,
@@ -211,7 +229,8 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 			provider: payload.provider,
 			model: payload.model
 		})
-		catalogStore.patchSession(sessionId, { status: 'idle' })
+		chatStore.clearPendingApprovals(sessionId)
+		catalogStore.patchSession(sessionId, { status: 'idle', pendingApprovalCount: 0 })
 
 		if (consumeReloadOnDone(runtime)) {
 			void chatStore.loadSessionMessages(sessionId, {
@@ -234,6 +253,55 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		})
 	}
 
+	function handlePermissionChanged(data: SsePermissionChangedData): void {
+		catalogStore.patchSession(data.sessionId, {
+			permissionPreset: data.preset,
+			sandboxMode: data.sandboxMode,
+			approvalPolicy: data.approvalPolicy,
+			effectivePermissionPreset: data.effectivePreset
+		})
+	}
+
+	function handleApprovalRequested(
+		sessionId: string,
+		seq: number,
+		payload: {
+			approval_id: string
+			call_id: string
+			tool_name: string
+			args_summary: unknown
+			target_mode?: SandboxMode
+			reason: string
+			created_at: string
+			expires_at: string
+		},
+		epoch?: string
+	): void {
+		if (!acceptDetailSeq(chatStore.ensureRuntime(sessionId), seq, epoch)) return
+		const count = chatStore.addPendingApproval(sessionId, {
+			approvalId: payload.approval_id,
+			callId: payload.call_id,
+			toolName: payload.tool_name,
+			argsSummary: payload.args_summary,
+			...(payload.target_mode ? { targetMode: payload.target_mode } : {}),
+			reason: payload.reason,
+			createdAt: payload.created_at,
+			expiresAt: payload.expires_at
+		})
+		catalogStore.patchSession(sessionId, { pendingApprovalCount: count })
+	}
+
+	function handleApprovalResolved(
+		sessionId: string,
+		seq: number,
+		payload: { approval_id: string; call_id: string; outcome: ApprovalOutcome },
+		epoch?: string
+	): void {
+		if (!acceptDetailSeq(chatStore.ensureRuntime(sessionId), seq, epoch)) return
+		const count = chatStore.resolvePendingApproval(sessionId, payload.approval_id)
+		catalogStore.patchSession(sessionId, { pendingApprovalCount: count })
+	}
+
 	const detailHandlers: SessionEventHandlers = {
 		getResumeCursor,
 		shouldKeepAliveInBackground: shouldKeepStreamAlive,
@@ -247,6 +315,9 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		onQueue: acceptSeqOnly,
 		onTitle: handleTitle,
 		onModelChanged: handleModelChanged,
+		onPermissionChanged: handlePermissionChanged,
+		onApprovalRequested: handleApprovalRequested,
+		onApprovalResolved: handleApprovalResolved,
 		onError: handleError,
 		onDone: handleDone
 	}
@@ -314,10 +385,30 @@ export function bindRealtimeHandlers(deps: SessionRealtimeDeps) {
 		})
 	}
 
+	function handleUserSessionPermission(data: UserSessionPermissionEvent): void {
+		catalogStore.patchSession(data.sessionId, {
+			permissionPreset: data.preset,
+			sandboxMode: data.sandboxMode,
+			approvalPolicy: data.approvalPolicy,
+			effectivePermissionPreset: data.effectivePreset,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {})
+		})
+	}
+
+	function handleUserSessionApproval(data: UserSessionApprovalEvent): void {
+		// 仅更新侧边栏待审批计数，绝不推进明细流 (epoch, seq) 游标
+		catalogStore.patchSession(data.sessionId, {
+			pendingApprovalCount: data.pendingCount,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {})
+		})
+	}
+
 	return {
 		detailHandlers,
 		handleUserSessionStatus,
 		handleUserSessionTitle,
-		handleUserSessionModel
+		handleUserSessionModel,
+		handleUserSessionPermission,
+		handleUserSessionApproval
 	}
 }

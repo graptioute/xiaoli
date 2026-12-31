@@ -35,6 +35,31 @@ export type WorkspaceView = {
 
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
+export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type ApprovalPolicy = 'ask' | 'never'
+export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type EffectivePermissionPreset = PermissionPreset | 'custom'
+export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
+export type ApprovalDecision = 'allow_once' | 'reject'
+
+export type PendingApprovalItem = {
+	approvalId: string
+	callId: string
+	toolName: string
+	argsSummary: unknown
+	targetMode?: SandboxMode
+	reason: string
+	createdAt: string
+	expiresAt: string
+}
+
+export type SessionPermissionView = {
+	preset: PermissionPreset
+	sandboxMode: SandboxMode
+	approvalPolicy: ApprovalPolicy
+	effectivePreset: EffectivePermissionPreset
+}
+
 export type PublicModelView = {
 	id: string
 	providerCode: string
@@ -59,6 +84,11 @@ export type SessionView = {
 	modelId: string | null
 	model: string | null
 	thinking: string | null
+	permissionPreset: PermissionPreset
+	sandboxMode: SandboxMode
+	approvalPolicy: ApprovalPolicy
+	effectivePermissionPreset: EffectivePermissionPreset
+	pendingApprovalCount: number
 	lastError: string | null
 	createdAt: string
 	updatedAt: string
@@ -90,6 +120,8 @@ export type SseEventKind =
 	| 'usage'
 	| 'title'
 	| 'queue'
+	| 'approval_requested'
+	| 'approval_resolved'
 	| 'error'
 	| 'done'
 
@@ -99,6 +131,8 @@ export type SseSnapshotData = {
 	modelId: string | null
 	model: string | null
 	thinking: string | null
+	permission?: SessionPermissionView
+	pendingApprovals?: PendingApprovalItem[]
 	epoch?: string | null
 	latestSeq: number
 	resumed?: boolean
@@ -110,6 +144,10 @@ export type SseModelChangedData = {
 	model: string | null
 	thinking: string | null
 }
+
+export type SsePermissionChangedData = {
+	sessionId: string
+} & SessionPermissionView
 
 export type SseEventEnvelope<T = unknown> = {
 	sessionId: string
@@ -143,6 +181,16 @@ export type UserSessionModelEvent = {
 	modelId: string | null
 	model: string | null
 	thinking: string | null
+	updatedAt?: string
+}
+
+export type UserSessionPermissionEvent = SsePermissionChangedData & {
+	updatedAt?: string
+}
+
+export type UserSessionApprovalEvent = {
+	sessionId: string
+	pendingCount: number
 	updatedAt?: string
 }
 

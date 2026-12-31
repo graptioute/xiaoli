@@ -74,6 +74,22 @@ export async function updateSessionModel(
 		.execute()
 }
 
+export async function updateSessionPermission(
+	db: DbExecutor,
+	id: string,
+	patch: { permissionPreset: string, sandboxMode: string, approvalPolicy: string }
+): Promise<void> {
+	await db.updateTable('sessions')
+		.set({
+			permission_preset: patch.permissionPreset,
+			sandbox_mode: patch.sandboxMode,
+			approval_policy: patch.approvalPolicy,
+			updated_at: new Date()
+		})
+		.where('id', '=', id)
+		.execute()
+}
+
 export async function updateSessionPin(db: DbExecutor, id: string, pinnedAt: Date | null): Promise<void> {
 	await db.updateTable('sessions')
 		.set({ pinned_at: pinnedAt })

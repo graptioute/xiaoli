@@ -21,6 +21,7 @@ import {
 	resolveAndRegisterModel,
 	resolveEffectiveThinkingLevel
 } from './model-config.ts'
+import { createPermissionExtension, PermissionRuntime } from './permission-runtime.ts'
 
 /** SessionProcRuntime 操作单个会话实例的最小句柄契约 */
 export type ProcSessionHandle = {
@@ -42,7 +43,8 @@ export type CreatedProcSession = {
 export type ProcRuntimeDeps = {
 	send: (frame: UpFrame) => void;
 	exit: (code: number) => void;
-	createSession?: (config: InitConfig) => Promise<CreatedProcSession>;
+	createSession?: (config: InitConfig, permissionRuntime: PermissionRuntime) => Promise<CreatedProcSession>;
+	approvalTimeoutMs?: number;
 	pid?: number;
 	piVersion?: string;
 };
@@ -60,6 +62,7 @@ const WORKSPACE_FILE_LINK_PROMPT = [
 async function createPiProcSession(
 	config: InitConfig,
 	modelRegistryState: ModelRegistryState,
+	permissionRuntime: PermissionRuntime,
 ): Promise<CreatedProcSession> {
 	mkdirSync(config.cwd, { recursive: true })
 	mkdirSync(config.session_dir, { recursive: true })
@@ -89,6 +92,8 @@ async function createPiProcSession(
 		cwd: config.cwd,
 		agentDir: config.agent_dir,
 		settingsManager,
+		noExtensions: true,
+		extensionFactories: [createPermissionExtension(permissionRuntime, config.cwd)],
 		appendSystemPrompt: [WORKSPACE_FILE_LINK_PROMPT],
 	})
 	await resourceLoader.reload()
@@ -105,6 +110,7 @@ async function createPiProcSession(
 		// 本版只开放读、写、bash、edit 四个内置工具，MCP 后续版本再加
 		tools: ['read', 'bash', 'edit', 'write'],
 	})
+	await session.bindExtensions({ mode: 'rpc' })
 
 	const handle: ProcSessionHandle = {
 		subscribe: (listener) => session.subscribe(listener),
@@ -143,11 +149,13 @@ export class SessionProcRuntime {
 	private readonly modelRegistryState = createModelRegistryState()
 	private readonly send: (frame: UpFrame) => void
 	private readonly exit: (code: number) => void
-	private readonly createSession: (config: InitConfig) => Promise<CreatedProcSession>
+	private readonly createSession: (config: InitConfig, permissionRuntime: PermissionRuntime) => Promise<CreatedProcSession>
+	private readonly approvalTimeoutMs?: number
 	private readonly pid: number
 	private readonly piVersion: string
 
 	private session: ProcSessionHandle | null = null
+	private permissionRuntime: PermissionRuntime | null = null
 	private seq = 1
 	/** 追踪全部进行中的 prompt，避免并发 steer / follow_up 时单变量互相覆盖 */
 	private readonly activePrompts = new Set<Promise<void>>()
@@ -155,7 +163,10 @@ export class SessionProcRuntime {
 	constructor(deps: ProcRuntimeDeps) {
 		this.send = deps.send
 		this.exit = deps.exit
-		this.createSession = deps.createSession ?? ((config) => createPiProcSession(config, this.modelRegistryState))
+		this.approvalTimeoutMs = deps.approvalTimeoutMs
+		this.createSession =
+			deps.createSession ??
+			((config, permissionRuntime) => createPiProcSession(config, this.modelRegistryState, permissionRuntime))
 		this.pid = deps.pid ?? process.pid
 		this.piVersion = deps.piVersion ?? process.env.npm_package_version ?? 'unknown'
 	}
@@ -171,6 +182,12 @@ export class SessionProcRuntime {
 				return
 			case 'set_model':
 				await this.handleSetModel(frame)
+				return
+			case 'set_permission':
+				this.handleSetPermission(frame)
+				return
+			case 'approval_response':
+				this.handleApprovalResponse(frame)
 				return
 			case 'abort':
 				await this.handleAbort(frame.req_id)
@@ -190,8 +207,17 @@ export class SessionProcRuntime {
 			this.send({ type: 'result', req_id: 'init', ok: false, error: 'session already initialized' })
 			return
 		}
+		const permissionRuntime = new PermissionRuntime({
+			cwd: config.cwd,
+			initialConfig: config.permission_config,
+			approvalTimeoutMs: this.approvalTimeoutMs,
+			emitEvent: (kind, payload) => {
+				this.send({ type: 'event', kind, seq: this.seq++, payload })
+			},
+		})
+		this.permissionRuntime = permissionRuntime
 		try {
-			const created = await this.createSession(config)
+			const created = await this.createSession(config, permissionRuntime)
 			this.session = created.session
 			const mapEvent = createEventMapper()
 			created.session.subscribe((event) => {
@@ -254,20 +280,50 @@ export class SessionProcRuntime {
 		}
 	}
 
+	private handleSetPermission(frame: Extract<DownFrame, { type: 'set_permission' }>): void {
+		if (!this.session || !this.permissionRuntime) {
+			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'session not initialized' })
+			return
+		}
+		if (this.activePrompts.size > 0) {
+			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'cannot switch permission while a turn is running' })
+			return
+		}
+		this.permissionRuntime.setConfig(frame.permission_config)
+		this.send({ type: 'result', req_id: frame.req_id, ok: true })
+	}
+
+	private handleApprovalResponse(frame: Extract<DownFrame, { type: 'approval_response' }>): void {
+		if (!this.session || !this.permissionRuntime) {
+			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'session not initialized' })
+			return
+		}
+		const resolved = this.permissionRuntime.resolveApproval(frame.approval_id, frame.outcome)
+		if (!resolved) {
+			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'approval request not found or already resolved' })
+			return
+		}
+		this.send({ type: 'result', req_id: frame.req_id, ok: true })
+	}
+
 	private async handleAbort(reqId: string): Promise<void> {
 		if (!this.session) {
 			this.send({ type: 'result', req_id: reqId, ok: false, error: 'session not initialized' })
 			return
 		}
+		// 先解除所有挂起审批，确保点击停止生成时不会卡死在 tool_call Promise 上
+		this.permissionRuntime?.cancelAll('cancelled')
 		await this.session.abort().catch(() => undefined)
 		this.send({ type: 'result', req_id: reqId, ok: true })
 	}
 
 	private async handleShutdown(reqId: string): Promise<void> {
-		// 等待全部进行中的 prompt 收尾，避免 dispose 打断已产生的副作用
+		// 先解除挂起审批再等待进行中的 prompt 收尾
+		this.permissionRuntime?.cancelAll('cancelled')
 		await Promise.allSettled([...this.activePrompts])
 		this.session?.dispose()
 		this.session = null
+		this.permissionRuntime = null
 		this.send({ type: 'result', req_id: reqId, ok: true })
 		this.exit(0)
 	}

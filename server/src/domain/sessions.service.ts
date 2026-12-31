@@ -1,6 +1,13 @@
 import { Errors } from '../lib/errors.ts'
 import { newId } from '../lib/id.ts'
-import type { SessionMessageView } from '../protocol/protocol.ts'
+import type {
+	ApprovalDecision,
+	ApprovalPolicy,
+	EffectivePermissionPreset,
+	PermissionPreset,
+	SandboxMode,
+	SessionMessageView
+} from '../protocol/protocol.ts'
 import type { AppDb } from '../store/db.ts'
 import {
 	createSession,
@@ -11,6 +18,7 @@ import {
 	updateSessionArchive,
 	updateSessionBinding,
 	updateSessionModel,
+	updateSessionPermission,
 	updateSessionPin,
 	updateSessionStatus,
 	updateSessionTitle
@@ -18,6 +26,12 @@ import {
 import type { SessionRow } from '../store/schema.ts'
 import type { WorkerManager } from '../worker/manager.ts'
 import type { ModelService, ThinkingLevel } from './models.service.ts'
+import {
+	DEFAULT_PERMISSION_PRESET,
+	extractSessionPermission,
+	mapApprovalDecision,
+	resolvePermissionPreset
+} from './permissions.ts'
 import type { WorkspaceService } from './workspace.service.ts'
 
 export type SessionView = {
@@ -28,6 +42,11 @@ export type SessionView = {
 	modelId: string | null,
 	model: string | null,
 	thinking: string | null,
+	permissionPreset: PermissionPreset,
+	sandboxMode: SandboxMode,
+	approvalPolicy: ApprovalPolicy,
+	effectivePermissionPreset: EffectivePermissionPreset,
+	pendingApprovalCount: number,
 	lastError: string | null,
 	createdAt: string,
 	updatedAt: string,
@@ -40,7 +59,8 @@ function defaultSessionFile(workspaceId: string, sessionId: string): string {
 	return `sessions/${workspaceId}/${sessionId}.jsonl`
 }
 
-function toView(row: SessionRow): SessionView {
+function toView(row: SessionRow, pendingApprovalCount = 0): SessionView {
+	const perm = extractSessionPermission(row)
 	return {
 		id: row.id,
 		workspaceId: row.workspace_id,
@@ -49,6 +69,11 @@ function toView(row: SessionRow): SessionView {
 		modelId: row.model_id,
 		model: row.model,
 		thinking: row.thinking,
+		permissionPreset: perm.permissionPreset,
+		sandboxMode: perm.sandboxMode,
+		approvalPolicy: perm.approvalPolicy,
+		effectivePermissionPreset: perm.effectivePermissionPreset,
+		pendingApprovalCount,
 		lastError: row.last_error,
 		createdAt: row.created_at.toISOString(),
 		updatedAt: row.updated_at.toISOString(),
@@ -90,16 +115,22 @@ export class SessionService {
 	): Promise<SessionView[]> {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const rows = await listSessionByWorkspace(this.db, workspaceId, options)
-		return rows.map(toView)
+		return rows.map((row) => toView(row, this.workers.getPendingApprovals(row.id).length))
 	}
 
 	async create(
 		actorUserId: string,
 		workspaceId: string,
-		input?: { title?: string, modelId?: string, thinking?: ThinkingLevel | null }
+		input?: {
+			title?: string,
+			modelId?: string,
+			thinking?: ThinkingLevel | null,
+			permissionPreset?: PermissionPreset
+		}
 	) {
 		await this.workspaces.getOwned(actorUserId, workspaceId)
 		const resolvedModel = await this.models.resolveForSessionCreate(input?.modelId, input?.thinking)
+		const permission = resolvePermissionPreset(input?.permissionPreset ?? DEFAULT_PERMISSION_PRESET)
 		const id = newId()
 		const now = new Date()
 
@@ -114,6 +145,9 @@ export class SessionService {
 			model_id: resolvedModel?.modelId ?? null,
 			model: resolvedModel?.snapshot ?? null,
 			thinking: resolvedModel?.thinking ?? null,
+			permission_preset: permission.preset,
+			sandbox_mode: permission.sandbox_mode,
+			approval_policy: permission.approval_policy,
 			last_run_at: null,
 			last_error: null,
 			created_at: now,
@@ -162,8 +196,63 @@ export class SessionService {
 	}
 
 
+	async updatePermission(
+		actorUserId: string,
+		sessionId: string,
+		preset: PermissionPreset
+	): Promise<SessionView> {
+		const session = await this.getOwned(actorUserId, sessionId)
+		if (session.archived_at !== null) {
+			throw Errors.conflict('会话已归档，请先取消归档后再切换权限模式')
+		}
+		if (session.status === 'running' || session.status === 'starting') {
+			throw Errors.conflict('会话正在回复中，请等待本轮完成后再切换权限模式')
+		}
+
+		const runtimeConfig = resolvePermissionPreset(preset)
+		const cacheKey = `${runtimeConfig.preset}:${runtimeConfig.sandbox_mode}:${runtimeConfig.approval_policy}`
+		await this.workers.syncLivePermission(session.id, runtimeConfig, cacheKey)
+		await updateSessionPermission(this.db, session.id, {
+			permissionPreset: runtimeConfig.preset,
+			sandboxMode: runtimeConfig.sandbox_mode,
+			approvalPolicy: runtimeConfig.approval_policy
+		})
+		this.workers.notifySessionPermission(session.user_id, session.id, {
+			preset: runtimeConfig.preset,
+			sandboxMode: runtimeConfig.sandbox_mode,
+			approvalPolicy: runtimeConfig.approval_policy,
+			effectivePreset: runtimeConfig.preset
+		})
+
+		return toView(
+			{
+				...session,
+				permission_preset: runtimeConfig.preset,
+				sandbox_mode: runtimeConfig.sandbox_mode,
+				approval_policy: runtimeConfig.approval_policy,
+				updated_at: new Date()
+			},
+			this.workers.getPendingApprovals(session.id).length
+		)
+	}
+
+	async respondApproval(
+		actorUserId: string,
+		sessionId: string,
+		approvalId: string,
+		decision: ApprovalDecision
+	): Promise<void> {
+		const session = await this.getOwned(actorUserId, sessionId)
+		const pending = this.workers.getPendingApprovals(session.id)
+		if (!pending.some((item) => item.approvalId === approvalId)) {
+			throw Errors.conflict('该审批请求已过期或已处理')
+		}
+		await this.workers.respondApproval(session.id, approvalId, mapApprovalDecision(decision))
+	}
+
 	async getDetail(actorUserId: string, sessionId: string): Promise<SessionView> {
-		return toView(await this.getOwned(actorUserId, sessionId))
+		const row = await this.getOwned(actorUserId, sessionId)
+		return toView(row, this.workers.getPendingApprovals(row.id).length)
 	}
 
 	async setPinned(actorUserId: string, sessionId: string, pinned: boolean): Promise<SessionView> {
@@ -288,6 +377,7 @@ export class SessionService {
 		await updateSessionStatus(this.db, session.id, 'starting')
 		this.workers.notifySessionStatus(session.user_id, session.id, 'starting', { lastError: null })
 
+		const permission = extractSessionPermission(session)
 		const expectedSessionFile = session.session_file ?? defaultSessionFile(session.workspace_id, session.id)
 		const { reqId, sessionFile, piSessionId } = await this.workers.sendMessage({
 			sessionId: session.id,
@@ -296,6 +386,8 @@ export class SessionService {
 			sessionFile: expectedSessionFile,
 			modelConfig: resolvedModel?.runtimeConfig,
 			modelCacheKey: resolvedModel?.cacheKey,
+			permissionConfig: permission.runtimeConfig,
+			permissionCacheKey: permission.cacheKey,
 			text: input.text,
 			behavior: input.behavior,
 			clientMessageId: input.clientMessageId

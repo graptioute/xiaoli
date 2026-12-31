@@ -4,7 +4,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { type DownFrame, encodeFrame, readFrames, type UpFrame } from '../protocol/frames.ts'
-import type { Seq, SessionEventFrame, SessionState, SessionSummary } from '../protocol/protocol.ts'
+import type { PendingApprovalPayload, Seq, SessionEventFrame, SessionState, SessionSummary } from '../protocol/protocol.ts'
 import { EventRing } from '../protocol/ring.ts'
 
 /** 启动一个会话进程所需的全部参数，由 SessionManager 推导路径后组装 */
@@ -90,6 +90,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 	private nextSeq: Seq = 1
 	private initError: string | null = null
 	private _piSessionId = ''
+	private readonly pendingApprovals = new Map<string, PendingApprovalPayload>()
 
 	constructor(spec: LaunchSpec) {
 		super()
@@ -254,6 +255,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 			state: this.state,
 			started_at: new Date(this.startedAtMs).toISOString(),
 			last_seen_at: new Date(this.lastSeenAtMs).toISOString(),
+			pending_approvals: [...this.pendingApprovals.values()],
 		}
 	}
 
@@ -271,6 +273,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		this.phase = 'exited'
 		this.state = 'failed'
 		this.child = null
+		this.pendingApprovals.clear()
 		this.emit('exit', {
 			sessionId: this.spec.sessionId,
 			epoch: this.epoch,
@@ -306,6 +309,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		}
 
 		if (frame.type === 'event') {
+			this.trackPendingApproval(frame.kind, frame.payload)
 			this.applyEventState(frame.kind, frame.payload)
 			// 平台 seq 统一在 Agent 侧按 epoch 单调递增分配，并先写入本地 EventRing 供重连补发
 			const upstream: SessionEventFrame = {
@@ -341,6 +345,43 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 		this.emit('log', { level: frame.level, message: frame.message })
 	}
 
+	private trackPendingApproval(kind: SessionEventFrame['kind'], payload: unknown): void {
+		if (kind === 'done') {
+			this.pendingApprovals.clear()
+			return
+		}
+		if (kind === 'approval_requested' && typeof payload === 'object' && payload !== null) {
+			const candidate = payload as Partial<PendingApprovalPayload>
+			if (
+				typeof candidate.approval_id === 'string' &&
+				candidate.approval_id.length > 0 &&
+				typeof candidate.call_id === 'string' &&
+				typeof candidate.tool_name === 'string' &&
+				typeof candidate.reason === 'string' &&
+				typeof candidate.created_at === 'string' &&
+				typeof candidate.expires_at === 'string'
+			) {
+				this.pendingApprovals.set(candidate.approval_id, {
+					approval_id: candidate.approval_id,
+					call_id: candidate.call_id,
+					tool_name: candidate.tool_name,
+					args_summary: candidate.args_summary,
+					...(candidate.target_mode ? { target_mode: candidate.target_mode } : {}),
+					reason: candidate.reason,
+					created_at: candidate.created_at,
+					expires_at: candidate.expires_at,
+				})
+			}
+			return
+		}
+		if (kind === 'approval_resolved' && typeof payload === 'object' && payload !== null) {
+			const approvalId = (payload as { approval_id?: unknown }).approval_id
+			if (typeof approvalId === 'string') {
+				this.pendingApprovals.delete(approvalId)
+			}
+		}
+	}
+
 	private applyEventState(kind: SessionEventFrame['kind'], payload: unknown): void {
 		if (kind === 'done') {
 			this.state = 'idle'
@@ -353,6 +394,7 @@ export class SessionProcess extends EventEmitter<SessionProcessEventMap> impleme
 			}
 			return
 		}
+		// approval_requested / approval_resolved 等事件均保持 running，避免等待人工审批期间触发空闲回收
 		this.state = 'running'
 	}
 }

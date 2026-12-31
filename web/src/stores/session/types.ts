@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@/api/types.ts'
+import type { ChatMessage, PendingApprovalItem } from '@/api/types.ts'
 
 /** 客户端本地待发送排队消息条目（与服务端 pi 内部的 `QueueState` 区分） */
 export type QueuedMessageItem = {
@@ -55,6 +55,8 @@ export type SessionRuntime = SessionSyncFields & {
 	loadingOlder: boolean
 	sending: boolean
 	pendingQueue: QueuedMessageItem[]
+	pendingApprovals: PendingApprovalItem[]
+	resolvingApprovalIds: string[]
 }
 
 /** 创建一个全新的单会话运行时记录 */
@@ -68,6 +70,8 @@ export function createEmptySessionRuntime(loaded = false): SessionRuntime {
 		loadingOlder: false,
 		sending: false,
 		pendingQueue: [],
+		pendingApprovals: [],
+		resolvingApprovalIds: [],
 		cursor: null,
 		processedDoneKey: null,
 		cacheState: 'fresh'

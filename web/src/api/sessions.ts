@@ -1,6 +1,8 @@
 import { apiRequest } from './http.ts'
 import type {
 	ApiListData,
+	ApprovalDecision,
+	PermissionPreset,
 	SendMessageInput,
 	SendMessageResult,
 	SessionMessagesPage,
@@ -20,11 +22,20 @@ export type CreateSessionInput = {
 	title?: string
 	modelId?: string
 	thinking?: ThinkingLevel | null
+	permissionPreset?: PermissionPreset
 }
 
 export type UpdateSessionModelInput = {
 	modelId: string
 	thinking?: ThinkingLevel | null
+}
+
+export type UpdateSessionPermissionInput = {
+	preset: PermissionPreset
+}
+
+export type RespondApprovalInput = {
+	decision: ApprovalDecision
 }
 
 export async function listSessions(
@@ -56,6 +67,7 @@ export function createSession(
 	if (input?.title) data.title = input.title
 	if (input?.modelId) data.modelId = input.modelId
 	if (input?.thinking !== undefined) data.thinking = input.thinking
+	if (input?.permissionPreset) data.permissionPreset = input.permissionPreset
 	return apiRequest<SessionView>(
 		`/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
 		{
@@ -73,6 +85,30 @@ export function updateSessionModel(
 		method: 'PATCH',
 		data: input
 	})
+}
+
+export function updateSessionPermission(
+	sessionId: string,
+	input: UpdateSessionPermissionInput
+): Promise<SessionView> {
+	return apiRequest<SessionView>(`/api/sessions/${encodeURIComponent(sessionId)}/permission`, {
+		method: 'PATCH',
+		data: input
+	})
+}
+
+export async function respondSessionApproval(
+	sessionId: string,
+	approvalId: string,
+	input: RespondApprovalInput
+): Promise<void> {
+	await apiRequest<null>(
+		`/api/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}`,
+		{
+			method: 'POST',
+			data: input
+		}
+	)
 }
 
 export function getSession(sessionId: string): Promise<SessionView> {

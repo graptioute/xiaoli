@@ -257,6 +257,10 @@ function isSessionRunning(status: string): boolean {
 	return status === 'running' || status === 'starting'
 }
 
+function hasPendingApproval(session: SessionView): boolean {
+	return (session.pendingApprovalCount ?? 0) > 0
+}
+
 function showErrorDot(status: string): boolean {
 	return status === 'failed' || status === 'interrupted'
 }
@@ -602,8 +606,22 @@ function userInitial(u: PublicUser | null): string {
 												<span
 													class="flex max-w-16 shrink-0 items-center gap-1 overflow-hidden transition-[max-width,opacity] duration-150 group-hover/session:max-w-0 group-hover/session:opacity-0 group-has-data-[state=open]/session:max-w-0 group-has-data-[state=open]/session:opacity-0 group-has-focus-visible/session:max-w-0 group-has-focus-visible/session:opacity-0"
 												>
-                          <span
-														v-if="isSessionRunning(session.status)"
+													<Tooltip v-if="hasPendingApproval(session)">
+														<TooltipTrigger as-child>
+															<span
+																aria-label="等待审批"
+																class="inline-flex size-4 items-center justify-center"
+																role="status"
+															>
+																<span class="size-2 rounded-full bg-amber-500 animate-pulse"/>
+															</span>
+														</TooltipTrigger>
+														<TooltipContent>
+															等待审批（{{ session.pendingApprovalCount }}）
+														</TooltipContent>
+													</Tooltip>
+													<span
+														v-else-if="isSessionRunning(session.status)"
 														aria-label="运行中"
 														class="grid grid-cols-2 gap-[2.5px] p-0.5"
 														role="status"

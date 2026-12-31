@@ -8,8 +8,16 @@
  */
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { ApiError } from '../../../api/http.ts'
 import * as sessionsApi from '../../../api/sessions.ts'
-import type { MessageBehavior, SessionMessagesPage, ThinkingLevel } from '@/api/types.ts'
+import type {
+	ApprovalDecision,
+	MessageBehavior,
+	PendingApprovalItem,
+	PermissionPreset,
+	SessionMessagesPage,
+	ThinkingLevel
+} from '@/api/types.ts'
 import { useSessionCatalogStore } from '../catalog/catalogStore.ts'
 import {
 	createEmptySessionRuntime,
@@ -83,6 +91,12 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 	const activePendingQueue = computed<QueuedMessageItem[]>(
 		() => activeRuntime.value?.pendingQueue ?? []
 	)
+	const activePendingApprovals = computed<PendingApprovalItem[]>(
+		() => activeRuntime.value?.pendingApprovals ?? []
+	)
+	const activeResolvingApprovalIds = computed<string[]>(
+		() => activeRuntime.value?.resolvingApprovalIds ?? []
+	)
 
 	// ---- 状态查询与流式写入原语（供 realtime 编排层调用） ----
 
@@ -141,6 +155,77 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		deltaBuffer.clear()
 		loadTokenBySession.clear()
 		runtimeBySession.value = {}
+	}
+
+	// ---- 人工审批挂起列表与提交原语 ----
+
+	function syncPendingApprovals(sessionId: string, items: PendingApprovalItem[]): number {
+		const runtime = ensureRuntime(sessionId)
+		runtime.pendingApprovals = [...items]
+		const aliveIds = new Set(items.map((item) => item.approvalId))
+		runtime.resolvingApprovalIds = runtime.resolvingApprovalIds.filter((id) => aliveIds.has(id))
+		return runtime.pendingApprovals.length
+	}
+
+	function addPendingApproval(sessionId: string, item: PendingApprovalItem): number {
+		const runtime = ensureRuntime(sessionId)
+		if (runtime.pendingApprovals.some((entry) => entry.approvalId === item.approvalId)) {
+			return runtime.pendingApprovals.length
+		}
+		runtime.pendingApprovals = [...runtime.pendingApprovals, item]
+		return runtime.pendingApprovals.length
+	}
+
+	function resolvePendingApproval(sessionId: string, approvalId: string): number {
+		const runtime = ensureRuntime(sessionId)
+		runtime.pendingApprovals = runtime.pendingApprovals.filter(
+			(entry) => entry.approvalId !== approvalId
+		)
+		runtime.resolvingApprovalIds = runtime.resolvingApprovalIds.filter((id) => id !== approvalId)
+		return runtime.pendingApprovals.length
+	}
+
+	function clearPendingApprovals(sessionId: string): void {
+		const runtime = runtimeBySession.value[sessionId]
+		if (!runtime) return
+		runtime.pendingApprovals = []
+		runtime.resolvingApprovalIds = []
+	}
+
+	async function respondApproval(
+		sessionId: string,
+		approvalId: string,
+		decision: ApprovalDecision
+	): Promise<void> {
+		const runtime = ensureRuntime(sessionId)
+		if (runtime.resolvingApprovalIds.includes(approvalId)) {
+			return
+		}
+		runtime.resolvingApprovalIds = [...runtime.resolvingApprovalIds, approvalId]
+		if (catalogStore.activeSessionId === sessionId) {
+			catalogStore.clearError()
+		}
+		try {
+			await sessionsApi.respondSessionApproval(sessionId, approvalId, { decision })
+			const remaining = resolvePendingApproval(sessionId, approvalId)
+			catalogStore.patchSession(sessionId, { pendingApprovalCount: remaining })
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 409) {
+				const remaining = resolvePendingApproval(sessionId, approvalId)
+				catalogStore.patchSession(sessionId, { pendingApprovalCount: remaining })
+				return
+			}
+			const current = runtimeBySession.value[sessionId]
+			if (current) {
+				current.resolvingApprovalIds = current.resolvingApprovalIds.filter(
+					(id) => id !== approvalId
+				)
+			}
+			if (catalogStore.activeSessionId === sessionId) {
+				catalogStore.setError(err instanceof Error ? err.message : '提交审批结果失败')
+			}
+			throw err
+		}
 	}
 
 	// ---- 历史消息加载与分页 ----
@@ -413,7 +498,12 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 	/** 创建新会话并立即发送首条消息（先初始化空运行时再激活，避免多余 GET 历史请求） */
 	async function createSessionAndSend(
 		text: string,
-		options?: { workspaceId?: string; modelId?: string; thinking?: ThinkingLevel | null }
+		options?: {
+			workspaceId?: string
+			modelId?: string
+			thinking?: ThinkingLevel | null
+			permissionPreset?: PermissionPreset
+		}
 	) {
 		const trimmed = text.trim()
 		if (!trimmed || catalogStore.creatingSession) {
@@ -423,7 +513,8 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		const created = await catalogStore.createSession(undefined, options?.workspaceId, {
 			activate: false,
 			modelId: options?.modelId,
-			thinking: options?.thinking
+			thinking: options?.thinking,
+			permissionPreset: options?.permissionPreset
 		})
 		if (!created) {
 			return null
@@ -524,6 +615,8 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		loadingOlderMessages,
 		sendingMessage,
 		activePendingQueue,
+		activePendingApprovals,
+		activeResolvingApprovalIds,
 		getRuntime,
 		ensureRuntime,
 		isSending,
@@ -534,6 +627,11 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		completeToolCall,
 		appendErrorPart,
 		endStreaming,
+		syncPendingApprovals,
+		addPendingApproval,
+		resolvePendingApproval,
+		clearPendingApprovals,
+		respondApproval,
 		loadSessionMessages,
 		loadOlderMessages,
 		sendMessage,

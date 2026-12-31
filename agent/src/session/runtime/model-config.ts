@@ -4,7 +4,7 @@
 // 下的模型列表，因此这里按 provider 累积已注册模型，避免切换同 provider 下不同模型时互相覆盖。
 
 import type { ModelRuntime, ProviderModelConfig } from '@earendil-works/pi-coding-agent'
-import type { RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
+import type { RuntimeModelConfig, RuntimePermissionConfig, ThinkingLevel } from '../../protocol/protocol.ts'
 
 type ProviderChatModelConfig = Extract<ProviderModelConfig, { type?: 'chat' }>
 type RegisteredApi = NonNullable<ProviderChatModelConfig['api']>
@@ -18,6 +18,8 @@ export type InitConfig = {
 	session_file: string | null;
 	/** 结构化运行时模型配置（优先使用） */
 	model_config?: RuntimeModelConfig;
+	/** 结构化运行时权限配置 */
+	permission_config?: RuntimePermissionConfig;
 	/** 模型 provider id；缺省时用 settings 里的默认模型 */
 	provider?: string;
 	/** 模型 id；缺省时用 settings 里的默认模型 */

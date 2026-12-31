@@ -8,7 +8,14 @@
  */
 import { onUnmounted, ref, type Ref, watch } from 'vue'
 import { refreshSession, triggerUnauthorized, wasRefreshUnauthorized } from '@/api/http.ts'
-import type { SseEventEnvelope, SseModelChangedData, SseSnapshotData } from '@/api/types.ts'
+import type {
+	ApprovalOutcome,
+	SandboxMode,
+	SseEventEnvelope,
+	SseModelChangedData,
+	SsePermissionChangedData,
+	SseSnapshotData
+} from '@/api/types.ts'
 
 /**
  * 单条 SSE 连接的状态：
@@ -84,6 +91,31 @@ export type SessionEventHandlers = {
 	) => void
 	/** 收到会话模型切换事件（跨标签页同步） */
 	onModelChanged?: (data: SseModelChangedData) => void
+	/** 收到会话权限模式变更事件（跨标签页同步） */
+	onPermissionChanged?: (data: SsePermissionChangedData) => void
+	/** 收到人工审批挂起请求 */
+	onApprovalRequested?: (
+		sessionId: string,
+		seq: number,
+		payload: {
+			approval_id: string
+			call_id: string
+			tool_name: string
+			args_summary: unknown
+			target_mode?: SandboxMode
+			reason: string
+			created_at: string
+			expires_at: string
+		},
+		epoch?: string
+	) => void
+	/** 收到人工审批结算事件 */
+	onApprovalResolved?: (
+		sessionId: string,
+		seq: number,
+		payload: { approval_id: string; call_id: string; outcome: ApprovalOutcome },
+		epoch?: string
+	) => void
 	/** 收到用量统计事件 */
 	onUsage?: (sessionId: string, seq: number, payload: unknown, epoch?: string) => void
 	/** 收到业务级错误事件（`event: error` 且为 MessageEvent） */
@@ -441,6 +473,43 @@ export function useSessionEvents(
 			const data = safeParseJson<SseModelChangedData>(event.data)
 			if (data && typeof data.sessionId === 'string') {
 				handlers.onModelChanged?.(data)
+			}
+		})
+
+		es.addEventListener('permission_changed', (event) => {
+			if (entry.source !== es) return
+			const data = safeParseJson<SsePermissionChangedData>(event.data)
+			if (data && typeof data.sessionId === 'string') {
+				handlers.onPermissionChanged?.(data)
+			}
+		})
+
+		es.addEventListener('approval_requested', (event) => {
+			if (entry.source !== es) return
+			const env = safeParseJson<
+				SseEventEnvelope<{
+					approval_id: string
+					call_id: string
+					tool_name: string
+					args_summary: unknown
+					target_mode?: SandboxMode
+					reason: string
+					created_at: string
+					expires_at: string
+				}>
+			>(event.data)
+			if (env && env.payload && typeof env.payload.approval_id === 'string') {
+				handlers.onApprovalRequested?.(env.sessionId, env.seq, env.payload, env.epoch)
+			}
+		})
+
+		es.addEventListener('approval_resolved', (event) => {
+			if (entry.source !== es) return
+			const env = safeParseJson<
+				SseEventEnvelope<{ approval_id: string; call_id: string; outcome: ApprovalOutcome }>
+			>(event.data)
+			if (env && env.payload && typeof env.payload.approval_id === 'string') {
+				handlers.onApprovalResolved?.(env.sessionId, env.seq, env.payload, env.epoch)
 			}
 		})
 

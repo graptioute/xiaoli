@@ -7,9 +7,39 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as sessionsApi from '../../../api/sessions.ts'
-import type { SessionView, ThinkingLevel, WorkspaceView } from '@/api/types.ts'
+import type { PermissionPreset, SessionView, ThinkingLevel, WorkspaceView } from '@/api/types.ts'
 import { useWorkspaceStore } from '../../workspace.ts'
 import { isRunningStatus } from '../utils.ts'
+
+const LAST_PERMISSION_PRESET_KEY = 'xiaoli:last-permission-preset'
+const DEFAULT_PERMISSION_PRESET: PermissionPreset = 'workspace-write'
+const VALID_PERMISSION_PRESETS: readonly PermissionPreset[] = [
+	'read-only',
+	'workspace-write',
+	'danger-full-access'
+]
+
+function loadStoredPermissionPreset(): PermissionPreset {
+	try {
+		if (typeof window === 'undefined') return DEFAULT_PERMISSION_PRESET
+		const raw = window.localStorage.getItem(LAST_PERMISSION_PRESET_KEY)
+		if (raw && (VALID_PERMISSION_PRESETS as readonly string[]).includes(raw)) {
+			return raw as PermissionPreset
+		}
+	} catch {
+		// 忽略隐私模式或存储异常
+	}
+	return DEFAULT_PERMISSION_PRESET
+}
+
+function saveStoredPermissionPreset(preset: PermissionPreset): void {
+	try {
+		if (typeof window === 'undefined') return
+		window.localStorage.setItem(LAST_PERMISSION_PRESET_KEY, preset)
+	} catch {
+		// 忽略隐私模式或存储异常
+	}
+}
 
 type SessionLocation = {
 	workspaceId: string
@@ -30,6 +60,8 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 	const loadingSessions = ref(false)
 	const loadingSessionsByWorkspace = ref<Record<string, boolean>>({})
 	const creatingSession = ref(false)
+	/** 新建会话草稿态选择的权限预设 */
+	const draftPermissionPreset = ref<PermissionPreset>(loadStoredPermissionPreset())
 	/** 每次进入新建会话态时递增，用于触发新会话输入框自动聚焦 */
 	const newSessionFocusTick = ref(0)
 	/** 全局错误提示 */
@@ -134,8 +166,18 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		loadingSessions.value = false
 		loadingSessionsByWorkspace.value = {}
 		creatingSession.value = false
+		draftPermissionPreset.value = loadStoredPermissionPreset()
 		newSessionFocusTick.value = 0
 		error.value = null
+	}
+
+	function rememberPermissionPreset(preset: PermissionPreset): void {
+		saveStoredPermissionPreset(preset)
+	}
+
+	function setDraftPermissionPreset(preset: PermissionPreset): void {
+		draftPermissionPreset.value = preset
+		saveStoredPermissionPreset(preset)
 	}
 
 	// ---- 工作区与会话 CRUD ----
@@ -322,7 +364,12 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 	async function createSession(
 		title?: string,
 		workspaceId?: string,
-		options?: { activate?: boolean; modelId?: string; thinking?: ThinkingLevel | null }
+		options?: {
+			activate?: boolean
+			modelId?: string
+			thinking?: ThinkingLevel | null
+			permissionPreset?: PermissionPreset
+		}
 	): Promise<SessionView | null> {
 		const wsId = workspaceId ?? workspaceStore.activeWorkspaceId
 		if (!wsId || creatingSession.value) return null
@@ -333,7 +380,8 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 			const session = await sessionsApi.createSession(wsId, {
 				title,
 				modelId: options?.modelId,
-				thinking: options?.thinking
+				thinking: options?.thinking,
+				permissionPreset: options?.permissionPreset
 			})
 			prependSession(wsId, session)
 			if (options?.activate !== false) {
@@ -375,6 +423,28 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		}
 	}
 
+	/** 切换指定会话的权限模式预设 */
+	async function updateSessionPermission(
+		sessionId: string,
+		preset: PermissionPreset
+	): Promise<SessionView> {
+		error.value = null
+		try {
+			const updated = await sessionsApi.updateSessionPermission(sessionId, { preset })
+			patchSession(sessionId, {
+				permissionPreset: updated.permissionPreset,
+				sandboxMode: updated.sandboxMode,
+				approvalPolicy: updated.approvalPolicy,
+				effectivePermissionPreset: updated.effectivePermissionPreset,
+				updatedAt: updated.updatedAt
+			})
+			return updated
+		} catch (err) {
+			error.value = err instanceof Error ? err.message : '切换权限模式失败'
+			throw err
+		}
+	}
+
 	return {
 		sessionsByWorkspace,
 		activeSessionId,
@@ -384,6 +454,7 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		loadingSessions,
 		loadingSessionsByWorkspace,
 		creatingSession,
+		draftPermissionPreset,
 		newSessionFocusTick,
 		error,
 		findById,
@@ -392,12 +463,15 @@ export const useSessionCatalogStore = defineStore('session-catalog', () => {
 		setError,
 		clearError,
 		reset,
+		rememberPermissionPreset,
+		setDraftPermissionPreset,
 		toggleShowArchived,
 		renameSession,
 		togglePinSession,
 		archiveSession,
 		unarchiveSession,
 		updateSessionModel,
+		updateSessionPermission,
 		refreshWorkspacesWithActiveRuns,
 		bootstrapWorkspaces,
 		selectWorkspace,

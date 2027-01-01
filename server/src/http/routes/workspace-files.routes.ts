@@ -3,12 +3,18 @@ import { basename } from 'node:path'
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web'
 import { Type } from '@fastify/type-provider-typebox'
+import { Errors } from '../../lib/errors.ts'
 import type { AppInstance, RouteContext } from '../context.ts'
 import { getAuth, requireAuth } from '../hooks/guards.ts'
 import { ok } from '../response.ts'
 
 const WorkspaceParams = Type.Object({
 	workspaceId: Type.String({ minLength: 1 })
+})
+
+const WorkspaceUploadParams = Type.Object({
+	workspaceId: Type.String({ minLength: 1 }),
+	attachmentId: Type.String({ minLength: 1, maxLength: 64 })
 })
 
 const ListFilesQuery = Type.Object({
@@ -43,7 +49,7 @@ function buildAttachmentHeader(filePath: string): string {
 
 export async function registerWorkspaceFileRoutes(
 	app: AppInstance,
-	{ workspaceFilesService }: RouteContext
+	{ workspaceFilesService, attachmentsService, config }: RouteContext
 ): Promise<void> {
 	if (!workspaceFilesService) {
 		return
@@ -146,6 +152,66 @@ export async function registerWorkspaceFileRoutes(
 
 			const stream = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream)
 			return reply.send(stream)
+		}
+	)
+
+	if (!attachmentsService) {
+		return
+	}
+
+	/**
+	 * POST /api/workspaces/:workspaceId/uploads
+	 * 以 multipart/form-data 上传单个附件到工作区 `.xiaoli/uploads/`（需登录并校验工作区归属）。
+	 */
+	app.post(
+		'/api/workspaces/:workspaceId/uploads',
+		{ preHandler: [requireAuth], schema: { params: WorkspaceParams } },
+		async (request, reply) => {
+			if (!request.isMultipart()) {
+				throw Errors.badRequest('请使用 multipart/form-data 上传文件')
+			}
+			const part = await request.file()
+			if (!part) {
+				throw Errors.badRequest('缺少上传文件')
+			}
+
+			const attachment = await attachmentsService.upload(
+				getAuth(request).userId,
+				request.params.workspaceId,
+				{
+					fileName: part.filename || 'file',
+					stream: part.file
+				}
+			)
+
+			// 若 multipart 在流结束时标记截断，删除刚落盘的文件并返回 413
+			if (part.file.truncated) {
+				await attachmentsService
+					.deleteDraft(getAuth(request).userId, request.params.workspaceId, attachment.id)
+					.catch(() => undefined)
+				throw Errors.payloadTooLarge(
+					`文件大小超过限制（最大 ${Math.floor(config.uploads.maxFileBytes / (1024 * 1024))} MiB）`
+				)
+			}
+
+			return reply.code(201).send(ok(attachment))
+		}
+	)
+
+	/**
+	 * DELETE /api/workspaces/:workspaceId/uploads/:attachmentId
+	 * 删除尚未随消息发送的草稿附件。
+	 */
+	app.delete(
+		'/api/workspaces/:workspaceId/uploads/:attachmentId',
+		{ preHandler: [requireAuth], schema: { params: WorkspaceUploadParams } },
+		async (request) => {
+			await attachmentsService.deleteDraft(
+				getAuth(request).userId,
+				request.params.workspaceId,
+				request.params.attachmentId
+			)
+			return ok(null)
 		}
 	)
 }

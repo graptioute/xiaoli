@@ -1,7 +1,7 @@
 /**
  * 消息列表与 AssistantPart 纯操作集合（零 Vue / Pinia / `@/` 依赖）。
  */
-import type { AssistantPart, ChatMessage, MessageBehavior } from '@/api/types.ts'
+import type { AssistantPart, ChatMessage, MessageAttachment, MessageBehavior } from '@/api/types.ts'
 import type { DeltaChunk } from '../types.ts'
 import { createId } from '../utils.ts'
 
@@ -53,13 +53,15 @@ export function appendOptimisticUserMessage(
 	text: string,
 	behavior: MessageBehavior,
 	idFactory: () => string = createId,
-	nowIso: string = new Date().toISOString()
+	nowIso: string = new Date().toISOString(),
+	attachments?: MessageAttachment[]
 ): ChatMessage {
 	const msg: ChatMessage = {
 		id: idFactory(),
 		role: 'user',
 		createdAt: nowIso,
 		text,
+		...(attachments && attachments.length > 0 ? { attachments } : {}),
 		behavior
 	}
 	messages.push(msg)

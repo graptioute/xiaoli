@@ -6,6 +6,7 @@ import type {
 	ApprovalPolicy,
 	EffectivePermissionPreset,
 	EnsureSessionResponse,
+	MessageAttachment,
 	PermissionPreset,
 	RuntimeModelConfig,
 	RuntimePermissionConfig,
@@ -252,6 +253,7 @@ export class WorkerManager {
 		permissionConfig?: RuntimePermissionConfig
 		permissionCacheKey?: string
 		text: string
+		attachments?: MessageAttachment[]
 		behavior?: 'new' | 'steer' | 'follow_up'
 		clientMessageId?: string
 	}): Promise<{ reqId: string; sessionFile: string; piSessionId: string }> {
@@ -283,6 +285,7 @@ export class WorkerManager {
 			type: 'prompt',
 			req_id: reqId,
 			text: input.text,
+			...(input.attachments && input.attachments.length > 0 ? { attachments: input.attachments } : {}),
 			behavior: input.behavior,
 			client_message_id: input.clientMessageId
 		})

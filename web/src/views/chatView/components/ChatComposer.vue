@@ -1,11 +1,13 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArchiveRestoreIcon, SquareIcon } from '@lucide/vue'
 import type { PermissionPreset, ThinkingLevel } from '@/api/types.ts'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useComposerAttachments } from '@/composables/useComposerAttachments.ts'
 import { useModelStore, useSessionCatalogStore, useSessionChatStore } from '@/stores'
 import ApprovalPromptCard from './ApprovalPromptCard.vue'
+import ComposerAttachmentStrip from './ComposerAttachmentStrip.vue'
 import MessageComposerBox from './MessageComposerBox.vue'
 import ModelSelector from './ModelSelector.vue'
 import PermissionSelector from './PermissionSelector.vue'
@@ -19,12 +21,30 @@ const draftText = ref('')
 const switchingModel = ref(false)
 const switchingPermission = ref(false)
 
+const activeWorkspaceId = computed(() => catalogStore.activeSession?.workspaceId ?? null)
+const composerAttachments = useComposerAttachments(activeWorkspaceId)
+
+watch(
+	() => catalogStore.activeSessionId,
+	() => {
+		composerAttachments.clearAll({ deleteRemote: true })
+	}
+)
+
 const activeModelId = computed(() => catalogStore.activeSession?.modelId ?? null)
+const activeModel = computed(() => modelStore.findById(activeModelId.value))
 const isCurrentModelUnavailable = computed(() => {
 	const session = catalogStore.activeSession
 	if (!session?.modelId || !modelStore.loaded) return false
-	return !modelStore.findById(session.modelId)
+	return !activeModel.value
 })
+const showImageUnsupportedHint = computed(() =>
+	Boolean(
+		composerAttachments.hasImageAttachment.value &&
+			activeModel.value &&
+			!activeModel.value.inputModalities.includes('image')
+	)
+)
 
 const isModelSelectorDisabled = computed(
 	() =>
@@ -58,9 +78,15 @@ const modelDisabledReason = computed(() => {
 	return ''
 })
 
+const hasDraftContent = computed(() =>
+	Boolean(draftText.value.trim() || composerAttachments.items.value.length > 0)
+)
+
 const canSend = computed(() =>
 	Boolean(
-		draftText.value.trim() &&
+		(draftText.value.trim() || composerAttachments.readyAttachments.value.length > 0) &&
+			!composerAttachments.hasUploading.value &&
+			!composerAttachments.hasError.value &&
 			!chatStore.sendingMessage &&
 			!switchingModel.value &&
 			!switchingPermission.value
@@ -68,7 +94,7 @@ const canSend = computed(() =>
 )
 
 const showStopOnly = computed(
-	() => catalogStore.isActiveSessionBusy && !draftText.value.trim() && !chatStore.sendingMessage
+	() => catalogStore.isActiveSessionBusy && !hasDraftContent.value && !chatStore.sendingMessage
 )
 
 const submitLabel = computed(() =>
@@ -115,18 +141,19 @@ async function handleSelectPermission(preset: PermissionPreset): Promise<void> {
 }
 
 async function handleSend(): Promise<void> {
+	if (!canSend.value || !catalogStore.activeSession) return
 	const text = draftText.value.trim()
-	if (!text || !catalogStore.activeSession || chatStore.sendingMessage) return
+	const attachments = composerAttachments.consumeReadyAttachments()
 
 	if (catalogStore.isActiveSessionBusy) {
-		chatStore.enqueueMessage(text)
+		chatStore.enqueueMessage(text, undefined, attachments)
 		draftText.value = ''
 		return
 	}
 
 	draftText.value = ''
 	try {
-		await chatStore.sendMessage(text, 'new')
+		await chatStore.sendMessage(text, 'new', undefined, attachments)
 	} catch {
 		// 错误状态已由 store 写入 error / assistant error part
 	}
@@ -174,8 +201,19 @@ async function handleSend(): Promise<void> {
 				:submit-label="submitLabel"
 				:submitting="chatStore.sendingMessage"
 				placeholder="输入消息…"
+				@files-selected="composerAttachments.addFiles"
 				@submit="handleSend"
 			>
+				<template #attachments>
+					<ComposerAttachmentStrip
+						:items="composerAttachments.items.value"
+						:show-image-unsupported-hint="showImageUnsupportedHint"
+						:validation-error="composerAttachments.validationError.value"
+						@remove="composerAttachments.removeAttachment"
+						@retry="composerAttachments.retryAttachment"
+					/>
+				</template>
+
 				<template #toolbar-left>
 					<ModelSelector
 						:disabled="isModelSelectorDisabled"

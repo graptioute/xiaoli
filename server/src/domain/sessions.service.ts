@@ -4,6 +4,7 @@ import type {
 	ApprovalDecision,
 	ApprovalPolicy,
 	EffectivePermissionPreset,
+	MessageAttachment,
 	PermissionPreset,
 	SandboxMode,
 	SessionMessageView
@@ -25,6 +26,7 @@ import {
 } from '../store/repositories/sessions.repo.ts'
 import type { SessionRow } from '../store/schema.ts'
 import type { WorkerManager } from '../worker/manager.ts'
+import type { AttachmentsService } from './attachments.service.ts'
 import type { ModelService, ThinkingLevel } from './models.service.ts'
 import {
 	DEFAULT_PERMISSION_PRESET,
@@ -87,12 +89,20 @@ export class SessionService {
 	private readonly workspaces: WorkspaceService
 	private readonly workers: WorkerManager
 	private readonly models: ModelService
+	private readonly attachments?: AttachmentsService
 
-	constructor(db: AppDb, workspaces: WorkspaceService, workers: WorkerManager, models: ModelService) {
+	constructor(
+		db: AppDb,
+		workspaces: WorkspaceService,
+		workers: WorkerManager,
+		models: ModelService,
+		attachments?: AttachmentsService
+	) {
 		this.db = db
 		this.workspaces = workspaces
 		this.workers = workers
 		this.models = models
+		this.attachments = attachments
 	}
 
 	async getOwned(actorUserId: string, sessionId: string): Promise<SessionRow> {
@@ -340,11 +350,34 @@ export class SessionService {
 	async sendMessage(
 		actorUserId: string,
 		sessionId: string,
-		input: { text: string, behavior?: 'new' | 'steer' | 'follow_up', clientMessageId?: string }
+		input: {
+			text?: string,
+			attachmentIds?: string[],
+			behavior?: 'new' | 'steer' | 'follow_up',
+			clientMessageId?: string
+		}
 	): Promise<{ accepted: boolean, duplicated: boolean, reqId: string | null }> {
 		const session = await this.getOwned(actorUserId, sessionId)
 		if (session.archived_at !== null) {
 			throw Errors.conflict('会话已归档，请先取消归档后再发送消息')
+		}
+
+		const text = input.text ?? ''
+		const attachmentIds = input.attachmentIds ?? []
+		if (text.trim().length === 0 && attachmentIds.length === 0) {
+			throw Errors.badRequest('消息内容和附件不能同时为空')
+		}
+
+		let resolvedAttachments: MessageAttachment[] = []
+		if (attachmentIds.length > 0) {
+			if (!this.attachments) {
+				throw Errors.badRequest('当前服务未启用附件功能')
+			}
+			resolvedAttachments = await this.attachments.resolveForMessage(
+				actorUserId,
+				session.workspace_id,
+				attachmentIds
+			)
 		}
 
 		if (input.clientMessageId) {
@@ -388,10 +421,18 @@ export class SessionService {
 			modelCacheKey: resolvedModel?.cacheKey,
 			permissionConfig: permission.runtimeConfig,
 			permissionCacheKey: permission.cacheKey,
-			text: input.text,
+			text,
+			attachments: resolvedAttachments.length > 0 ? resolvedAttachments : undefined,
 			behavior: input.behavior,
 			clientMessageId: input.clientMessageId
 		})
+
+		if (resolvedAttachments.length > 0 && this.attachments) {
+			await this.attachments.markAttached(
+				resolvedAttachments.map((item) => item.id),
+				session.id
+			)
+		}
 
 		const nextFile = sessionFile || expectedSessionFile
 		if (

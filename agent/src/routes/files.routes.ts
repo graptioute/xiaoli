@@ -1,4 +1,4 @@
-// Workspace 只读文件路由：目录浏览、内容预览、原始文件流
+// Workspace 文件路由：只读目录浏览/预览/原始流，以及附件流式上传与草稿删除
 import type { FastifyInstance } from 'fastify'
 import { FileServiceError } from '../files/errors.ts'
 import {
@@ -6,11 +6,18 @@ import {
 	openWorkspaceFileStream,
 	readWorkspaceFile,
 } from '../files/workspace-files.service.ts'
+import {
+	deleteWorkspaceUpload,
+	saveWorkspaceUpload,
+} from '../files/workspace-uploads.service.ts'
 import type { RouteContext } from './types.ts'
 
 type WorkspaceParams = { workspaceId: string }
+type WorkspaceUploadParams = { workspaceId: string; attachmentId: string }
 type WorkspaceListQuery = { user_id?: string; path?: string; hidden?: string }
 type WorkspaceFileQuery = { user_id?: string; path?: string; download?: string }
+type WorkspaceUploadQuery = { user_id?: string; filename?: string }
+type WorkspaceDeleteUploadQuery = { user_id?: string }
 
 function requireUserId(userId: string | undefined): string {
 	const trimmed = userId?.trim()
@@ -77,5 +84,54 @@ export async function registerFileRoutes(app: FastifyInstance, { config }: Route
 			reply.header('content-disposition', encodeContentDisposition(file.fileName))
 		}
 		await reply.send(file.stream)
+	})
+
+	await app.register(async (uploadApp) => {
+		// 原始二进制流直传，绕过 Fastify 默认 1 MiB body 缓冲
+		uploadApp.addContentTypeParser(
+			'application/octet-stream',
+			(_request, payload, done) => {
+				done(null, payload)
+			},
+		)
+
+		uploadApp.put(
+			'/workspaces/:workspaceId/uploads/:attachmentId',
+			{ bodyLimit: config.maxUploadBytes + 1024 },
+			async (request, reply) => {
+				const { workspaceId, attachmentId } = request.params as WorkspaceUploadParams
+				const query = request.query as WorkspaceUploadQuery
+				const fileName = query.filename?.trim()
+				if (!fileName) {
+					throw new FileServiceError('INVALID_PATH', 'filename is required')
+				}
+				const stream = request.body as NodeJS.ReadableStream | undefined
+				if (!stream || typeof (stream as AsyncIterable<unknown>)[Symbol.asyncIterator] !== 'function') {
+					throw new FileServiceError('INVALID_PATH', 'application/octet-stream body is required')
+				}
+				const saved = await saveWorkspaceUpload({
+					usersRoot: config.usersRoot,
+					userId: requireUserId(query.user_id),
+					workspaceId,
+					attachmentId,
+					fileName,
+					stream,
+					maxBytes: config.maxUploadBytes,
+				})
+				await reply.code(201).send(saved)
+			},
+		)
+	})
+
+	app.delete('/workspaces/:workspaceId/uploads/:attachmentId', async (request) => {
+		const { workspaceId, attachmentId } = request.params as WorkspaceUploadParams
+		const query = request.query as WorkspaceDeleteUploadQuery
+		const deleted = await deleteWorkspaceUpload({
+			usersRoot: config.usersRoot,
+			userId: requireUserId(query.user_id),
+			workspaceId,
+			attachmentId,
+		})
+		return { deleted }
 	})
 }

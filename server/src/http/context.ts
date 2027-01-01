@@ -7,6 +7,7 @@ import type {
 	RawServerDefault
 } from 'fastify'
 import type { ServerConfig } from '../config.ts'
+import type { AttachmentsService } from '../domain/attachments.service.ts'
 import type { AuthService } from '../domain/auth.service.ts'
 import type { ModelService } from '../domain/models.service.ts'
 import type { SessionService } from '../domain/sessions.service.ts'
@@ -35,5 +36,6 @@ export type RouteContext = {
 	sessionsService?: SessionService,
 	workspacesService?: WorkspaceService,
 	workspaceFilesService?: WorkspaceFilesService,
+	attachmentsService?: AttachmentsService,
 	workerManager?: WorkerManager
 }

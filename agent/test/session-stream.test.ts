@@ -100,6 +100,7 @@ async function createTestApp(joinToken: string | null = 'secret-token'): Promise
 	const manager = new FakeManager()
 	const config: AgentConfig = {
 		listen: '127.0.0.1:0',
+		maxUploadBytes: 20 * 1024 * 1024,
 		advertise: 'http://127.0.0.1:7000',
 		usersRoot: '/tmp',
 		sharedRoot: '/tmp',

@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import type { WebSocket } from 'ws'
 import type { DownFrame } from '../protocol/frames.ts'
 import type { SessionClientFrame, SessionServerFrame } from '../protocol/protocol.ts'
+import { isValidMessageAttachment } from '../session/attachments.ts'
 import type { SessionExitInfo } from '../session/process.ts'
 import type { RouteContext, SessionParams, SessionStreamQuery } from './types.ts'
 
@@ -50,6 +51,7 @@ function toDownFrame(msg: SessionClientFrame): DownFrame | null {
 				type: 'prompt',
 				req_id: msg.req_id,
 				text: msg.text,
+				...(msg.attachments && msg.attachments.length > 0 ? { attachments: msg.attachments } : {}),
 				behavior: msg.behavior,
 				client_message_id: msg.client_message_id,
 			}
@@ -206,16 +208,44 @@ export async function registerEventRoutes(app: FastifyInstance, { manager }: Rou
 		}
 
 		const msg = parsed as SessionClientFrame
-		if (msg.type === 'prompt' && typeof msg.text !== 'string') {
-			sendFrame(socket, {
-				type: 'ack',
-				session_id: sessionId,
-				epoch: current.epoch,
-				req_id: reqId,
-				ok: false,
-				error: 'prompt command requires string text',
-			})
-			return
+		if (msg.type === 'prompt') {
+			if (typeof msg.text !== 'string') {
+				sendFrame(socket, {
+					type: 'ack',
+					session_id: sessionId,
+					epoch: current.epoch,
+					req_id: reqId,
+					ok: false,
+					error: 'prompt command requires string text',
+				})
+				return
+			}
+			const hasAttachments = msg.attachments !== undefined
+			if (
+				hasAttachments &&
+				(!Array.isArray(msg.attachments) || !msg.attachments.every(isValidMessageAttachment))
+			) {
+				sendFrame(socket, {
+					type: 'ack',
+					session_id: sessionId,
+					epoch: current.epoch,
+					req_id: reqId,
+					ok: false,
+					error: 'prompt command contains invalid attachments',
+				})
+				return
+			}
+			if (msg.text.trim().length === 0 && (!msg.attachments || msg.attachments.length === 0)) {
+				sendFrame(socket, {
+					type: 'ack',
+					session_id: sessionId,
+					epoch: current.epoch,
+					req_id: reqId,
+					ok: false,
+					error: 'prompt command requires non-empty text or attachments',
+				})
+				return
+			}
 		}
 
 		if (

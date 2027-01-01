@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useComposerAttachments } from '@/composables/useComposerAttachments.ts'
 import {
 	useAuthStore,
 	useModelStore,
@@ -22,6 +23,7 @@ import {
 	useUiStore,
 	useWorkspaceStore
 } from '@/stores'
+import ComposerAttachmentStrip from './ComposerAttachmentStrip.vue'
 import MessageComposerBox from './MessageComposerBox.vue'
 import ModelSelector from './ModelSelector.vue'
 import PermissionSelector from './PermissionSelector.vue'
@@ -35,10 +37,32 @@ const uiStore = useUiStore()
 
 const draftText = ref('')
 const composerRef = ref<InstanceType<typeof MessageComposerBox> | null>(null)
+const activeWorkspaceId = computed(() => workspaceStore.activeWorkspaceId)
+const composerAttachments = useComposerAttachments(activeWorkspaceId)
+
+watch(activeWorkspaceId, (next, prev) => {
+	if (prev && next !== prev) {
+		composerAttachments.clearAll({ deleteRemote: true })
+	}
+})
+
+const showImageUnsupportedHint = computed(() =>
+	Boolean(
+		composerAttachments.hasImageAttachment.value &&
+			modelStore.activeDraftModel &&
+			!modelStore.activeDraftModel.inputModalities.includes('image')
+	)
+)
 
 const isSubmitting = computed(() => catalogStore.creatingSession)
 const canSubmit = computed(() =>
-	Boolean(draftText.value.trim() && workspaceStore.activeWorkspaceId && !isSubmitting.value)
+	Boolean(
+		(draftText.value.trim() || composerAttachments.readyAttachments.value.length > 0) &&
+			!composerAttachments.hasUploading.value &&
+			!composerAttachments.hasError.value &&
+			workspaceStore.activeWorkspaceId &&
+			!isSubmitting.value
+	)
 )
 const greetingName = computed(() => authStore.user?.displayName || authStore.user?.username || '朋友')
 
@@ -73,17 +97,20 @@ function handleSelectPermission(preset: PermissionPreset): void {
 async function handleSubmit(): Promise<void> {
 	if (!canSubmit.value) return
 	const text = draftText.value.trim()
+	const attachments = composerAttachments.readyAttachments.value.slice()
 	try {
 		const created = await chatStore.createSessionAndSend(text, {
 			modelId: modelStore.draftModelId ?? undefined,
 			thinking: modelStore.draftThinking,
-			permissionPreset: catalogStore.draftPermissionPreset
+			permissionPreset: catalogStore.draftPermissionPreset,
+			attachments
 		})
 		if (created) {
 			draftText.value = ''
+			composerAttachments.consumeReadyAttachments()
 		}
 	} catch {
-		// 错误已写入 catalogStore.error，保留输入内容方便重试
+		// 错误已写入 catalogStore.error，保留输入内容与附件方便重试
 	}
 }
 </script>
@@ -135,8 +162,19 @@ async function handleSubmit(): Promise<void> {
 				:submitting="isSubmitting"
 				placeholder="输入任务或问题，开始新会话…"
 				submit-label="发送并开始会话"
+				@files-selected="composerAttachments.addFiles"
 				@submit="handleSubmit"
 			>
+				<template #attachments>
+					<ComposerAttachmentStrip
+						:items="composerAttachments.items.value"
+						:show-image-unsupported-hint="showImageUnsupportedHint"
+						:validation-error="composerAttachments.validationError.value"
+						@remove="composerAttachments.removeAttachment"
+						@retry="composerAttachments.retryAttachment"
+					/>
+				</template>
+
 				<template #header>
 					<DropdownMenu>
 						<DropdownMenuTrigger as-child>

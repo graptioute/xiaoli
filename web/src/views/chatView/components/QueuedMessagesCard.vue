@@ -1,6 +1,15 @@
 <script lang="ts" setup>
 import { nextTick, ref, watch } from 'vue'
-import { ArrowRightIcon, CheckIcon, ChevronDownIcon, PencilIcon, Trash2Icon, XIcon } from '@lucide/vue'
+import {
+	ArrowRightIcon,
+	CheckIcon,
+	ChevronDownIcon,
+	FileIcon,
+	ImageIcon,
+	PencilIcon,
+	Trash2Icon,
+	XIcon
+} from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
@@ -164,9 +173,28 @@ function handleSendNow(itemId: string): void {
 					</template>
 
 					<template v-else>
-						<p class="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-foreground line-clamp-3">
-							{{ item.text }}
-						</p>
+						<div class="min-w-0 flex-1 space-y-1">
+							<div
+								v-if="item.attachments && item.attachments.length > 0"
+								class="flex flex-wrap items-center gap-1"
+							>
+								<span
+									v-for="att in item.attachments"
+									:key="att.id"
+									class="inline-flex max-w-44 items-center gap-1 rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground"
+								>
+									<ImageIcon v-if="att.kind === 'image'" class="size-3 shrink-0"/>
+									<FileIcon v-else class="size-3 shrink-0"/>
+									<span class="truncate">{{ att.name }}</span>
+								</span>
+							</div>
+							<p
+								v-if="item.text"
+								class="whitespace-pre-wrap break-words text-sm text-foreground line-clamp-3"
+							>
+								{{ item.text }}
+							</p>
+						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
 							<Tooltip>
 								<TooltipTrigger as-child>

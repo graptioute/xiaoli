@@ -9,9 +9,16 @@ import {
 } from '@earendil-works/pi-coding-agent'
 // 独立于 process.stdin / stdout / exit，便于直接进行单元测试
 import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
 import type { DownFrame, UpFrame } from '../../protocol/frames.ts'
-import type { RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
+import type { MessageAttachment, RuntimeModelConfig, ThinkingLevel } from '../../protocol/protocol.ts'
+import {
+	formatPromptWithAttachments,
+	isValidAttachmentPath,
+	MAX_PROMPT_IMAGE_BYTES,
+	MAX_PROMPT_IMAGES,
+} from '../attachments.ts'
 import { createEventMapper } from './event-mapper.ts'
 import {
 	createModelRegistryState,
@@ -23,10 +30,21 @@ import {
 } from './model-config.ts'
 import { createPermissionExtension, PermissionRuntime } from './permission-runtime.ts'
 
+/** 可传入 pi session.prompt() 的图片多模态块 */
+export type PromptImageInput = {
+	type: 'image';
+	data: string;
+	mimeType: string;
+};
+
 /** SessionProcRuntime 操作单个会话实例的最小句柄契约 */
 export type ProcSessionHandle = {
 	subscribe: (listener: (event: AgentSessionEvent) => void) => (() => void) | void;
-	prompt: (text: string, opts?: { streamingBehavior?: 'steer' | 'followUp' }) => Promise<void>;
+	prompt: (
+		text: string,
+		opts?: { streamingBehavior?: 'steer' | 'followUp'; images?: PromptImageInput[] },
+	) => Promise<void>;
+	supportsImageInput?: () => boolean;
 	abort: () => Promise<void>;
 	switchModel: (spec: RuntimeModelConfig) => Promise<void>;
 	dispose: () => void;
@@ -56,6 +74,14 @@ const WORKSPACE_FILE_LINK_PROMPT = [
 	'- Single line: `[FileName.ext:42](workspace://path/to/FileName.ext#L42)`',
 	'- Line range: `[FileName.ext:10-20](workspace://path/to/FileName.ext#L10-L20)`',
 	'- Do not use `workspace://` for external web URLs or files outside the current workspace.',
+].join('\n')
+
+/** 引导模型解读消息末尾的结构化附件块并按需用工具读取工作区文件 */
+const ATTACHMENTS_SYSTEM_PROMPT = [
+	'When a user message ends with a `<xiaoli-attachments version="1">` JSON block, it lists files uploaded by the user into the current workspace.',
+	'- Each entry contains `name`, `path` (relative to the workspace root), `mime`, `size`, and `kind` (`"image"` or `"file"`).',
+	'- Image attachments are already attached directly as vision input when the active model supports image input; otherwise inspect them or process them via workspace tools.',
+	'- For text/code/config files, use `read` with the given relative `path`. For binary formats (PDF, Excel, Word, archives, etc.), use `bash` with appropriate CLI tools or scripts.',
 ].join('\n')
 
 /** 使用 pi SDK 初始化真实的 AgentSession */
@@ -94,7 +120,7 @@ async function createPiProcSession(
 		settingsManager,
 		noExtensions: true,
 		extensionFactories: [createPermissionExtension(permissionRuntime, config.cwd)],
-		appendSystemPrompt: [WORKSPACE_FILE_LINK_PROMPT],
+		appendSystemPrompt: [WORKSPACE_FILE_LINK_PROMPT, ATTACHMENTS_SYSTEM_PROMPT],
 	})
 	await resourceLoader.reload()
 
@@ -115,6 +141,7 @@ async function createPiProcSession(
 	const handle: ProcSessionHandle = {
 		subscribe: (listener) => session.subscribe(listener),
 		prompt: (text, opts) => session.prompt(text, opts),
+		supportsImageInput: () => Boolean(session.model?.input?.includes('image')),
 		abort: () => session.abort(),
 		switchModel: async (spec) => {
 			// 先注册并切换模型，再根据目标模型的 reasoning 能力对齐思考级别
@@ -156,6 +183,7 @@ export class SessionProcRuntime {
 
 	private session: ProcSessionHandle | null = null
 	private permissionRuntime: PermissionRuntime | null = null
+	private cwd = ''
 	private seq = 1
 	/** 追踪全部进行中的 prompt，避免并发 steer / follow_up 时单变量互相覆盖 */
 	private readonly activePrompts = new Set<Promise<void>>()
@@ -218,6 +246,7 @@ export class SessionProcRuntime {
 		try {
 			const created = await this.createSession(config, permissionRuntime)
 			this.session = created.session
+			this.cwd = config.cwd
 			const mapEvent = createEventMapper()
 			created.session.subscribe((event) => {
 				for (const mapped of mapEvent(event)) {
@@ -244,10 +273,16 @@ export class SessionProcRuntime {
 			this.send({ type: 'result', req_id: frame.req_id, ok: false, error: 'session not initialized' })
 			return
 		}
+		const session = this.session
 		const behavior = frame.behavior === 'steer' ? 'steer' : frame.behavior === 'follow_up' ? 'followUp' : undefined
 		// 每个 prompt 独立登记到 Set，防止并发 steer / follow_up 时先结束的任务误清空在途状态
-		const task = this.session
-			.prompt(frame.text, { streamingBehavior: behavior })
+		const task = this.preparePromptPayload(frame.text, frame.attachments)
+			.then(({ text, images }) =>
+				session.prompt(text, {
+					streamingBehavior: behavior,
+					...(images.length > 0 ? { images } : {}),
+				}),
+			)
 			.then(() => {
 				this.send({ type: 'result', req_id: frame.req_id, ok: true })
 			})
@@ -259,6 +294,77 @@ export class SessionProcRuntime {
 				this.activePrompts.delete(task)
 			})
 		this.activePrompts.add(task)
+	}
+
+	private async preparePromptPayload(
+		rawText: string,
+		attachments?: readonly MessageAttachment[],
+	): Promise<{ text: string; images: PromptImageInput[] }> {
+		if (!attachments || attachments.length === 0) {
+			return { text: rawText, images: [] }
+		}
+
+		const validAttachments: MessageAttachment[] = []
+		const images: PromptImageInput[] = []
+		const hints: string[] = []
+		const allowImages = Boolean(this.session?.supportsImageInput?.())
+
+		let realCwd = ''
+		if (this.cwd) {
+			try {
+				realCwd = await realpath(this.cwd)
+			} catch {
+				realCwd = resolve(this.cwd)
+			}
+		}
+
+		for (const item of attachments) {
+			if (!isValidAttachmentPath(item.path)) {
+				continue
+			}
+			validAttachments.push(item)
+
+			if (!allowImages || item.kind !== 'image' || !realCwd) {
+				continue
+			}
+			if (images.length >= MAX_PROMPT_IMAGES) {
+				continue
+			}
+
+			try {
+				const absTarget = resolve(realCwd, item.path)
+				const realTarget = await realpath(absTarget)
+				if (!realTarget.startsWith(realCwd + sep)) {
+					hints.push(`[附件读取跳过: ${item.name} 路径越界]`)
+					continue
+				}
+				const info = await stat(realTarget)
+				if (!info.isFile()) {
+					hints.push(`[附件读取跳过: ${item.name} 不是普通文件]`)
+					continue
+				}
+				if (info.size > MAX_PROMPT_IMAGE_BYTES) {
+					hints.push(`[图片附件超过 ${MAX_PROMPT_IMAGE_BYTES} 字节上限，未作为视觉输入附带: ${item.name}]`)
+					continue
+				}
+				const buf = await readFile(realTarget)
+				images.push({
+					type: 'image',
+					data: buf.toString('base64'),
+					mimeType: item.mime,
+				})
+			} catch {
+				hints.push(`[图片附件读取失败或已被移除: ${item.name} (${item.path})]`)
+			}
+		}
+
+		const baseText = hints.length > 0
+			? (rawText ? `${rawText}\n\n${hints.join('\n')}` : hints.join('\n'))
+			: rawText
+		return {
+			text: formatPromptWithAttachments(baseText, validAttachments),
+			images,
+		}
 	}
 
 	private async handleSetModel(frame: Extract<DownFrame, { type: 'set_model' }>): Promise<void> {

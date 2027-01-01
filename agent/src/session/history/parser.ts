@@ -7,6 +7,7 @@ import type {
 	HistoryToolCallPart,
 	SessionMessagesResponse
 } from '../../protocol/protocol.ts'
+import { extractAttachmentsFromUserText } from '../attachments.ts'
 import { DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE, summarizeValue } from '../shared.ts'
 
 const DEFAULT_LIMIT = 50
@@ -246,11 +247,14 @@ function reduceHistoryEntries(path: SessionEntry[], isLiveRunning: boolean): His
 		}
 		if (role === 'user') {
 			finalizeAssistant(state, false)
+			const rawText = extractTextContent(rawMsg.content)
+			const parsed = extractAttachmentsFromUserText(rawText)
 			state.messages.push({
 				id: entry.id,
 				role: 'user',
 				createdAt: entry.timestamp,
-				text: extractTextContent(rawMsg.content),
+				text: parsed.text,
+				...(parsed.attachments && parsed.attachments.length > 0 ? { attachments: parsed.attachments } : {}),
 			})
 			continue
 		}

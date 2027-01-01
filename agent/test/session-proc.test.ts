@@ -6,10 +6,17 @@
 
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import type { UpFrame } from '../src/protocol/frames.ts'
 import { createEventMapper } from '../src/session/runtime/event-mapper.ts'
-import { type ProcSessionHandle, SessionProcRuntime } from '../src/session/runtime/proc-runtime.ts'
+import {
+	type ProcSessionHandle,
+	type PromptImageInput,
+	SessionProcRuntime,
+} from '../src/session/runtime/proc-runtime.ts'
 import { DEFAULT_MODEL_ERROR_MESSAGE, LENGTH_TRUNCATED_ERROR_MESSAGE } from '../src/session/shared.ts'
 
 function asEvent(raw: Record<string, unknown>): AgentSessionEvent {
@@ -362,5 +369,86 @@ describe('SessionProcRuntime', () => {
 			{ type: 'result', req_id: 'a1', ok: true },
 			{ type: 'result', req_id: 'c1', ok: false, error: 'unsupported frame: compact' },
 		])
+	})
+
+	it('附件处理：视觉模型附带 images，非视觉模型仅传文本附件块，并透传 steer', async () => {
+		const cwd = mkdtempSync(join(tmpdir(), 'xiaoli-proc-att-'))
+		try {
+			const imgRel = '.xiaoli/uploads/att-1/pic.png'
+			mkdirSync(join(cwd, '.xiaoli', 'uploads', 'att-1'), { recursive: true })
+			const imgBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+			writeFileSync(join(cwd, imgRel), imgBytes)
+
+			const att = {
+				id: 'att-1',
+				name: 'pic.png',
+				path: imgRel,
+				mime: 'image/png',
+				size: imgBytes.length,
+				kind: 'image' as const,
+			}
+
+			const calls: Array<{ text: string; images?: PromptImageInput[]; behavior?: 'steer' | 'followUp' }> = []
+			let allowImages = true
+			const sent: UpFrame[] = []
+			const fake = createFakeProcSession({
+				supportsImageInput: () => allowImages,
+				prompt: async (text, opts) => {
+					calls.push({ text, images: opts?.images, behavior: opts?.streamingBehavior })
+				},
+			})
+
+			const runtime = new SessionProcRuntime({
+				send: (frame) => sent.push(frame),
+				exit: () => undefined,
+				createSession: async () => ({ session: fake, sessionFile: 'f.jsonl', piSessionId: 'pi-att' }),
+			})
+
+			await runtime.handleFrame({
+				type: 'init',
+				session_id: 's-att',
+				user_id: 'u-1',
+				config: { cwd, agent_dir: cwd, session_dir: cwd, session_file: null },
+			})
+
+			await runtime.handleFrame({
+				type: 'prompt',
+				req_id: 'p-vision',
+				text: '描述图片',
+				attachments: [att],
+				behavior: 'steer',
+			})
+			await new Promise((r) => setTimeout(r, 20))
+
+			allowImages = false
+			await runtime.handleFrame({
+				type: 'prompt',
+				req_id: 'p-text-only',
+				text: '降级读取',
+				attachments: [att],
+			})
+			await new Promise((r) => setTimeout(r, 20))
+
+			assert.equal(calls.length, 2)
+			assert.equal(calls[0]?.behavior, 'steer')
+			assert.ok(calls[0]?.text.includes('<xiaoli-attachments version="1">'))
+			assert.deepEqual(calls[0]?.images, [
+				{ type: 'image', data: imgBytes.toString('base64'), mimeType: 'image/png' },
+			])
+			assert.equal(calls[1]?.images, undefined)
+			assert.ok(calls[1]?.text.includes('<xiaoli-attachments version="1">'))
+			assert.deepEqual(sent.find((f) => f.type === 'result' && f.req_id === 'p-vision'), {
+				type: 'result',
+				req_id: 'p-vision',
+				ok: true,
+			})
+			assert.deepEqual(sent.find((f) => f.type === 'result' && f.req_id === 'p-text-only'), {
+				type: 'result',
+				req_id: 'p-text-only',
+				ok: true,
+			})
+		} finally {
+			rmSync(cwd, { recursive: true, force: true })
+		}
 	})
 })

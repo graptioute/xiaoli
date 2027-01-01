@@ -24,6 +24,13 @@ export type ServerConfig = {
 
 	masterKey: Buffer,
 
+	uploads: {
+		maxFileBytes: number,
+		maxImageBytes: number,
+		maxAttachmentsPerMessage: number,
+		maxImagesPerMessage: number
+	},
+
 	auth: {
 		jwtSecret: string,
 		accessTtlSec: number,
@@ -94,6 +101,12 @@ export function loadConfig(): ServerConfig {
 		nodeId: parseNodeId(process.env.XIAOLI_NODE_ID),
 		redisUrl: process.env.REDIS_URL ?? process.env.XIAOLI_REDIS_URL ?? 'redis://127.0.0.1:6379',
 		masterKey: deriveMasterKey(rawMasterKey),
+		uploads: {
+			maxFileBytes: parseNumber(process.env.XIAOLI_UPLOAD_MAX_FILE_BYTES, 20 * 1024 * 1024, 'XIAOLI_UPLOAD_MAX_FILE_BYTES'),
+			maxImageBytes: parseNumber(process.env.XIAOLI_UPLOAD_MAX_IMAGE_BYTES, 10 * 1024 * 1024, 'XIAOLI_UPLOAD_MAX_IMAGE_BYTES'),
+			maxAttachmentsPerMessage: parseNumber(process.env.XIAOLI_UPLOAD_MAX_ATTACHMENTS, 10, 'XIAOLI_UPLOAD_MAX_ATTACHMENTS'),
+			maxImagesPerMessage: parseNumber(process.env.XIAOLI_UPLOAD_MAX_IMAGES, 5, 'XIAOLI_UPLOAD_MAX_IMAGES')
+		},
 		auth: {
 			jwtSecret,
 			accessTtlSec: parseNumber(process.env.XIAOLI_JWT_ACCESS_TTL_SEC, 15 * 60, 'XIAOLI_JWT_ACCESS_TTL_SEC'),

@@ -118,7 +118,6 @@ describe('PermissionRuntime & pi extension', () => {
 		const ws = makeTempDir('xiaoli-ro-')
 		const events: Array<{ kind: string; payload: unknown }> = []
 		const perm = new PermissionRuntime({
-			cwd: ws,
 			initialConfig: { preset: 'read-only', sandbox_mode: 'read-only', approval_policy: 'ask' },
 			emitEvent: (kind, payload) => events.push({ kind, payload }),
 		})
@@ -172,7 +171,6 @@ describe('PermissionRuntime & pi extension', () => {
 		mkdirSync(ws, { recursive: true })
 		const events: Array<{ kind: string; payload: unknown }> = []
 		const perm = new PermissionRuntime({
-			cwd: ws,
 			initialConfig: { preset: 'workspace-write', sandbox_mode: 'workspace-write', approval_policy: 'ask' },
 			emitEvent: (kind, payload) => events.push({ kind, payload }),
 		})
@@ -215,7 +213,6 @@ describe('PermissionRuntime & pi extension', () => {
 		const ws = makeTempDir('xiaoli-never-')
 		const events: Array<{ kind: string; payload: unknown }> = []
 		const perm = new PermissionRuntime({
-			cwd: ws,
 			initialConfig: { preset: 'read-only', sandbox_mode: 'read-only', approval_policy: 'never' },
 			emitEvent: (kind, payload) => events.push({ kind, payload }),
 		})
@@ -235,35 +232,29 @@ describe('PermissionRuntime & pi extension', () => {
 	})
 
 	it('审批超时按 unavailable 自动拒绝，signal abort 按 cancelled 取消', async () => {
-		const ws = makeTempDir('xiaoli-timeout-')
 		const perm = new PermissionRuntime({
-			cwd: ws,
 			initialConfig: { preset: 'read-only', sandbox_mode: 'read-only', approval_policy: 'ask' },
 			approvalTimeoutMs: 30,
 			emitEvent: () => undefined,
 		})
-		try {
-			const timedOut = await perm.requestApproval({
-				callId: 'c-to',
-				toolName: 'bash',
-				argsSummary: { command: 'ls' },
-				reason: 'timeout test',
-			})
-			assert.equal(timedOut, 'unavailable')
+		const timedOut = await perm.requestApproval({
+			callId: 'c-to',
+			toolName: 'bash',
+			argsSummary: { command: 'ls' },
+			reason: 'timeout test',
+		})
+		assert.equal(timedOut, 'unavailable')
 
-			const ac = new AbortController()
-			const pending = perm.requestApproval({
-				callId: 'c-ab',
-				toolName: 'bash',
-				argsSummary: { command: 'sleep 1' },
-				reason: 'abort test',
-				signal: ac.signal,
-			})
-			ac.abort()
-			assert.equal(await pending, 'cancelled')
-		} finally {
-			rmSync(ws, { recursive: true, force: true })
-		}
+		const ac = new AbortController()
+		const pending = perm.requestApproval({
+			callId: 'c-ab',
+			toolName: 'bash',
+			argsSummary: { command: 'sleep 1' },
+			reason: 'abort test',
+			signal: ac.signal,
+		})
+		ac.abort()
+		assert.equal(await pending, 'cancelled')
 	})
 })
 

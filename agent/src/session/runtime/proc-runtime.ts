@@ -208,7 +208,6 @@ export class SessionProcRuntime {
 			return
 		}
 		const permissionRuntime = new PermissionRuntime({
-			cwd: config.cwd,
 			initialConfig: config.permission_config,
 			approvalTimeoutMs: this.approvalTimeoutMs,
 			emitEvent: (kind, payload) => {

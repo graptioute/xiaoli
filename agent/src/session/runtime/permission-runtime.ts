@@ -16,14 +16,14 @@ import type {
 import { summarizeValue } from '../shared.ts'
 
 /** 默认权限配置：工作区读写 + 越界/敏感操作弹窗审批 */
-export const DEFAULT_PERMISSION_CONFIG: RuntimePermissionConfig = {
+const DEFAULT_PERMISSION_CONFIG: RuntimePermissionConfig = {
 	preset: 'workspace-write',
 	sandbox_mode: 'workspace-write',
 	approval_policy: 'ask',
 }
 
 /** 审批挂起超时（默认 10 分钟），超时按 unavailable 自动拒绝，防止永久占住 worker 槽位 */
-export const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000
+const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000
 
 const VALID_SANDBOX_MODES: readonly SandboxMode[] = ['read-only', 'workspace-write', 'danger-full-access']
 const VALID_APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['ask', 'never']
@@ -33,7 +33,7 @@ const VALID_PRESETS: readonly PermissionPreset[] = ['read-only', 'workspace-writ
 const READ_ONLY_BUILTIN_TOOLS = new Set(['read', 'grep', 'find', 'ls'])
 
 /** 归一化运行时权限配置，非法或缺失字段安全回退默认值 */
-export function normalizePermissionConfig(raw?: Partial<RuntimePermissionConfig> | null): RuntimePermissionConfig {
+function normalizePermissionConfig(raw?: Partial<RuntimePermissionConfig>): RuntimePermissionConfig {
 	if (!raw) {
 		return { ...DEFAULT_PERMISSION_CONFIG }
 	}
@@ -58,7 +58,7 @@ export function normalizePermissionConfig(raw?: Partial<RuntimePermissionConfig>
  * 沿父目录向上找到最近已存在的祖先节点做 realpathSync，再把尚未创建的子路径段拼回，
  * 防止通过软链接或 `../` 逃逸工作区边界。
  */
-export function resolveCanonicalPath(targetPath: string): string {
+function resolveCanonicalPath(targetPath: string): string {
 	let current = resolve(targetPath)
 	const suffix: string[] = []
 
@@ -93,17 +93,15 @@ function isPathInside(target: string, root: string): boolean {
 	return target === root || target.startsWith(root.endsWith(sep) ? root : root + sep)
 }
 
-export type WorkspaceWriteCheck = {
-	allowed: boolean;
-	displayPath: string;
-	reason?: string;
-};
+type WorkspaceWriteCheck =
+	| { allowed: true }
+	| { allowed: false; reason: string };
 
 /** 校验 `write` / `edit` 的目标路径是否落在当前工作区且不触及受保护的扩展目录 */
 export function checkWorkspaceWritePath(cwd: string, rawPath: string): WorkspaceWriteCheck {
 	const trimmed = rawPath.trim()
 	if (!trimmed) {
-		return { allowed: false, displayPath: rawPath, reason: '缺少有效的目标文件路径' }
+		return { allowed: false, reason: '缺少有效的目标文件路径' }
 	}
 
 	const absoluteTarget = resolve(cwd, trimmed)
@@ -113,7 +111,6 @@ export function checkWorkspaceWritePath(cwd: string, rawPath: string): Workspace
 	if (!isPathInside(canonicalTarget, canonicalCwd)) {
 		return {
 			allowed: false,
-			displayPath: trimmed,
 			reason: `目标路径超出当前工作区范围: ${trimmed}`,
 		}
 	}
@@ -122,16 +119,15 @@ export function checkWorkspaceWritePath(cwd: string, rawPath: string): Workspace
 	if (isPathInside(canonicalTarget, protectedExtensionsDir)) {
 		return {
 			allowed: false,
-			displayPath: trimmed,
 			reason: `不允许未经授权修改 .pi/extensions 目录: ${trimmed}`,
 		}
 	}
 
-	return { allowed: true, displayPath: trimmed }
+	return { allowed: true }
 }
 
 /** 根据当前权限旋钮生成注入到 system prompt section 的策略说明 */
-export function renderPermissionPolicyPrompt(config: RuntimePermissionConfig, cwd: string): string {
+function renderPermissionPolicyPrompt(config: RuntimePermissionConfig, cwd: string): string {
 	const modeText =
 		config.sandbox_mode === 'read-only'
 			? `Current session permission mode: read-only. File modifications (write/edit) and shell commands (bash) are restricted in the workspace (${JSON.stringify(cwd)}).`
@@ -151,7 +147,7 @@ export function renderPermissionPolicyPrompt(config: RuntimePermissionConfig, cw
 }
 
 /** 生成统一的 `[sandbox-denied]` 工具拦截原因文案 */
-export function formatApprovalDenialReason(toolName: string, outcome: ApprovalOutcome): string {
+function formatApprovalDenialReason(toolName: string, outcome: Exclude<ApprovalOutcome, 'allowed-once'>): string {
 	switch (outcome) {
 		case 'rejected':
 			return `[sandbox-denied] 用户拒绝了工具 "${toolName}" 的本次执行请求（或当前策略禁止审批）。请停止重试该操作并向用户说明。`
@@ -159,8 +155,6 @@ export function formatApprovalDenialReason(toolName: string, outcome: ApprovalOu
 			return `[sandbox-denied] 工具 "${toolName}" 的审批请求已取消，本次未执行。`
 		case 'unavailable':
 			return `[sandbox-denied] 工具 "${toolName}" 需要人工审批，但审批通道不可用或已超时，本次按默认拒绝处理。`
-		case 'allowed-once':
-			return ''
 	}
 }
 
@@ -183,7 +177,6 @@ type PendingApprovalEntry = {
 };
 
 export type PermissionRuntimeOptions = {
-	cwd: string;
 	initialConfig?: Partial<RuntimePermissionConfig>;
 	approvalTimeoutMs?: number;
 	emitEvent: (kind: 'approval_requested' | 'approval_resolved', payload: unknown) => void;
@@ -195,14 +188,12 @@ export type PermissionRuntimeOptions = {
  * - 并行工具调用可能同时发起多个审批，因此使用 `Map<approvalId, entry>` 管理。
  */
 export class PermissionRuntime {
-	private readonly cwd: string
 	private readonly approvalTimeoutMs: number
 	private readonly emitEvent: (kind: 'approval_requested' | 'approval_resolved', payload: unknown) => void
 	private config: RuntimePermissionConfig
 	private readonly pending = new Map<string, PendingApprovalEntry>()
 
 	constructor(options: PermissionRuntimeOptions) {
-		this.cwd = options.cwd
 		this.config = normalizePermissionConfig(options.initialConfig)
 		this.approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS
 		this.emitEvent = options.emitEvent
@@ -212,20 +203,11 @@ export class PermissionRuntime {
 		return { ...this.config }
 	}
 
-	setConfig(next: Partial<RuntimePermissionConfig>): RuntimePermissionConfig {
+	setConfig(next: Partial<RuntimePermissionConfig>): void {
 		this.config = normalizePermissionConfig(next)
 		if (this.config.approval_policy === 'never' && this.pending.size > 0) {
 			this.cancelAll('rejected')
 		}
-		return this.getConfig()
-	}
-
-	getCwd(): string {
-		return this.cwd
-	}
-
-	get pendingCount(): number {
-		return this.pending.size
 	}
 
 	/** 发起一次单次审批请求；无 UI、策略为 never、超时或取消均 fail-closed */
@@ -333,7 +315,7 @@ export function createPermissionExtension(runtime: PermissionRuntime, cwd: strin
 			}
 
 			let targetMode: SandboxMode | undefined
-			let reason: string | null = null
+			let reason: string
 			let argsSummary: unknown = summarizeValue(event.input)
 
 			if (event.toolName === 'write' || event.toolName === 'edit') {
@@ -348,7 +330,7 @@ export function createPermissionExtension(runtime: PermissionRuntime, cwd: strin
 						return undefined
 					}
 					targetMode = 'danger-full-access'
-					reason = check.reason ?? `目标路径需要审批: ${rawPath}`
+					reason = check.reason
 				}
 			} else if (event.toolName === 'bash') {
 				const command = (event.input as { command?: unknown }).command

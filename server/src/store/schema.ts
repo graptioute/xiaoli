@@ -4,6 +4,7 @@ export type UserRole = 'admin' | 'member'
 export type WorkspaceStatus = 'active' | 'archived' | 'deleted'
 export type SessionStatus = 'idle' | 'starting' | 'running' | 'failed' | 'interrupted'
 export type ApprovalAuditOutcome = 'pending' | 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
+export type AttachmentKindRow = 'image' | 'file'
 
 export interface UsersTable {
 	id: string,
@@ -48,6 +49,7 @@ export interface Database {
 	user_identities: UserIdentitiesTable,
 	refresh_tokens: RefreshTokensTable,
 	workspaces: WorkspacesTable,
+	workspace_attachments: WorkspaceAttachmentsTable,
 	sessions: SessionsTable,
 	approval_events: ApprovalEventsTable,
 	message_receipts: MessageReceiptsTable,
@@ -167,8 +169,26 @@ export interface ModelsTable {
 	updated_at: Date,
 }
 
+export interface WorkspaceAttachmentsTable {
+	id: string,
+	user_id: string,
+	workspace_id: string,
+	session_id: string | null,
+	original_name: string,
+	storage_path: string,
+	mime_type: string,
+	kind: AttachmentKindRow,
+	size_bytes: number,
+	sha256: string,
+	created_at: Date,
+	attached_at: Date | null,
+	deleted_at: Date | null
+}
+
 export type WorkspaceRow = Selectable<WorkspacesTable>
 export type NewWorkSpace = Insertable<WorkspacesTable>
+export type WorkspaceAttachmentRow = Selectable<WorkspaceAttachmentsTable>
+export type NewWorkspaceAttachment = Insertable<WorkspaceAttachmentsTable>
 export type SessionRow = Selectable<SessionsTable>
 export type NewSession = Insertable<SessionsTable>
 

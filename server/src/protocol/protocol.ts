@@ -113,11 +113,27 @@ export type RuntimeModelConfig = {
 	thinking_level?: ThinkingLevel
 }
 
+export type AttachmentKind = 'image' | 'file'
+
+export type MessageAttachment = {
+	id: string,
+	name: string,
+	path: string,
+	mime: string,
+	size: number,
+	kind: AttachmentKind
+}
+
+export type UploadedWorkspaceAttachment = MessageAttachment & {
+	sha256: string
+}
+
 export type SessionClientFrame =
 	| {
 	type: 'prompt',
 	req_id: string,
 	text: string,
+	attachments?: MessageAttachment[],
 	behavior?: 'new' | 'steer' | 'follow_up',
 	client_message_id?: string
 }
@@ -204,6 +220,7 @@ export type SessionMessageView = {
 	role: 'user' | 'assistant',
 	createdAt: string,
 	text?: string,
+	attachments?: MessageAttachment[],
 	parts?: SessionAssistantPart[],
 	aborted?: boolean,
 	provider?: string,

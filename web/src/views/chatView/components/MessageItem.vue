@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { computed, onUnmounted, ref } from 'vue'
-import { AlertCircleIcon, CheckIcon, CopyIcon } from '@lucide/vue'
-import type { AssistantPart, ChatMessage } from '@/api/types.ts'
+import { AlertCircleIcon, CheckIcon, CopyIcon, FileIcon } from '@lucide/vue'
+import type { AssistantPart, ChatMessage, MessageAttachment } from '@/api/types.ts'
+import { buildWorkspaceFileRawUrl } from '@/api/workspaceFiles.ts'
 import StreamingMarkdown from '@/components/StreamingMarkdown.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -11,7 +12,9 @@ import { Button } from '@/components/ui/button'
 import { Message, MessageAvatar, MessageContent, MessageFooter } from '@/components/ui/message'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatAttachmentSize } from '@/composables/useComposerAttachments.ts'
 import { useModelStore, useUiStore, useWorkspaceFilesStore, useWorkspaceStore } from '@/stores'
+import { resolveFileIconUrl } from '@/stores/files/fileIcons.ts'
 import type { WorkspaceFileLinkTarget } from '@/utils/fileLinks.ts'
 import AssistantActivityGroup, { type ActivityPart } from './AssistantActivityGroup.vue'
 
@@ -32,6 +35,24 @@ function handleOpenWorkspaceFile(target: WorkspaceFileLinkTarget): void {
 		lineStart: target.lineStart,
 		lineEnd: target.lineEnd
 	})
+}
+
+const userImageAttachments = computed<MessageAttachment[]>(() =>
+	(props.message.attachments ?? []).filter((item) => item.kind === 'image')
+)
+
+const userFileAttachments = computed<MessageAttachment[]>(() =>
+	(props.message.attachments ?? []).filter((item) => item.kind !== 'image')
+)
+
+function getAttachmentImageUrl(path: string): string | null {
+	const workspaceId = workspaceStore.activeWorkspaceId
+	if (!workspaceId) return null
+	return buildWorkspaceFileRawUrl(workspaceId, path)
+}
+
+function getAttachmentIconUrl(name: string): string | null {
+	return resolveFileIconUrl(name)
 }
 
 const copied = ref(false)
@@ -125,7 +146,64 @@ function copyAssistantText(): void {
 	<Message :align="message.role === 'user' ? 'end' : 'start'">
 		<template v-if="message.role === 'user'">
 			<MessageContent>
-				<Bubble align="end" variant="tinted">
+				<div
+					v-if="userImageAttachments.length > 0 || userFileAttachments.length > 0"
+					class="mb-1.5 flex max-w-full flex-col items-end gap-1.5"
+				>
+					<div
+						v-if="userImageAttachments.length > 0"
+						class="flex flex-wrap justify-end gap-1.5"
+					>
+						<button
+							v-for="att in userImageAttachments"
+							:key="att.id"
+							:title="`点击预览 ${att.name}`"
+							class="group relative size-24 overflow-hidden rounded-xl border border-border/75 bg-muted/40 transition hover:border-foreground/30"
+							type="button"
+							@click="handleOpenWorkspaceFile({ path: att.path })"
+						>
+							<img
+								v-if="getAttachmentImageUrl(att.path)"
+								:alt="att.name"
+								:src="getAttachmentImageUrl(att.path)!"
+								class="size-full object-cover"
+								loading="lazy"
+							/>
+						</button>
+					</div>
+
+					<div
+						v-if="userFileAttachments.length > 0"
+						class="flex flex-wrap justify-end gap-1.5"
+					>
+						<button
+							v-for="att in userFileAttachments"
+							:key="att.id"
+							:title="`点击打开 ${att.name}`"
+							class="flex max-w-60 items-center gap-2 rounded-xl border border-border/75 bg-muted/45 px-2.5 py-1.5 text-left transition hover:bg-muted/80"
+							type="button"
+							@click="handleOpenWorkspaceFile({ path: att.path })"
+						>
+							<div class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background">
+								<img
+									v-if="getAttachmentIconUrl(att.name)"
+									:alt="att.name"
+									:src="getAttachmentIconUrl(att.name)!"
+									class="size-4 object-contain"
+								/>
+								<FileIcon v-else class="size-4 text-muted-foreground"/>
+							</div>
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-xs font-medium text-foreground">{{ att.name }}</div>
+								<div class="text-[10px] text-muted-foreground tabular-nums">
+									{{ formatAttachmentSize(att.size) }}
+								</div>
+							</div>
+						</button>
+					</div>
+				</div>
+
+				<Bubble v-if="message.text" align="end" variant="tinted">
 					<BubbleContent>
 						<div class="whitespace-pre-wrap break-words">{{ message.text }}</div>
 					</BubbleContent>

@@ -12,6 +12,7 @@ import { ApiError } from '../../../api/http.ts'
 import * as sessionsApi from '../../../api/sessions.ts'
 import type {
 	ApprovalDecision,
+	MessageAttachment,
 	MessageBehavior,
 	PendingApprovalItem,
 	PermissionPreset,
@@ -427,12 +428,13 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		sessionId: string,
 		currentStatus: string,
 		text: string,
-		behavior: MessageBehavior
+		behavior: MessageBehavior,
+		attachments?: MessageAttachment[]
 	): void {
 		const runtime = runtimeBySession.value[sessionId]
 		if (runtime && runtime.cacheState !== 'stale') {
 			deltaBuffer.flushSession(sessionId)
-			appendOptimisticUserMessage(runtime.messages, text, behavior)
+			appendOptimisticUserMessage(runtime.messages, text, behavior, undefined, undefined, attachments)
 		}
 		catalogStore.patchSession(sessionId, {
 			status: currentStatus === 'running' ? 'running' : 'starting',
@@ -463,11 +465,13 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 	async function sendMessage(
 		text: string,
 		behavior: MessageBehavior = 'new',
-		sessionId?: string
+		sessionId?: string,
+		attachments?: MessageAttachment[]
 	): Promise<void> {
 		const session = sessionId ? catalogStore.findById(sessionId) : catalogStore.activeSession
 		const trimmed = text.trim()
-		if (!session || !trimmed) return
+		const attachmentList = attachments ?? []
+		if (!session || (!trimmed && attachmentList.length === 0)) return
 
 		const runtime = ensureRuntime(session.id)
 		if (runtime.sending) return
@@ -476,11 +480,14 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 			catalogStore.clearError()
 		}
 		runtime.sending = true
-		applyOptimisticSend(session.id, session.status, trimmed, behavior)
+		applyOptimisticSend(session.id, session.status, trimmed, behavior, attachmentList)
 
 		try {
 			await sessionsApi.sendMessage(session.id, {
 				text: trimmed,
+				...(attachmentList.length > 0
+					? { attachmentIds: attachmentList.map((item) => item.id) }
+					: {}),
 				behavior,
 				clientMessageId: createId()
 			})
@@ -503,10 +510,12 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 			modelId?: string
 			thinking?: ThinkingLevel | null
 			permissionPreset?: PermissionPreset
+			attachments?: MessageAttachment[]
 		}
 	) {
 		const trimmed = text.trim()
-		if (!trimmed || catalogStore.creatingSession) {
+		const attachmentList = options?.attachments ?? []
+		if ((!trimmed && attachmentList.length === 0) || catalogStore.creatingSession) {
 			return null
 		}
 
@@ -522,7 +531,7 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 
 		runtimeBySession.value[created.id] = createEmptySessionRuntime(true)
 		catalogStore.selectSession(created.id, created.workspaceId)
-		await sendMessage(trimmed, 'new', created.id)
+		await sendMessage(trimmed, 'new', created.id, attachmentList)
 		return created
 	}
 
@@ -540,14 +549,20 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 
 	// ---- 客户端本地待发送排队操作 ----
 
-	function enqueueMessage(text: string, sessionId?: string): QueuedMessageItem | null {
+	function enqueueMessage(
+		text: string,
+		sessionId?: string,
+		attachments?: MessageAttachment[]
+	): QueuedMessageItem | null {
 		const trimmed = text.trim()
+		const attachmentList = attachments ?? []
 		const sid = sessionId ?? catalogStore.activeSessionId
-		if (!sid || !trimmed) return null
+		if (!sid || (!trimmed && attachmentList.length === 0)) return null
 
 		const item: QueuedMessageItem = {
 			id: createId(),
 			text: trimmed,
+			...(attachmentList.length > 0 ? { attachments: attachmentList } : {}),
 			createdAt: new Date().toISOString()
 		}
 		const runtime = ensureRuntime(sid)
@@ -558,10 +573,13 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 	function updateQueuedMessage(itemId: string, text: string, sessionId?: string): void {
 		const trimmed = text.trim()
 		const sid = sessionId ?? catalogStore.activeSessionId
-		if (!sid || !trimmed) return
+		if (!sid) return
 
 		const runtime = runtimeBySession.value[sid]
 		if (!runtime) return
+		const target = runtime.pendingQueue.find((item) => item.id === itemId)
+		if (!target) return
+		if (!trimmed && (!target.attachments || target.attachments.length === 0)) return
 		runtime.pendingQueue = runtime.pendingQueue.map((item) =>
 			item.id === itemId ? { ...item, text: trimmed } : item
 		)
@@ -589,7 +607,7 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		const behavior: MessageBehavior = isRunningStatus(target?.status) ? 'steer' : 'new'
 
 		runtime.pendingQueue = runtime.pendingQueue.filter((entry) => entry.id !== itemId)
-		await sendMessage(item.text, behavior, sid)
+		await sendMessage(item.text, behavior, sid, item.attachments)
 	}
 
 	/** 弹出并自动发送指定会话本地排队中的下一条消息 */
@@ -601,7 +619,7 @@ export const useSessionChatStore = defineStore('session-chat', () => {
 		runtime.pendingQueue = rest
 		if (!next) return
 
-		void sendMessage(next.text, 'new', sessionId).catch(() => {
+		void sendMessage(next.text, 'new', sessionId, next.attachments).catch(() => {
 			// 错误状态已由 sendMessage 写入 catalogStore.error
 		})
 	}

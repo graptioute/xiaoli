@@ -12,6 +12,8 @@ function required(name: string): string {
 export type AgentConfig = {
 	/** HTTP/WS 监听地址，控制面从这里连入 */
 	listen: string;
+	/** 单文件上传大小上限（字节） */
+	maxUploadBytes: number;
 	/** 全局同时运行的会话进程上限 */
 	maxSessions: number;
 	/** 控制面用于鉴权的静态 token；为空表示不校验（仅 direct 开发模式允许） */
@@ -57,6 +59,7 @@ export function loadConfig(): AgentConfig {
 
 	return {
 		listen: process.env.XIAOLI_AGENT_LISTEN ?? '0.0.0.0:7000',
+		maxUploadBytes: parseOptionalPositiveInt(process.env.XIAOLI_UPLOAD_MAX_FILE_BYTES) ?? 20 * 1024 * 1024,
 		maxSessions: Number(process.env.XIAOLI_MAX_SESSIONS ?? 50),
 		joinToken: token,
 		usersRoot: process.env.XIAOLI_USERS_ROOT ?? '/srv/xiaoli/users',

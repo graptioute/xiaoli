@@ -294,4 +294,25 @@ describe('messageOps', () => {
 			['m1', 'm2', 'm3']
 		)
 	})
+
+	it('attaches metadata to optimistic user messages when provided', () => {
+		const messages: ChatMessage[] = []
+		const att = {
+			id: 'att-1',
+			name: 'doc.md',
+			path: '.xiaoli/uploads/att-1/doc.md',
+			mime: 'text/markdown; charset=utf-8',
+			size: 42,
+			kind: 'file' as const
+		}
+		appendOptimisticUserMessage(messages, '', 'new', () => 'u-att', '2026-01-01T00:00:00Z', [att])
+		assert.deepEqual(messages[0], {
+			id: 'u-att',
+			role: 'user',
+			createdAt: '2026-01-01T00:00:00Z',
+			text: '',
+			attachments: [att],
+			behavior: 'new'
+		})
+	})
 })

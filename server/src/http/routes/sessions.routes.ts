@@ -68,7 +68,10 @@ const ListMessagesQuery = Type.Object({
 })
 
 const SendMessageBody = Type.Object({
-	text: Type.String({ minLength: 1, maxLength: 64 * 1024 }),
+	text: Type.Optional(Type.String({ maxLength: 64 * 1024 })),
+	attachmentIds: Type.Optional(
+		Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 10 })
+	),
 	behavior: Type.Optional(
 		Type.Union([Type.Literal('new'), Type.Literal('steer'), Type.Literal('follow_up')])
 	),

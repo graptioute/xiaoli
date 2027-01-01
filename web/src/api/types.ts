@@ -96,10 +96,22 @@ export type SessionView = {
 	archivedAt: string | null
 }
 
+export type AttachmentKind = 'image' | 'file'
+
+export type MessageAttachment = {
+	id: string
+	name: string
+	path: string
+	mime: string
+	size: number
+	kind: AttachmentKind
+}
+
 export type MessageBehavior = 'new' | 'steer' | 'follow_up'
 
 export type SendMessageInput = {
-	text: string
+	text?: string
+	attachmentIds?: string[]
 	behavior?: MessageBehavior
 	clientMessageId?: string
 }
@@ -215,6 +227,7 @@ export type ChatMessage = {
 	role: 'user' | 'assistant'
 	createdAt: string
 	text?: string
+	attachments?: MessageAttachment[]
 	behavior?: MessageBehavior
 	parts?: AssistantPart[]
 	streaming?: boolean

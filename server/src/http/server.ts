@@ -1,8 +1,10 @@
 import cookie from '@fastify/cookie'
+import multipart from '@fastify/multipart'
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import Fastify from 'fastify'
 import { RedisLoginGuard } from '../auth/guard/RedisLoginGuard.ts'
 import type { ServerConfig } from '../config.ts'
+import { AttachmentsService } from '../domain/attachments.service.ts'
 import { AuthService } from '../domain/auth.service.ts'
 import { ModelService } from '../domain/models.service.ts'
 import { SessionService } from '../domain/sessions.service.ts'
@@ -42,6 +44,13 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 	}).withTypeProvider<TypeBoxTypeProvider>()
 
 	await app.register(cookie)
+	await app.register(multipart, {
+		limits: {
+			fileSize: config.uploads.maxFileBytes,
+			files: 1,
+			fields: 4
+		}
+	})
 
 	let authService: AuthService | undefined
 	if (deps.db && deps.redis) {
@@ -54,6 +63,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 	let modelsService: ModelService | undefined
 	let workspacesService: WorkspaceService | undefined
 	let workspaceFilesService: WorkspaceFilesService | undefined
+	let attachmentsService: AttachmentsService | undefined
 	let sessionsService: SessionService | undefined
 	if (deps.db) {
 		const agentClient = new AgentClient(config.agentUrl, config.agentJoinToken)
@@ -70,7 +80,17 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		modelsService = new ModelService(deps.db, config.masterKey)
 		workspacesService = new WorkspaceService(deps.db)
 		workspaceFilesService = new WorkspaceFilesService(workspacesService, agentClient)
-		sessionsService = new SessionService(deps.db, workspacesService, workerManager, modelsService)
+		attachmentsService = new AttachmentsService(deps.db, workspacesService, agentClient, {
+			maxAttachmentsPerMessage: config.uploads.maxAttachmentsPerMessage,
+			maxImagesPerMessage: config.uploads.maxImagesPerMessage
+		})
+		sessionsService = new SessionService(
+			deps.db,
+			workspacesService,
+			workerManager,
+			modelsService,
+			attachmentsService
+		)
 	}
 
 	const context: RouteContext = {
@@ -82,6 +102,7 @@ export async function createServer(config: ServerConfig, deps: ServerDeps = {}):
 		modelsService,
 		workspacesService,
 		workspaceFilesService,
+		attachmentsService,
 		sessionsService,
 		workerManager
 	}

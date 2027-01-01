@@ -1,9 +1,11 @@
+import { Readable } from 'node:stream'
 import { Errors } from '../../lib/errors.ts'
 import type {
 	AgentSessionMessagesResponse,
 	AgentStatusResponse,
 	EnsureSessionBody,
 	EnsureSessionResponse,
+	UploadedWorkspaceAttachment,
 	WorkspaceDirListing,
 	WorkspaceFileContent
 } from '../../protocol/protocol.ts'
@@ -150,6 +152,56 @@ export class AgentClient {
 			throw await mapFileErrorResponse(res)
 		}
 		return res
+	}
+
+	/** 流式上传附件到指定 Workspace 的 `.xiaoli/uploads/<attachmentId>/` 目录。 */
+	async uploadWorkspaceFile(params: {
+		userId: string,
+		workspaceId: string,
+		attachmentId: string,
+		fileName: string,
+		stream: NodeJS.ReadableStream
+	}): Promise<UploadedWorkspaceAttachment> {
+		const qs = new URLSearchParams({
+			user_id: params.userId,
+			filename: params.fileName
+		})
+		const path = `/workspaces/${encodeURIComponent(params.workspaceId)}/uploads/${encodeURIComponent(params.attachmentId)}?${qs.toString()}`
+		let res: Response
+		try {
+			const webStream = Readable.toWeb(params.stream as Readable)
+			const init: RequestInit & { duplex: 'half' } = {
+				method: 'PUT',
+				headers: {
+					'content-type': 'application/octet-stream',
+					...this.authHeaders()
+				},
+				body: webStream as unknown as RequestInit['body'],
+				duplex: 'half'
+			}
+			res = await fetch(`${this.baseUrl}${path}`, init)
+		} catch (err) {
+			throw Errors.badGateway(`Worker agent unreachable: ${(err as Error).message}`)
+		}
+		if (!res.ok) {
+			throw await mapFileErrorResponse(res)
+		}
+		return (await res.json()) as UploadedWorkspaceAttachment
+	}
+
+	/** 删除指定 Workspace 下的草稿附件目录。 */
+	async deleteWorkspaceUpload(params: {
+		userId: string,
+		workspaceId: string,
+		attachmentId: string
+	}): Promise<{ deleted: boolean }> {
+		const qs = new URLSearchParams({ user_id: params.userId })
+		const path = `/workspaces/${encodeURIComponent(params.workspaceId)}/uploads/${encodeURIComponent(params.attachmentId)}?${qs.toString()}`
+		const res = await this.rawFetch('DELETE', path, this.authHeaders())
+		if (!res.ok) {
+			throw await mapFileErrorResponse(res)
+		}
+		return (await res.json()) as { deleted: boolean }
 	}
 
 	private authHeaders(): Record<string, string> {

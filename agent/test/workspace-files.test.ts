@@ -128,11 +128,14 @@ describe('workspace files service & routes', () => {
 
 	it('maps HTTP statuses cleanly via Fastify routes', async () => {
 		const service = await createAgentService({
-			host: '127.0.0.1',
-			port: 0,
+			listen: '127.0.0.1:0',
+			maxUploadBytes: 20 * 1024 * 1024,
 			usersRoot,
+			sharedRoot: usersRoot,
+			advertise: '127.0.0.1:7000',
 			joinToken: null,
 			maxSessions: 2,
+			defaultModel: { provider: 'deepseek', model: 'deepseek-chat', api: null, baseUrl: null, apiKey: null, maxTokens: null },
 		})
 		try {
 			const okRes = await service.app.inject({

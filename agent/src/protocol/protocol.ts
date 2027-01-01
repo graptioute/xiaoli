@@ -114,12 +114,31 @@ export type RuntimeModelConfig = {
 	thinking_level?: ThinkingLevel;
 };
 
+/** 附件种类 */
+export type AttachmentKind = 'image' | 'file';
+
+/** 随消息流转的附件元信息（不携带二进制/base64） */
+export type MessageAttachment = {
+	id: string;
+	name: string;
+	path: string;
+	mime: string;
+	size: number;
+	kind: AttachmentKind;
+};
+
+/** Agent 上传落盘接口返回体，附带校验和 */
+export type UploadedWorkspaceAttachment = MessageAttachment & {
+	sha256: string;
+};
+
 /** 单会话全双工 WS 的下行帧（控制面 → Agent） */
 export type SessionClientFrame =
 	| {
 	type: 'prompt';
 	req_id: string;
 	text: string;
+	attachments?: MessageAttachment[];
 	behavior?: 'new' | 'steer' | 'follow_up';
 	client_message_id?: string;
 }
@@ -253,6 +272,7 @@ export type HistoryMessage = {
 	role: 'user' | 'assistant';
 	createdAt: string;
 	text?: string;
+	attachments?: MessageAttachment[];
 	parts?: HistoryAssistantPart[];
 	aborted?: boolean;
 	provider?: string;

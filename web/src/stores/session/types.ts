@@ -1,9 +1,10 @@
-import type { ChatMessage, PendingApprovalItem } from '@/api/types.ts'
+import type { ChatMessage, MessageAttachment, PendingApprovalItem } from '@/api/types.ts'
 
 /** 客户端本地待发送排队消息条目（与服务端 pi 内部的 `QueueState` 区分） */
 export type QueuedMessageItem = {
 	id: string
 	text: string
+	attachments?: MessageAttachment[]
 	createdAt: string
 }
 
